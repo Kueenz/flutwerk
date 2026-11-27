@@ -1,0 +1,351 @@
+import './style.css';
+import * as THREE from 'three';
+import { U } from './gfx/uniforms';
+import { Heightmap } from './world/heightmap';
+import { buildTerrain } from './world/terrain';
+import { buildVegetation } from './world/vegetation';
+import { buildTown } from './world/town';
+import { buildLandmarks } from './world/landmarks';
+import { Ship } from './world/ship';
+import { Glimmer } from './world/glimmer';
+import { Life } from './world/life';
+import { createWater } from './gfx/water';
+import { Wake } from './gfx/wake';
+import { Particles } from './gfx/particles';
+import { DayNight } from './gfx/daynight';
+import { Post } from './gfx/post';
+import { CameraRig } from './gfx/camera';
+import { SHIP_SPAWN } from './world/layout';
+import { clamp } from './config';
+
+declare global {
+  interface Window { claude?: any; __fw?: any }
+}
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const params = new URLSearchParams(location.search);
+const num = (k: string) => (params.has(k) ? Number(params.get(k)) : undefined);
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
+interface Saved { hour?: number; glimmer?: number; x?: number; z?: number; heading?: number }
+
+async function start(saved: Saved = {}) {
+  const canvas = $('c') as unknown as HTMLCanvasElement;
+  const bar = $('loaderBar');
+  const sub = $('loaderSub');
+  const step = async (pct: number, text: string) => { bar.style.width = `${pct}%`; sub.textContent = text; await nextFrame(); };
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('shot') });
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  let quality: 'hoch' | 'mittel' = 'hoch';
+  const dpr = () => (quality === 'hoch' ? Math.min(window.devicePixelRatio || 1, 1.5) : 1);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#b6dcf2');
+
+  await step(15, 'Die Flut weicht …');
+  const hm = new Heightmap();
+  await step(35, 'Inseln tauchen auf …');
+  const terrain = buildTerrain(hm);
+  terrain.visible = params.get('hide') !== 'terrain';
+  scene.add(terrain);
+  await step(50, 'Ankerstadt wird gebaut …');
+  const town = buildTown(hm);
+  scene.add(town.group);
+  const marks = buildLandmarks(hm);
+  scene.add(marks.group);
+  hm.stamp([...town.obstacles, ...marks.obstacles]);
+  U.uHM.value = hm.buildTexture();
+  await step(65, 'Palmen wachsen …');
+  scene.add(buildVegetation(hm, town.exclude));
+  await step(80, 'Segel werden gesetzt …');
+
+  const water = createWater();
+  scene.add(water);
+  const ship = new Ship(saved.x ?? num('x') ?? SHIP_SPAWN.x, saved.z ?? num('z') ?? SHIP_SPAWN.z, saved.heading ?? num('heading') ?? SHIP_SPAWN.heading);
+  scene.add(ship.group);
+  const wake = new Wake();
+  scene.add(wake.mesh);
+  const sparks = new Particles(700, true);
+  const smoke = new Particles(400, false);
+  const spray = new Particles(500, false);
+  scene.add(sparks.points, smoke.points, spray.points);
+  const glimmer = new Glimmer(hm, SHIP_SPAWN.x + 20, SHIP_SPAWN.z - 10);
+  glimmer.count = saved.glimmer ?? 0;
+  scene.add(glimmer.group);
+  const life = new Life(hm);
+  scene.add(life.group);
+
+  const dayNight = new DayNight(scene);
+  dayNight.hour = saved.hour ?? num('hour') ?? 16.8;
+  if (params.get('paused') === '1') dayNight.running = false;
+
+  const rig = new CameraRig(innerWidth / innerHeight);
+  if (num('zoom')) rig.dist = rig.distGoal = num('zoom')!;
+  if (num('yaw') !== undefined) rig.yaw = rig.yawGoal = num('yaw')!;
+  if (params.has('tx')) ship.setTarget(num('tx')!, num('tz')!);
+  const post = new Post(renderer, scene, rig.camera);
+
+  // Zielmarkierung
+  const marker = new THREE.Group();
+  const ringMat = new THREE.MeshBasicMaterial({ color: '#ffe3a6', transparent: true, depthWrite: false });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.3, 1.7, 40), ringMat);
+  const ring2 = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.6, 24), ringMat);
+  ring.rotation.x = ring2.rotation.x = -Math.PI / 2;
+  marker.add(ring, ring2);
+  marker.visible = false;
+  marker.renderOrder = 40;
+  scene.add(marker);
+  let markerT = 0;
+
+  // --- Grösse ---
+  const resize = () => {
+    const w = innerWidth, h = innerHeight;
+    renderer.setPixelRatio(dpr());
+    renderer.setSize(w, h, false);
+    rig.camera.aspect = w / h;
+    // Hochformat (Handy): Blickwinkel weiten, damit genug Meer zu sehen ist
+    rig.camera.fov = 38 * Math.pow(Math.min(Math.max(h / w, 1), 1.9), 0.75);
+    rig.camera.updateProjectionMatrix();
+    post.setSize(w, h, dpr());
+    const px = h * dpr();
+    for (const p of [sparks, smoke, spray]) p.setScale(px, rig.camera.fov);
+    glimmer.setScale(px, rig.camera.fov);
+  };
+  addEventListener('resize', resize);
+  resize();
+
+  // --- UI ---
+  const hud = $('hud');
+  const lootEl = $('loot');
+  const lootN = $('lootN');
+  const toastEl = $('toast');
+  const clockTime = $('clockTime');
+  const clockIcon = $('clockIcon');
+  const hourInput = $('hour') as HTMLInputElement;
+  const btnPlay = $('btnPlay'), btnSpeed = $('btnSpeed'), btnQuality = $('btnQuality');
+  const fpsEl = $('fps');
+  let toastTimer = 0;
+  const toast = (text: string) => {
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 1800);
+  };
+  lootN.textContent = String(glimmer.count);
+  glimmer.onCollect = (kind) => {
+    lootN.textContent = String(glimmer.count);
+    lootEl.classList.remove('pop');
+    void lootEl.offsetWidth;
+    lootEl.classList.add('pop');
+    if (kind === 1) toast('Blauglimmer! +3');
+  };
+  ship.onBlocked = () => toast('Untiefe – hier kommt das Schiff nicht weiter');
+  const syncPlay = () => {
+    $('icoPause').toggleAttribute('hidden', !dayNight.running);
+    $('icoPlay').toggleAttribute('hidden', dayNight.running);
+    btnPlay.setAttribute('aria-label', dayNight.running ? 'Zeit anhalten' : 'Zeit laufen lassen');
+  };
+  syncPlay();
+  btnPlay.addEventListener('click', () => { dayNight.running = !dayNight.running; syncPlay(); });
+  btnSpeed.addEventListener('click', () => {
+    const fast = dayNight.speed < 0.1;
+    dayNight.speed = fast ? 1 : 1 / 30;
+    btnSpeed.textContent = fast ? '30×' : '1×';
+    btnSpeed.classList.toggle('on', fast);
+    if (fast && !dayNight.running) { dayNight.running = true; syncPlay(); }
+  });
+  hourInput.addEventListener('input', () => { dayNight.hour = Number(hourInput.value); });
+  document.querySelectorAll<HTMLButtonElement>('.presets .btn').forEach((b) =>
+    b.addEventListener('click', () => { dayNight.hour = Number(b.dataset.h); }),
+  );
+  btnQuality.addEventListener('click', () => {
+    quality = quality === 'hoch' ? 'mittel' : 'hoch';
+    btnQuality.textContent = `Grafik: ${quality === 'hoch' ? 'Hoch' : 'Mittel'}`;
+    post.grade.uniforms.uTilt.value = quality === 'hoch' ? 1 : 0;
+    dayNight.sun.shadow.mapSize.setScalar(quality === 'hoch' ? 2048 : 1024);
+    dayNight.sun.shadow.map?.dispose();
+    (dayNight.sun.shadow as any).map = null;
+    resize();
+  });
+  if (params.get('ui') === '0') hud.classList.add('hidden');
+
+  // --- Eingabe ---
+  const ray = new THREE.Raycaster();
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const hit = new THREE.Vector3();
+  const pick = (cx: number, cy: number) => {
+    const r = canvas.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), rig.camera);
+    return ray.ray.intersectPlane(plane, hit) ? hit.clone() : null;
+  };
+  const setCourse = (p: THREE.Vector3 | null, showRing: boolean) => {
+    if (!p) return;
+    ship.setTarget(p.x, p.z);
+    marker.position.set(ship.target!.x, 0.25, ship.target!.y);
+    marker.visible = true;
+    if (showRing) markerT = 0;
+  };
+  const pointers = new Map<number, { x: number; y: number }>();
+  let downAt = { x: 0, y: 0, t: 0, button: 0 };
+  let steering = false;
+  let pinch = 0;
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    downAt = { x: e.clientX, y: e.clientY, t: performance.now(), button: e.button };
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = Math.hypot(a.x - b.x, a.y - b.y);
+    }
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    const prev = pointers.get(e.pointerId);
+    if (!prev) return;
+    if (pointers.size === 2) {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch > 0) rig.zoom(Math.log(pinch / d));
+      pinch = d;
+      return;
+    }
+    if (downAt.button === 2) rig.rotate(-(e.clientX - prev.x) * 0.006);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  });
+  const endPointer = (e: PointerEvent) => {
+    if (!pointers.has(e.pointerId)) return;
+    const multi = pointers.size > 1;
+    pointers.delete(e.pointerId);
+    if (multi) { pinch = 0; return; }
+    if (downAt.button === 0 && !steering && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 8) {
+      setCourse(pick(e.clientX, e.clientY), true);
+    }
+    steering = false;
+  };
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); rig.zoom(clamp(e.deltaY, -200, 200) * 0.0012); }, { passive: false });
+  addEventListener('keydown', (e) => {
+    if ((e.target as HTMLElement)?.tagName === 'INPUT' && e.key !== 'Escape') return;
+    const k = e.key.toLowerCase();
+    if (k === 'q') rig.rotate(0.5);
+    else if (k === 'e') rig.rotate(-0.5);
+    else if (k === '+' || k === '=') rig.zoom(-0.15);
+    else if (k === '-') rig.zoom(0.15);
+    else if (k === 't') { dayNight.running = !dayNight.running; syncPlay(); }
+    else if (k === 'h') hud.classList.toggle('hidden');
+    else if (['1', '2', '3', '4'].includes(k)) dayNight.hour = [7.4, 12.5, 18.9, 23][Number(k) - 1];
+  });
+
+  // Zustand für Neuladen merken
+  window.claude?.hot?.snapshot?.(() => ({ hour: dayNight.hour, glimmer: glimmer.count, x: ship.x, z: ship.z, heading: ship.heading }));
+
+  // Hilfen für automatische Tests und Screenshots
+  window.__fw = { ship, rig, dayNight, glimmer, renderer, scene, setCourse: (x: number, z: number) => ship.setTarget(x, z), ready: false };
+
+  await step(100, 'Leinen los!');
+  let t = Number(params.get('t') ?? 0);
+  let last = performance.now();
+  let fpsAcc = 0, fpsN = 0, slowTime = 0, autoDone = false;
+  let first = true;
+  const focus = new THREE.Vector3();
+
+  const simulate = (dt: number) => {
+    t += dt;
+    U.uTime.value = t;
+    U.uCloudTime.value = t;
+
+    // Gedrückt halten = laufend steuern
+    if (pointers.size === 1 && downAt.button === 0 && performance.now() - downAt.t > 260) {
+      const p = [...pointers.values()][0];
+      steering = true;
+      setCourse(pick(p.x, p.y), false);
+    }
+
+    focus.set(ship.x, 0, ship.z);
+    dayNight.update(dt, rig.target);
+    const mood = dayNight.mood;
+    // Nebel beim Herauszoomen dünner, damit die Übersicht klar bleibt
+    const fogK = Math.pow(70 / rig.dist, 0.85);
+    U.uFogDensity.value *= fogK;
+    (scene.fog as THREE.FogExp2).density *= fogK;
+    ship.update(dt, t, hm, mood.lamps, smoke, spray);
+    U.uShip.value.set(ship.x, ship.z, ship.heading);
+    const lw = ship.lanternWorld();
+    U.uLantern.value.set(lw.x, lw.z, mood.lamps * 0.32, 0);
+    wake.update(dt, ship.x, ship.z, ship.heading, ship.speed / ship.maxSpeed, ship.sternOffset);
+    glimmer.update(dt, t, ship.x, ship.z, mood.night, sparks);
+    town.update(t, mood.lamps);
+    marks.update(t, mood.lamps);
+    life.update(dt, t, mood.night);
+    sparks.update(dt); smoke.update(dt); spray.update(dt);
+
+    rig.update(dt, focus, first);
+    first = false;
+    const ws = 760 / 300;
+    water.position.set(Math.round(rig.target.x / ws) * ws, 0, Math.round(rig.target.z / ws) * ws);
+
+    // Zielmarkierung
+    if (!ship.target) marker.visible = false;
+    if (marker.visible) {
+      markerT += dt;
+      const pulse = markerT < 0.6 ? markerT / 0.6 : 1;
+      ring.scale.setScalar(markerT < 0.6 ? 2.4 - pulse * 1.4 : 1 + Math.sin(t * 4) * 0.06);
+      ringMat.opacity = markerT < 0.6 ? 0.95 : 0.55 + Math.sin(t * 4) * 0.15;
+      ringMat.color.setRGB(1, 0.89, 0.65).multiplyScalar(1 + mood.lamps * 1.5);
+    }
+    return mood;
+  };
+
+  // Für Screenshots: Simulation vorspulen
+  const warp = num('warp') ?? 0;
+  for (let k = 0; k < warp * 30; k++) simulate(1 / 30);
+
+  const frame = (now: number) => {
+    const real = (now - last) / 1000;
+    const dt = Math.min(real, 0.05);
+    last = now;
+    const mood = simulate(dt);
+
+    renderer.toneMappingExposure = mood.exposure;
+    post.bloom.strength = quality === 'hoch' ? mood.bloom : mood.bloom * 0.6;
+    post.grade.uniforms.uTint.value.copy(mood.tint);
+    post.render(dt);
+
+    // UI
+    const hh = Math.floor(dayNight.hour), mm = Math.floor((dayNight.hour - hh) * 60);
+    clockTime.textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    const isDay = dayNight.hour > 6 && dayNight.hour < 19.8;
+    clockIcon.className = `clock-icon ${isDay ? 'sun' : 'moon'}`;
+    if (document.activeElement !== hourInput) hourInput.value = String(dayNight.hour);
+    fpsAcc += real; fpsN++;
+    if (fpsAcc > 0.5) {
+      const fps = fpsN / fpsAcc;
+      fpsEl.textContent = `${Math.round(fps)} fps`;
+      fpsAcc = 0; fpsN = 0;
+      // Läuft es auf diesem Gerät zu langsam, einmal automatisch auf "Mittel" schalten
+      if (!params.has('shot') && quality === 'hoch' && !autoDone) {
+        slowTime = fps < 32 ? slowTime + 0.5 : 0;
+        if (slowTime >= 3) { autoDone = true; btnQuality.click(); toast('Grafik auf Mittel gestellt – läuft flüssiger'); }
+      }
+    }
+
+    window.__fw.ready = true;
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame((n) => { last = n; frame(n); });
+  setTimeout(() => $('loader').classList.add('done'), 150);
+  setTimeout(() => toast('Klick aufs Wasser, um Kurs zu setzen'), 1200);
+}
+
+const boot = (data?: Saved) => start(data ?? {}).catch((err) => {
+  console.error(err);
+  const sub = document.getElementById('loaderSub');
+  if (sub) sub.textContent = 'Fehler beim Laden: WebGL 2 wird benötigt.';
+});
+if (window.claude?.hot?.ready) window.claude.hot.ready(boot);
+else boot(window.claude?.hot?.data ?? {});

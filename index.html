@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Flutwerk</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+<div id="app">
+  <canvas id="c" aria-label="Spielwelt: die Bucht von Ankerstadt"></canvas>
+
+  <div id="hud">
+    <header class="brand">
+      <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="20" cy="20" r="18" fill="#2a8a87" stroke="#d6b26a" stroke-width="3"/>
+        <path d="M8 18 q4 -5 8 0 t8 0 t8 0" fill="none" stroke="#f4ead2" stroke-width="3.2" stroke-linecap="round"/>
+        <path d="M8 25 q4 -5 8 0 t8 0 t8 0" fill="none" stroke="#f4ead2" stroke-width="3.2" stroke-linecap="round"/>
+      </svg>
+      <div>
+        <h1>Flutwerk</h1>
+        <p>Prototyp · Meilenstein 1: Grafik</p>
+      </div>
+    </header>
+
+    <div class="loot" id="loot" title="Eingesammelte Glimmer">
+      <span class="gem" aria-hidden="true"></span>
+      <span class="loot-n" id="lootN">0</span>
+      <span class="loot-l">Glimmer</span>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <section class="clock" aria-label="Tageszeit">
+      <div class="clock-top">
+        <span class="clock-icon" id="clockIcon" aria-hidden="true"></span>
+        <span class="clock-time" id="clockTime">16:48</span>
+        <button class="btn icon" id="btnPlay" aria-label="Zeit anhalten" title="Zeit anhalten / laufen lassen (T)">
+          <svg viewBox="0 0 20 20" id="icoPause"><rect x="5" y="4" width="3.4" height="12" rx="1"/><rect x="11.6" y="4" width="3.4" height="12" rx="1"/></svg>
+          <svg viewBox="0 0 20 20" id="icoPlay" hidden><path d="M6 4 L16 10 L6 16 Z"/></svg>
+        </button>
+        <button class="btn" id="btnSpeed" title="Zeitraffer">1×</button>
+      </div>
+      <input type="range" id="hour" min="0" max="24" step="0.05" value="16.8" aria-label="Uhrzeit">
+      <div class="presets">
+        <button class="btn" data-h="7.4">Morgen</button>
+        <button class="btn" data-h="12.5">Mittag</button>
+        <button class="btn" data-h="18.9">Abend</button>
+        <button class="btn" data-h="23">Nacht</button>
+      </div>
+    </section>
+
+    <p class="hint"><b>Klick</b> aufs Wasser: Kurs setzen · <b>gedrückt halten</b>: steuern · <b>Rad</b>: Zoom · <b>Q / E</b> oder rechte Maustaste: drehen</p>
+
+    <div class="corner">
+      <button class="btn" id="btnQuality" title="Grafikqualität">Grafik: Hoch</button>
+      <span class="fps" id="fps">– fps</span>
+    </div>
+  </div>
+
+  <div id="loader">
+    <svg class="brand-mark big" viewBox="0 0 40 40" aria-hidden="true">
+      <circle cx="20" cy="20" r="18" fill="#2a8a87" stroke="#d6b26a" stroke-width="3"/>
+      <path d="M8 18 q4 -5 8 0 t8 0 t8 0" fill="none" stroke="#f4ead2" stroke-width="3.2" stroke-linecap="round"/>
+      <path d="M8 25 q4 -5 8 0 t8 0 t8 0" fill="none" stroke="#f4ead2" stroke-width="3.2" stroke-linecap="round"/>
+    </svg>
+    <p class="loader-title">Flutwerk</p>
+    <p class="loader-sub" id="loaderSub">Die Flut weicht …</p>
+    <div class="bar"><span id="loaderBar"></span></div>
+  </div>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

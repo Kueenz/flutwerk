@@ -1,0 +1,333 @@
+// Das Spielerschiff: aus Bauteilen zusammengesetzt, fährt per Klick, schaukelt auf den Wellen.
+import * as THREE from 'three';
+import { box, cyl, beam, merge, paint, place } from '../gfx/geo';
+import { flatMat, addWorldFX } from '../gfx/materials';
+import { hullGeometry, hullTexture, deckTexture, sailTexture, flagTexture, widthProfile, sheerAt, HullShape } from './hull';
+import { Heightmap } from './heightmap';
+import { waveHeight, depthDamp } from '../gfx/waves';
+import { Particles } from '../gfx/particles';
+import { clamp, lerp, HALF } from '../config';
+
+const SHAPE: HullShape = { L: 12, B: 4.4, keel: -1.25, sheerMid: 1.0 };
+const DECK_Y = 0.55;
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+interface Sail { mesh: THREE.Mesh; base: Float32Array; weight: Float32Array; z: number }
+
+export class Ship {
+  readonly group = new THREE.Group();
+  readonly body = new THREE.Group();
+  x: number; z: number; heading: number;
+  speed = 0;
+  readonly maxSpeed = 11;
+  target: THREE.Vector2 | null = null;
+  readonly sternOffset = 5.6;
+  private sails: Sail[] = [];
+  private flag!: { mesh: THREE.Mesh; base: Float32Array };
+  private pitch = 0; private roll = 0; private y = 0;
+  private turnVel = 0;
+  private lanternLight: THREE.PointLight;
+  private lanternCore: THREE.MeshBasicMaterial;
+  private windowMat: THREE.MeshStandardMaterial;
+  private smokeT = 0; private sprayT = 0;
+  readonly chimney = new THREE.Vector3(0.75, 3.15, -3.5);
+  readonly lanternPos = new THREE.Vector3(0, 3.35, -6.05);
+  onArrive?: () => void;
+  onBlocked?: () => void;
+
+  constructor(x: number, z: number, heading: number) {
+    this.x = x; this.z = z; this.heading = heading;
+    this.group.add(this.body);
+
+    // Rumpf
+    const hull = new THREE.Mesh(
+      hullGeometry(SHAPE),
+      addWorldFX(new THREE.MeshStandardMaterial({ map: hullTexture(), vertexColors: true, roughness: 0.75, side: THREE.DoubleSide })),
+    );
+    hull.castShadow = true; hull.receiveShadow = true;
+    this.body.add(hull);
+
+    // Deck
+    const shape = new THREE.Shape();
+    const S = 24;
+    const outline: [number, number][] = [];
+    for (let i = 0; i < S; i++) { const t = i / S; outline.push([(SHAPE.B / 2) * widthProfile(t) * 0.93, -SHAPE.L / 2 + t * SHAPE.L]); }
+    shape.moveTo(outline[0][0], -outline[0][1]);
+    for (const [x, z] of outline) shape.lineTo(x, -z);
+    shape.lineTo(0, -(SHAPE.L / 2 - 0.25));
+    for (let i = outline.length - 1; i >= 0; i--) shape.lineTo(-outline[i][0], -outline[i][1]);
+    const deckGeo = new THREE.ShapeGeometry(shape);
+    deckGeo.rotateX(-Math.PI / 2);
+    deckGeo.translate(0, DECK_Y, 0);
+    const deck = new THREE.Mesh(deckGeo, addWorldFX(new THREE.MeshStandardMaterial({ map: deckTexture(), roughness: 0.85 })));
+    deck.receiveShadow = true;
+    this.body.add(deck);
+
+    // Aufbauten und Ausrüstung
+    const W = (t: number) => (SHAPE.B / 2) * widthProfile(t);
+    const tOf = (z: number) => (z + SHAPE.L / 2) / SHAPE.L;
+    const parts: THREE.BufferGeometry[] = [];
+    const wood = '#6b4a2e', dark = '#3e2a1a', iron = '#2b2e33', brass = '#c9a25a';
+    // Kajüte
+    parts.push(box(2.6, 1.55, 3.0, '#ead9b8', { y: DECK_Y + 0.77, z: -4.1 }, 0.03));
+    parts.push(box(3.1, 0.2, 3.45, '#2f7d7a', { y: DECK_Y + 1.64, z: -4.1 }, 0.04));
+    parts.push(box(0.7, 1.1, 0.08, dark, { y: DECK_Y + 0.6, z: -2.57 }));
+    parts.push(cyl(0.16, 0.18, 1.2, 8, '#8b4a2b', { x: this.chimney.x, y: DECK_Y + 2.15, z: this.chimney.z }));
+    parts.push(cyl(0.24, 0.2, 0.18, 8, iron, { x: this.chimney.x, y: DECK_Y + 2.8, z: this.chimney.z }));
+    // Masten
+    parts.push(cyl(0.11, 0.17, 10.1, 8, wood, { y: DECK_Y + 5.05, z: 0.4 }));
+    parts.push(cyl(0.1, 0.15, 7.9, 8, wood, { y: DECK_Y + 3.95, z: 3.6 }));
+    parts.push(cyl(0.55, 0.45, 0.45, 10, wood, { y: 8.9, z: 0.4 }));
+    // Rahen
+    for (const [y, len, z] of [[4.4, 5.6, 0.4], [7.9, 4.4, 0.4], [4.0, 4.6, 3.6], [6.8, 3.6, 3.6]]) {
+      parts.push(cyl(0.07, 0.07, len, 6, wood, { y, z: z + 0.12, rz: Math.PI / 2 }));
+    }
+    // Bugspriet
+    parts.push(beam(new THREE.Vector3(0, 1.3, 5.2), new THREE.Vector3(0, 2.2, 8.7), 0.1, wood));
+    // Kanonen
+    for (const cz of [-1.3, 0.9, 2.7]) {
+      const w = W(tOf(cz));
+      for (const sgn of [-1, 1]) {
+        parts.push(cyl(0.13, 0.17, 1.25, 8, iron, { x: sgn * (w - 0.05), y: DECK_Y + 0.5, z: cz, rz: Math.PI / 2 }));
+        parts.push(cyl(0.19, 0.19, 0.12, 8, brass, { x: sgn * (w + 0.5), y: DECK_Y + 0.5, z: cz, rz: Math.PI / 2 }));
+        parts.push(box(0.6, 0.32, 0.55, '#5a3b22', { x: sgn * (w - 0.55), y: DECK_Y + 0.2, z: cz }));
+      }
+    }
+    // Ladung
+    for (const [bx, bz] of [[1.0, 1.9], [-1.1, 1.6], [-0.6, 2.3]]) {
+      parts.push(cyl(0.32, 0.28, 0.75, 10, '#7a5230', { x: bx, y: DECK_Y + 0.38, z: bz }));
+      parts.push(cyl(0.33, 0.33, 0.06, 10, iron, { x: bx, y: DECK_Y + 0.55, z: bz }));
+    }
+    parts.push(box(0.7, 0.6, 0.7, '#a07a4a', { x: 0.95, y: DECK_Y + 0.3, z: -1.75, ry: 0.2 }));
+    parts.push(box(0.55, 0.5, 0.55, '#8f6a3e', { x: 0.95, y: DECK_Y + 0.85, z: -1.7, ry: -0.3 }));
+    // Reling
+    for (let i = 2; i < 22; i++) {
+      const t = i / 24, z = -SHAPE.L / 2 + t * SHAPE.L, w = W(t) * 0.97, y = sheerAt(SHAPE, t);
+      if (i % 2) for (const sgn of [-1, 1]) parts.push(box(0.08, 0.45, 0.08, dark, { x: sgn * w, y: y + 0.2, z }));
+    }
+    for (const sgn of [-1, 1]) {
+      const pts: THREE.Vector3[] = [];
+      for (let i = 2; i < 22; i++) {
+        const t = i / 24;
+        pts.push(new THREE.Vector3(sgn * W(t) * 0.97, sheerAt(SHAPE, t) + 0.44, -SHAPE.L / 2 + t * SHAPE.L));
+      }
+      parts.push(paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.06, 5), dark, 0));
+    }
+    // Laternenpfahl am Heck
+    parts.push(beam(new THREE.Vector3(0, DECK_Y + 1.7, -5.5), new THREE.Vector3(0, 3.1, -6.0), 0.06, iron));
+    parts.push(box(0.34, 0.08, 0.34, iron, { y: 3.1, z: -6.05 }));
+    parts.push(box(0.36, 0.1, 0.36, iron, { y: 3.62, z: -6.05 }));
+    const details = new THREE.Mesh(merge(parts), flatMat());
+    details.castShadow = true; details.receiveShadow = true;
+    this.body.add(details);
+
+    // Fenster (leuchten nachts)
+    const win: THREE.BufferGeometry[] = [];
+    for (const sgn of [-1, 1]) for (const wz of [-4.8, -3.5]) win.push(box(0.06, 0.45, 0.6, '#ffffff', { x: sgn * 1.31, y: DECK_Y + 0.95, z: wz }, 0));
+    win.push(box(0.8, 0.45, 0.06, '#ffffff', { y: DECK_Y + 0.95, z: -5.61 }, 0));
+    this.windowMat = new THREE.MeshStandardMaterial({ color: '#3b2c1e', emissive: '#ffad4a', emissiveIntensity: 0, roughness: 0.3 });
+    this.body.add(new THREE.Mesh(merge(win), this.windowMat));
+
+    // Laterne
+    this.lanternCore = new THREE.MeshBasicMaterial({ color: '#ffcf7a' });
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), this.lanternCore);
+    core.position.copy(this.lanternPos);
+    this.body.add(core);
+    this.lanternLight = new THREE.PointLight('#ffb35c', 0, 22, 1.6);
+    this.lanternLight.position.copy(this.lanternPos);
+    this.body.add(this.lanternLight);
+
+    // Segel
+    const sailMat = addWorldFX(new THREE.MeshStandardMaterial({ map: sailTexture(false), side: THREE.DoubleSide, roughness: 0.92 }));
+    const emblemMat = addWorldFX(new THREE.MeshStandardMaterial({ map: sailTexture(true), side: THREE.DoubleSide, roughness: 0.92 }));
+    this.addSail(0.55, 4.3, 5.1, 1.95, 5.5, emblemMat);
+    this.addSail(0.55, 7.8, 4.0, 4.55, 5.0, sailMat);
+    this.addSail(3.75, 3.9, 4.1, 1.95, 4.5, sailMat);
+    this.addSail(3.75, 6.7, 3.1, 4.15, 4.1, sailMat);
+    // Klüver (Dreieckssegel)
+    const jib = new THREE.BufferGeometry();
+    jib.setAttribute('position', new THREE.Float32BufferAttribute([0, 8.1, 3.75, 0.25, 1.4, 4.8, 0, 2.15, 8.5], 3));
+    jib.setAttribute('uv', new THREE.Float32BufferAttribute([0.5, 1, 0, 0, 1, 0], 2));
+    jib.computeVertexNormals();
+    const jibMesh = new THREE.Mesh(jib, sailMat);
+    jibMesh.castShadow = true;
+    this.body.add(jibMesh);
+
+    // Flagge
+    const fg = new THREE.PlaneGeometry(1.4, 0.8, 8, 3);
+    fg.translate(0.7, 0, 0);
+    fg.rotateY(Math.PI / 2);
+    const flag = new THREE.Mesh(fg, new THREE.MeshStandardMaterial({ map: flagTexture(), side: THREE.DoubleSide, roughness: 0.8 }));
+    flag.position.set(0, 10.35, 0.4);
+    this.body.add(flag);
+    this.flag = { mesh: flag, base: (fg.attributes.position.array as Float32Array).slice() };
+
+    // Takelage
+    const rig: number[] = [];
+    const line = (a: number[], b: number[]) => rig.push(...a, ...b);
+    for (const sgn of [-1, 1]) {
+      for (const dz of [-1.0, 0.0, 1.0]) line([0, 9.4, 0.4], [sgn * W(tOf(0.4 + dz)) * 0.96, 1.3, 0.4 + dz]);
+      for (const dz of [-0.6, 0.6]) line([0, 7.6, 3.6], [sgn * W(tOf(3.6 + dz)) * 0.96, 1.4, 3.6 + dz]);
+    }
+    line([0, 10.4, 0.4], [0, 8.2, 3.6]);
+    line([0, 8.2, 3.6], [0, 2.2, 8.7]);
+    line([0, 10.4, 0.4], [0, 3.6, -5.6]);
+    const rigGeo = new THREE.BufferGeometry();
+    rigGeo.setAttribute('position', new THREE.Float32BufferAttribute(rig, 3));
+    this.body.add(new THREE.LineSegments(rigGeo, new THREE.LineBasicMaterial({ color: '#3a2a1e', transparent: true, opacity: 0.8 })));
+
+    this.group.position.set(x, 0, z);
+    this.group.rotation.y = heading;
+  }
+
+  private addSail(z: number, yTop: number, wTop: number, yBot: number, wBot: number, mat: THREE.Material) {
+    const g = new THREE.PlaneGeometry(1, 1, 10, 8);
+    const p = g.attributes.position as THREE.BufferAttribute;
+    const uv = g.attributes.uv as THREE.BufferAttribute;
+    const weight = new Float32Array(p.count);
+    for (let i = 0; i < p.count; i++) {
+      const u = uv.getX(i), v = 1 - uv.getY(i);
+      const w = lerp(wTop, wBot, v);
+      p.setXYZ(i, (u - 0.5) * w, lerp(yTop, yBot, v), 0);
+      weight[i] = (1 - (2 * u - 1) ** 2) * Math.sin(Math.PI * Math.min(1, v * 0.95 + 0.05)) * 0.9 + v * 0.25 * (1 - (2 * u - 1) ** 2);
+    }
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.position.z = z;
+    mesh.castShadow = true;
+    this.body.add(mesh);
+    this.sails.push({ mesh, base: (p.array as Float32Array).slice(), weight, z });
+  }
+
+  setTarget(x: number, z: number) {
+    this.target = new THREE.Vector2(clamp(x, -HALF + 20, HALF - 20), clamp(z, -HALF + 20, HALF - 20));
+  }
+
+  update(dt: number, t: number, hm: Heightmap, lamps: number, smoke: Particles, spray: Particles) {
+    const prevHeading = this.heading;
+    let desired = 0;
+    if (this.target) {
+      const dx = this.target.x - this.x, dz = this.target.y - this.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 2.8) {
+        this.target = null;
+        this.onArrive?.();
+      } else {
+        const diff = wrap(Math.atan2(dx, dz) - this.heading);
+        const cap = 0.95 * (0.4 + 0.6 * Math.min(1, (this.speed / this.maxSpeed) * 1.6));
+        this.heading += clamp(diff * 2.2, -cap, cap) * dt;
+        desired = this.maxSpeed * clamp(dist / 24, 0.18, 1) * (0.3 + 0.7 * Math.max(0, Math.cos(diff)));
+      }
+    }
+    const accel = desired > this.speed ? 3.2 : 4.5;
+    this.speed += clamp(desired - this.speed, -accel * dt, accel * dt);
+
+    // Nicht aufs Land fahren
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    const hBow = hm.heightAt(this.x + fx * 6.8, this.z + fz * 6.8);
+    const hMid = hm.heightAt(this.x + fx * 3, this.z + fz * 3);
+    if ((hBow > -0.9 || hMid > -0.9) && this.speed > 0) {
+      this.speed = Math.max(0, this.speed - 18 * dt);
+      if (this.speed < 0.3 && this.target) {
+        const dx = this.target.x - this.x, dz = this.target.y - this.z;
+        if (Math.abs(wrap(Math.atan2(dx, dz) - this.heading)) < 0.5) { this.target = null; this.onBlocked?.(); }
+      }
+    }
+    this.x = clamp(this.x + fx * this.speed * dt, -HALF + 15, HALF - 15);
+    this.z = clamp(this.z + fz * this.speed * dt, -HALF + 15, HALF - 15);
+    this.turnVel = lerp(this.turnVel, wrap(this.heading - prevHeading) / Math.max(dt, 1e-4), 1 - Math.exp(-dt * 3));
+
+    // Schaukeln auf den Wellen
+    const damp = depthDamp(-hm.heightAt(this.x, this.z));
+    const rx = Math.cos(this.heading), rz = -Math.sin(this.heading);
+    const hB = waveHeight(this.x + fx * 5, this.z + fz * 5, t, damp);
+    const hS = waveHeight(this.x - fx * 5, this.z - fz * 5, t, damp);
+    const hP = waveHeight(this.x + rx * 2, this.z + rz * 2, t, damp);
+    const hN = waveHeight(this.x - rx * 2, this.z - rz * 2, t, damp);
+    const k = 1 - Math.exp(-dt * 4);
+    this.y = lerp(this.y, (hB + hS + hP + hN) / 4, k);
+    this.pitch = lerp(this.pitch, -Math.atan2(hB - hS, 10) - this.speed * 0.004, k);
+    this.roll = lerp(this.roll, Math.atan2(hP - hN, 4) - this.turnVel * this.speed * 0.02, k);
+    this.group.position.set(this.x, this.y - 0.08, this.z);
+    this.group.rotation.y = this.heading;
+    this.body.rotation.set(this.pitch, 0, this.roll);
+
+    // Segel blähen sich mit der Fahrt
+    const sf = this.speed / this.maxSpeed;
+    const billow = 0.3 + 0.95 * sf;
+    for (const s of this.sails) {
+      const p = s.mesh.geometry.attributes.position as THREE.BufferAttribute;
+      const arr = p.array as Float32Array;
+      for (let i = 0; i < p.count; i++) {
+        const bx = s.base[i * 3], by = s.base[i * 3 + 1];
+        const fl = Math.sin(t * 7 + bx * 1.3 + by * 0.9) * 0.06 * (1 - sf * 0.6) * s.weight[i];
+        arr[i * 3 + 2] = 0.14 + s.weight[i] * billow + fl;
+      }
+      p.needsUpdate = true;
+      s.mesh.geometry.computeVertexNormals();
+    }
+    // Flagge flattert
+    {
+      const p = this.flag.mesh.geometry.attributes.position as THREE.BufferAttribute;
+      const arr = p.array as Float32Array;
+      for (let i = 0; i < p.count; i++) {
+        const along = -this.flag.base[i * 3 + 2];
+        arr[i * 3] = this.flag.base[i * 3] + Math.sin(t * 9 - along * 4) * 0.12 * along;
+      }
+      p.needsUpdate = true;
+    }
+
+    // Licht
+    this.lanternLight.intensity = lamps * 14;
+    this.lanternCore.color.setRGB(1, 0.75, 0.42).multiplyScalar(0.6 + lamps * 5);
+    this.windowMat.emissiveIntensity = lamps * 2.4;
+
+    // Rauch aus dem Kamin
+    this.smokeT += dt;
+    if (this.smokeT > 0.07) {
+      this.smokeT = 0;
+      const wp = this.body.localToWorld(this.chimney.clone());
+      const g = 0.55 + Math.random() * 0.15;
+      smoke.emit({ x: wp.x, y: wp.y, z: wp.z, vx: 0.5 + Math.random() * 0.3, vy: 1.3, vz: 0.25, drag: 0.4,
+        max: 3.2, s0: 1.0, s1: 4.6, r: g, g, b: g * 1.02, a: 0.2, fadeIn: 0.4 });
+    }
+    // Gischt am Bug
+    this.sprayT += dt;
+    if (sf > 0.35 && this.sprayT > 0.05) {
+      this.sprayT = 0;
+      for (const sgn of [-1, 1]) {
+        const lx = sgn * 1.1, lz = 4.6;
+        const wx = this.x + fx * lz + rx * lx, wz = this.z + fz * lz + rz * lx;
+        const out = sgn * (1.5 + Math.random() * 1.5) * sf;
+        spray.emit({ x: wx, y: this.y + 0.2, z: wz, vx: rx * out + fx * this.speed * 0.6, vy: 1.6 + Math.random() * 1.6 * sf,
+          vz: rz * out + fz * this.speed * 0.6, grav: 7, drag: 1.2, max: 0.7, s0: 0.5, s1: 1.1, r: 1, g: 1, b: 1, a: 0.75 * sf, fadeIn: 0.05 });
+      }
+    }
+  }
+
+  lanternWorld() { return this.body.localToWorld(this.lanternPos.clone()); }
+}
+
+// Kleines Boot für Hafen und Verkehr
+export function smallBoat(color: string, seed = 1, withSail = true) {
+  const g = new THREE.Group();
+  const shape: HullShape = { L: 5.6, B: 2.1, keel: -0.6, sheerMid: 0.55 };
+  const hull = new THREE.Mesh(hullGeometry(shape),
+    addWorldFX(new THREE.MeshStandardMaterial({ map: hullTexture(color, seed), vertexColors: true, roughness: 0.8, side: THREE.DoubleSide })));
+  hull.castShadow = true;
+  g.add(hull);
+  const parts: THREE.BufferGeometry[] = [
+    box(1.6, 0.06, 4.2, '#b48a5a', { y: 0.3, z: -0.2 }),
+    box(0.9, 0.7, 1.1, '#e8dcc4', { y: 0.65, z: -1.3 }),
+    box(1.1, 0.1, 1.3, color, { y: 1.02, z: -1.3 }),
+  ];
+  if (withSail) {
+    parts.push(cyl(0.06, 0.08, 4.4, 6, '#6b4a2e', { y: 2.4, z: 0.8 }));
+    parts.push(cyl(0.12, 0.12, 2.4, 6, '#efe4c8', { y: 1.1, z: 0.1, rx: Math.PI / 2 - 0.25 }));
+  }
+  const det = new THREE.Mesh(merge(parts), flatMat());
+  det.castShadow = true;
+  g.add(det);
+  return g;
+}
+
+export { place };
