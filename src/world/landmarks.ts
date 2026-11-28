@@ -232,7 +232,7 @@ export function buildLandmarks(hm: Heightmap): Landmarks {
       uniform float uI;
       varying float vAlong; varying vec3 vN; varying vec3 vV;
       void main(){
-        float edge = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 1.6);
+        float edge = pow(max(1.0 - abs(dot(normalize(vN), normalize(vV))), 0.0), 1.6);
         float a = pow(1.0 - clamp(vAlong, 0.0, 1.0), 2.2) * (0.35 + edge * 0.65) * uI;
         gl_FragColor = vec4(vec3(1.0, 0.86, 0.6) * a, a);
         #include <colorspace_fragment>

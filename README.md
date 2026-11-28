@@ -1,0 +1,43 @@
+# Flutwerk
+
+Browser-Schiffs-MMO (Prototyp) in einer versunkenen Welt nach der «Grossen Flut».
+Alles ist aus Code gebaut: Three.js (3D im Browser), TypeScript, Vite.
+
+**Stand:** Meilenstein 1 – Grafik-Prototyp (Bucht, Wasser-Shader, Tag/Nacht, Schiff per Klick, Glimmer).
+
+## Starten
+
+```bash
+npm install
+npm run dev
+```
+
+Dann http://localhost:5173 öffnen.
+
+## Bauen
+
+```bash
+npm run build
+node scripts/to-artifact.cjs
+```
+
+`npm run build` erzeugt eine einzelne HTML-Datei in `dist/`. Das zweite Kommando macht daraus `artifact/flutwerk.html`.
+
+## Steuerung
+
+- Klick aufs Wasser: Kurs setzen
+- Gedrückt halten und ziehen: Schiff folgt der Maus
+- WASD / Pfeiltasten: direkt steuern
+- Mausrad: Zoom · Q/E oder rechte Maustaste: Kamera drehen
+- T: Zeit anhalten · 1–4: Tageszeit · M: Ton · H: Oberfläche ausblenden
+
+## Testhilfen
+
+- `scripts/shot.cjs`: Screenshots per Playwright (URL-Parameter `hour`, `zoom`, `x`, `z`, `tx`, `tz`, `warp`, `ui=0`, `paused=1`)
+- `scripts/strictpow.cjs`: emuliert GPU-Verhalten (`pow` mit negativer Basis = NaN) und prüft, dass das Bild nicht schwarz wird
+
+## Aufbau
+
+- `src/gfx/` – Wasser, Kielwasser, Wellen, Partikel, Tag/Nacht, Nachbearbeitung, Kamera
+- `src/world/` – Höhenkarte, Gelände, Vegetation, Hafenstadt, Wahrzeichen, Schiff, Glimmer, Leben
+- `src/ui/` – Seekarte, Ton

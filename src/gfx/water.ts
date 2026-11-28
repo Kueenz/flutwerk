@@ -140,7 +140,7 @@ void main(){
 
   // Himmelsreflexion
   vec3 R = reflect(-V, N);
-  float fres = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+  float fres = 0.02 + 0.98 * pow(clamp(1.0 - dot(N, V), 0.0, 1.0), 5.0);
   vec3 sky = mix(uHorizonColor, uSkyColor, pow(clamp(R.y, 0.0, 1.0), 0.55));
   vec3 col = mix(lit, sky * mix(0.9, 0.4, uNight), clamp(fres * mix(1.15, 0.7, uNight), 0.0, 1.0));
 
@@ -178,7 +178,8 @@ void main(){
   float spd = uShip.w;
   float hullD = length(vec2(lxH / 2.3, (lzH - 0.2) / 6.3)) - 1.0;
   float hullAmt = (1.0 - smoothstep(0.0, 0.16 + spd * 0.3, hullD)) * smoothstep(-0.14, 0.02, hullD) * (0.55 + 0.45 * spd);
-  float bowLine = exp(-pow(abs(lxH) - (2.3 + (6.2 - lzH) * 0.32), 2.0) * 2.5) * smoothstep(-5.0, 2.0, lzH) * (1.0 - smoothstep(5.8, 6.8, lzH));
+  float bowD = abs(lxH) - (2.3 + (6.2 - lzH) * 0.32);
+  float bowLine = exp(-bowD * bowD * 2.5) * smoothstep(-5.0, 2.0, lzH) * (1.0 - smoothstep(5.8, 6.8, lzH));
   hullAmt = max(hullAmt, bowLine * spd * 0.85);
   // Lichtringe um Glimmer
   vec3 glimLight = vec3(0.0);
@@ -194,7 +195,8 @@ void main(){
     vec3 gc = g.z > 0.5 ? vec3(0.25, 0.85, 1.0) : vec3(1.0, 0.7, 0.28);
     glimLight += gc * exp(-dd / 6.0) * g.w;
     float ph = fract(t * 0.42 + float(i) * 0.37);
-    glimRing += exp(-pow(r - ph * 8.5, 2.0) * 5.0) * (1.0 - ph) * g.w;
+    float rd = r - ph * 8.5;
+    glimRing += exp(-rd * rd * 5.0) * (1.0 - ph) * g.w;
   }
 
   float amt = clamp(max(max(shoreAmt, obAmt), max(capAmt, streakAmt)) + hullAmt + glimRing * 0.35, 0.0, 1.0);
@@ -252,7 +254,9 @@ void main(){
   float dist = length(cameraPosition - vWorld);
   float fogF = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
   col = mix(col, uFogColor, fogF);
-  gl_FragColor = vec4(col, 1.0);
+  // Sicherheitsnetz: ungültige Werte nie in den Bildpuffer schreiben (Bloom würde sie verschmieren)
+  if (any(isnan(col)) || any(isinf(col))) col = uDeep * 0.2;
+  gl_FragColor = vec4(clamp(col, 0.0, 60.0), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }

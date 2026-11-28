@@ -70,8 +70,8 @@ export class Glimmer {
         uniform vec3 uColor; uniform float uTime; uniform float uNight;
         varying float vH; varying vec3 vN; varying vec3 vV;
         void main(){
-          float edge = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 1.5);
-          float a = pow(1.0 - vH, 2.2) * (0.25 + edge * 0.75) * (0.75 + 0.25 * sin(uTime * 3.0 + vH * 12.0));
+          float edge = pow(max(1.0 - abs(dot(normalize(vN), normalize(vV))), 0.0), 1.5);
+          float a = pow(clamp(1.0 - vH, 0.0, 1.0), 2.2) * (0.25 + edge * 0.75) * (0.75 + 0.25 * sin(uTime * 3.0 + vH * 12.0));
           a *= 0.22 + uNight * 0.25;
           gl_FragColor = vec4(uColor * a, 1.0);
           #include <colorspace_fragment>
