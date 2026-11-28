@@ -1,7 +1,7 @@
 // Gemeinsame Typen für den Kampf.
 import * as THREE from 'three';
 
-export type Faction = 'player' | 'enemy';
+export type Faction = 'player' | 'enemy' | 'rival';
 export type AmmoKind = 'iron' | 'fire' | 'acid' | 'lime' | 'frost';
 export type DamageKind = 'ball' | 'fire' | 'acid' | 'lime' | 'frost' | 'harpoon' | 'bite' | 'spit' | 'burn';
 

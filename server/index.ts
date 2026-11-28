@@ -1,0 +1,259 @@
+// Flutwerk-Server: liefert das Spiel aus und verbindet die Spieler (WebSocket unter /ws).
+// Der Server entscheidet über PvP: prüft Feuerwinkel, Reichweite, Nachladen, Hafen und Neulingsschutz
+// und löst jeden Schuss erst beim Aufschlag auf – wer rechtzeitig wendet, weicht aus.
+import { createServer, IncomingMessage, ServerResponse } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join, dirname, extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer, WebSocket } from 'ws';
+import { PROTO, MAX_PLAYERS, SNAP_HZ, PlayerInfo, PlayerState, ClientMsg, ServerMsg, bounty } from '../src/shared/protocol';
+import { ShipKind, SHIP_DIMS, CANNONS, inSafe, PVP_MIN_LEVEL, broadsideAim, hullHit, lead, toLocal, BALL_SPEED, HARPOON_SPEED, ARC_SIN } from '../src/shared/rules';
+
+const PORT = Number(process.env.PORT || 2567);
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
+const SHIPS = new Set(Object.keys(SHIP_DIMS));
+const clampN = (v: unknown, a: number, b: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d);
+const cleanText = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max) : '');
+
+interface Player {
+  id: number; ws: WebSocket; info: PlayerInfo; st: PlayerState;
+  vx: number; vz: number; lastSt: number;
+  reload: { [side: number]: number }; harpoonAt: number;
+  hits: Map<number, number>; // wer hat mich wann zuletzt getroffen
+  chatAt: number; chatN: number;
+}
+interface Pending { at: number; fn: () => void }
+
+let nextId = 1;
+const now = () => Date.now();
+
+class Room {
+  players = new Map<number, Player>();
+  private pending: Pending[] = [];
+  constructor(readonly no: number) {}
+
+  get full() { return this.players.size >= MAX_PLAYERS; }
+
+  send(p: Player, m: ServerMsg) { if (p.ws.readyState === WebSocket.OPEN) p.ws.send(JSON.stringify(m)); }
+  broadcast(m: ServerMsg, except?: number) {
+    const s = JSON.stringify(m);
+    for (const p of this.players.values()) if (p.id !== except && p.ws.readyState === WebSocket.OPEN) p.ws.send(s);
+  }
+
+  join(ws: WebSocket, info: PlayerInfo) {
+    const p: Player = {
+      id: nextId++, ws, info, st: { x: -30, z: 26, h: Math.PI / 2, s: 0, hp: 1000, mhp: 1000, alive: true },
+      vx: 0, vz: 0, lastSt: now(), reload: { 1: 0, [-1]: 0 }, harpoonAt: 0, hits: new Map(), chatAt: 0, chatN: 0,
+    };
+    this.players.set(p.id, p);
+    this.send(p, { t: 'welcome', id: p.id, room: this.no, time: now(), players: [...this.players.values()].filter((o) => o !== p).map((o) => ({ id: o.id, info: o.info, st: o.st })) });
+    this.broadcast({ t: 'join', id: p.id, info }, p.id);
+    this.broadcast({ t: 'sys', text: `${info.name} ist in See gestochen` }, p.id);
+    log(`+ ${info.name} (#${p.id}) Raum ${this.no}, jetzt ${this.players.size}`);
+    return p;
+  }
+
+  leave(p: Player) {
+    if (!this.players.delete(p.id)) return;
+    this.broadcast({ t: 'leave', id: p.id });
+    this.broadcast({ t: 'sys', text: `${p.info.name} hat angelegt` });
+    log(`- ${p.info.name} (#${p.id}) Raum ${this.no}, jetzt ${this.players.size}`);
+  }
+
+  /** Darf a auf b schiessen? Gibt einen Grund zurück, wenn nicht */
+  pvpBlock(a: Player, b: Player): string | null {
+    if (!a.st.alive || !b.st.alive) return 'Ziel ist nicht mehr da';
+    if (inSafe(a.st.x, a.st.z) || inSafe(b.st.x, b.st.z)) return 'Im Hafen von Ankerstadt wird nicht geschossen';
+    if (a.info.level < PVP_MIN_LEVEL) return `Neulingsschutz: Kämpfe gegen Spieler ab Stufe ${PVP_MIN_LEVEL}`;
+    if (b.info.level < PVP_MIN_LEVEL) return `${b.info.name} steht unter Neulingsschutz`;
+    return null;
+  }
+
+  onMsg(p: Player, m: ClientMsg) {
+    switch (m.t) {
+      case 'info': p.info = sanitizeInfo(m.info, p.info.name); this.broadcast({ t: 'info', id: p.id, info: p.info }, p.id); return;
+      case 'st': {
+        const t = now(), dt = Math.max(0.03, (t - p.lastSt) / 1000);
+        const x = clampN(m.x, -320, 320, p.st.x), z = clampN(m.z, -320, 320, p.st.z);
+        // Plausibel? (keine Sprünge über ~35 m/s hinaus, ausser beim Wiederauftauchen im Hafen)
+        const jump = Math.hypot(x - p.st.x, z - p.st.z) / dt;
+        const respawn = !p.st.alive && m.alive === true;
+        if (jump < 35 || respawn || dt > 2) { p.vx = (x - p.st.x) / dt; p.vz = (z - p.st.z) / dt; p.st.x = x; p.st.z = z; }
+        if (jump >= 35 && !respawn && dt <= 2) { p.vx = 0; p.vz = 0; }
+        p.st.h = clampN(m.h, -1e4, 1e4, p.st.h);
+        p.st.s = clampN(m.s, 0, 30, 0);
+        p.st.mhp = clampN(m.mhp, 1, 20000, p.st.mhp);
+        p.st.hp = clampN(m.hp, 0, p.st.mhp, p.st.hp);
+        p.st.alive = m.alive !== false;
+        p.lastSt = t;
+        return;
+      }
+      case 'fire': return this.fire(p, m);
+      case 'harpoon': return this.harpoon(p, m);
+      case 'sunk': {
+        p.st.alive = false;
+        // Kopfgeld nur, wenn der Angreifer wirklich vor Kurzem getroffen hat
+        const by = typeof m.by === 'number' ? m.by : null;
+        const hitAt = by !== null ? p.hits.get(by) ?? 0 : 0;
+        const killer = by !== null && now() - hitAt < 20000 ? this.players.get(by) : undefined;
+        const b = killer ? bounty(p.info.level) : null;
+        this.broadcast({ t: 'sunk', id: p.id, by: killer ? killer.id : null, bounty: b });
+        if (killer) this.broadcast({ t: 'sys', text: `${killer.info.name} hat ${p.info.name} versenkt` });
+        p.hits.clear();
+        return;
+      }
+      case 'chat': {
+        const text = cleanText(m.text, 140);
+        const t = now();
+        if (!text) return;
+        if (t - p.chatAt < 900) { p.chatN++; if (p.chatN > 3) return; } else p.chatN = 0;
+        p.chatAt = t;
+        this.broadcast({ t: 'chat', from: p.id, name: p.info.name, text });
+        return;
+      }
+      case 'ping': this.send(p, { t: 'pong', c: m.c, time: now() }); return;
+    }
+  }
+
+  private fire(p: Player, m: Extract<ClientMsg, { t: 'fire' }>) {
+    const b = this.players.get(m.target);
+    if (!b || b === p) return;
+    const block = this.pvpBlock(p, b);
+    if (block) { this.send(p, { t: 'deny', reason: block }); return; }
+    const side = m.side === -1 ? -1 : 1;
+    const range = clampN(m.range, 20, 70, 40);
+    const reload = clampN(m.reload, 1.4, 6, 3);
+    const t = now();
+    if (t < p.reload[side]) return;
+    const aim = broadsideAim(p.st.x, p.st.z, p.st.h, b.st.x, b.st.z, range + 6);
+    if (aim.side !== side || Math.abs(toLocal(p.st.x, p.st.z, p.st.h, b.st.x, b.st.z).lx) / (aim.dist || 1) < ARC_SIN - 0.12 || !aim.inRange) return;
+    p.reload[side] = t + reload * 850;
+    const kind = (SHIPS.has(p.info.ship) ? p.info.ship : 'kutter') as ShipKind;
+    const guns = CANNONS[kind];
+    const per = clampN(m.dmg, 1, 400, 34) * 3 / guns.length;
+    const ammo = ['iron', 'fire', 'acid', 'lime', 'frost'].includes(m.ammo) ? m.ammo : 'iron';
+    const dims = SHIP_DIMS[kind];
+    const s = Math.sin(p.st.h), c = Math.cos(p.st.h);
+    guns.forEach((cz, i) => {
+      // Mündung: seitlich am Rumpf, längs an der Kanone
+      const lx = side * (dims.hb + 0.6), lz = cz;
+      const mx = p.st.x + lx * c + lz * s, mz = p.st.z - lx * s + lz * c;
+      const a = lead(mx, mz, b.st.x, b.st.z, b.vx, b.vz, BALL_SPEED);
+      const dist = Math.hypot(a.x - mx, a.z - mz);
+      const spread = (0.5 + dist * 0.022) * Math.sqrt(Math.random()), ang = Math.random() * Math.PI * 2;
+      const ix = a.x + Math.cos(ang) * spread, iz = a.z + Math.sin(ang) * spread;
+      const dur = Math.max(0.25, dist / BALL_SPEED);
+      const delay = i * 0.07;
+      this.broadcast({ t: 'shot', from: p.id, kind: ammo === 'fire' ? 'fire' : 'ball', ammo, p0: [mx, 1.05, mz], p1: [ix, 1.3, iz], dur, delay, target: b.id });
+      const dmg = Math.round(per * (0.9 + Math.random() * 0.2));
+      this.pending.push({ at: t + (delay + dur) * 1000, fn: () => {
+        if (!this.players.has(b.id) || !b.st.alive) return;
+        // Treffer zählt da, wo das Ziel JETZT ist (inkl. Bewegung seit dem letzten Bericht)
+        const age = Math.min(0.3, (now() - b.lastSt) / 1000);
+        const bx = b.st.x + b.vx * age, bz = b.st.z + b.vz * age;
+        const tk = (SHIPS.has(b.info.ship) ? b.info.ship : 'kutter') as ShipKind;
+        if (!hullHit(tk, bx, bz, b.st.h, ix, iz, 0.45)) return;
+        b.hits.set(p.id, now());
+        this.broadcast({ t: 'hit', from: p.id, to: b.id, dmg, ammo, x: ix, z: iz });
+      } });
+    });
+  }
+
+  private harpoon(p: Player, m: Extract<ClientMsg, { t: 'harpoon' }>) {
+    const b = this.players.get(m.target);
+    if (!b || b === p) return;
+    const block = this.pvpBlock(p, b);
+    if (block) { this.send(p, { t: 'deny', reason: block }); return; }
+    const t = now();
+    if (t < p.harpoonAt) return;
+    const { lx, lz } = toLocal(p.st.x, p.st.z, p.st.h, b.st.x, b.st.z);
+    const d = Math.hypot(lx, lz);
+    if (lz <= 0 || Math.abs(lx) / (d || 1) > 0.55 || d > 40) return;
+    p.harpoonAt = t + 2400;
+    const kind = (SHIPS.has(p.info.ship) ? p.info.ship : 'kutter') as ShipKind;
+    const tipZ = SHIP_DIMS[kind].hl + 2.5;
+    const sx = p.st.x + Math.sin(p.st.h) * tipZ, sz = p.st.z + Math.cos(p.st.h) * tipZ;
+    const a = lead(sx, sz, b.st.x, b.st.z, b.vx, b.vz, HARPOON_SPEED);
+    const dur = Math.hypot(a.x - sx, a.z - sz) / HARPOON_SPEED;
+    this.broadcast({ t: 'shot', from: p.id, kind: 'harpoon', ammo: 'iron', p0: [sx, 2.2, sz], p1: [a.x, 0.8, a.z], dur, delay: 0, target: b.id });
+    const dmg = Math.round(clampN(m.dmg, 10, 400, 55));
+    const hold = clampN(m.hold, 1, 6, 3);
+    this.pending.push({ at: t + dur * 1000, fn: () => {
+      if (!this.players.has(b.id) || !b.st.alive) return;
+      const age = Math.min(0.3, (now() - b.lastSt) / 1000);
+      const tk = (SHIPS.has(b.info.ship) ? b.info.ship : 'kutter') as ShipKind;
+      if (!hullHit(tk, b.st.x + b.vx * age, b.st.z + b.vz * age, b.st.h, a.x, a.z, 0.9)) return;
+      b.hits.set(p.id, now());
+      this.broadcast({ t: 'hit', from: p.id, to: b.id, dmg, ammo: 'harpoon', x: a.x, z: a.z, hold });
+    } });
+  }
+
+  tick() {
+    const t = now();
+    const due = this.pending.filter((q) => q.at <= t);
+    this.pending = this.pending.filter((q) => q.at > t);
+    for (const q of due) q.fn();
+  }
+
+  snapshot() {
+    if (!this.players.size) return;
+    this.broadcast({ t: 'snap', time: now(), p: [...this.players.values()].map((p) => [p.id, +p.st.x.toFixed(2), +p.st.z.toFixed(2), +p.st.h.toFixed(3), +p.st.s.toFixed(2), Math.round(p.st.hp), Math.round(p.st.mhp), p.st.alive ? 1 : 0]) });
+  }
+}
+
+function sanitizeInfo(i: Partial<PlayerInfo> | undefined, fallbackName = 'Kapitän'): PlayerInfo {
+  return {
+    name: cleanText(i?.name, 20) || fallbackName,
+    ship: (SHIPS.has(String(i?.ship)) ? i!.ship : 'kutter') as ShipKind,
+    sail: cleanText(i?.sail, 20) || 'klassisch',
+    level: Math.round(clampN(i?.level, 1, 99, 1)),
+    tag: cleanText(i?.tag, 4) || null,
+    armor: clampN(i?.armor, 0, 0.55, 0),
+  };
+}
+
+const rooms: Room[] = [];
+const roomFor = () => rooms.find((r) => !r.full) ?? (rooms.push(new Room(rooms.length + 1)), rooms[rooms.length - 1]);
+const log = (s: string) => console.log(new Date().toISOString().slice(11, 19), s);
+
+// --- HTTP: das gebaute Spiel ausliefern ---------------------------------------
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
+async function serve(req: IncomingMessage, res: ServerResponse) {
+  const url = new URL(req.url ?? '/', 'http://x');
+  if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, rooms: rooms.map((r) => r.players.size) })); return; }
+  const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
+  const file = join(ROOT, rel);
+  if (!file.startsWith(ROOT) || !existsSync(file)) { res.writeHead(404); res.end('nicht gefunden'); return; }
+  res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-cache' });
+  res.end(await readFile(file));
+}
+
+const http = createServer((req, res) => { serve(req, res).catch(() => { res.writeHead(500); res.end(); }); });
+const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 8 * 1024 });
+
+wss.on('connection', (ws) => {
+  let me: Player | null = null;
+  let room: Room | null = null;
+  const hello = setTimeout(() => { if (!me) ws.close(); }, 10000);
+  ws.on('message', (raw) => {
+    let m: ClientMsg;
+    try { m = JSON.parse(String(raw)); } catch { return; }
+    if (!m || typeof m !== 'object' || typeof (m as { t?: unknown }).t !== 'string') return;
+    if (!me) {
+      if (m.t !== 'hello' || m.v !== PROTO) { ws.send(JSON.stringify({ t: 'deny', reason: 'Bitte die Seite neu laden (neue Version).' })); ws.close(); return; }
+      clearTimeout(hello);
+      room = roomFor();
+      me = room.join(ws, sanitizeInfo(m.info));
+      return;
+    }
+    room!.onMsg(me, m);
+  });
+  ws.on('close', () => { clearTimeout(hello); if (me && room) room.leave(me); });
+  ws.on('error', () => ws.close());
+});
+
+setInterval(() => { for (const r of rooms) r.tick(); }, 25);
+setInterval(() => { for (const r of rooms) r.snapshot(); }, 1000 / SNAP_HZ);
+
+http.listen(PORT, () => log(`Flutwerk-Server läuft auf Port ${PORT} (Spiel: http://localhost:${PORT}/, WebSocket: /ws)`));

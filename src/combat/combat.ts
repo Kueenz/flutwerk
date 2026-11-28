@@ -70,6 +70,17 @@ export class Combat {
   night = 0;
   /** Sturmstärke 0..1 (mehr Elite-Gegner) */
   storm = 0;
+  /** Mehrspieler: weitere Ziele (andere Spieler) und Weiterleitung an den Server */
+  extraTargets?: () => Unit[];
+  onNetFire?: (side: number, target: Unit) => void;
+  onNetHarpoon?: (target: Unit) => void;
+  /** Darf auf dieses Ziel geschossen werden? Gibt sonst den Grund zurück */
+  netBlock?: (target: Unit) => string | null;
+  /** wer mich zuletzt im PvP getroffen hat (für das Kopfgeld) */
+  lastPvp: { id: number; at: number } | null = null;
+  private denyT = 0;
+  /** wurde ich in den letzten 15 s von einem Spieler getroffen? */
+  pvpRecent() { return !!this.lastPvp && this.time - this.lastPvp.at < 15; }
   onGlimmer?: (n: number) => void;
   onKill?: (kind: EnemyKind, e: Enemy) => void;
   /** Ereignisse für Aufträge: Harpunentreffer, Volltreffer */
@@ -232,7 +243,7 @@ export class Combat {
   /** Nächstes Ziel in Reichweite durchschalten (Tab) */
   cycleTarget() {
     const p = this.player;
-    const list = this.enemies.filter((e) => e.alive && Math.hypot(e.x - p.x, e.z - p.z) < 90)
+    const list = [...this.enemies, ...(this.extraTargets?.() ?? [])].filter((e) => e.alive && Math.hypot(e.x - p.x, e.z - p.z) < 90)
       .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
     if (!list.length) { this.target = null; return; }
     const i = this.target ? list.indexOf(this.target as Enemy) : -1;
@@ -253,6 +264,18 @@ export class Combat {
     const tip = ship.bowTip();
     let tx = tip.x + ship.forwardX * 30, tz = tip.z + ship.forwardZ * 30;
     const t = this.target;
+    if (t && t.alive && (t as { netId?: number }).netId) {
+      // anderer Spieler: der Server wirft die Harpune
+      const { lx, lz } = ship.toLocal(t.x, t.z);
+      const d = Math.hypot(lx, lz);
+      if (lz > 0 && Math.abs(lx) / d < 0.5 && d < 36) {
+        const why = this.netBlock?.(t);
+        if (why) { this.harpoonCd = 0; this.ev.toast(why); return; }
+        this.onNetHarpoon?.(t);
+        this.ev.sound('harpoon');
+        return;
+      }
+    }
     if (t && t.alive) {
       const { lx, lz } = ship.toLocal(t.x, t.z);
       const d = Math.hypot(lx, lz);
@@ -323,6 +346,59 @@ export class Combat {
         }
       } });
     });
+  }
+
+  /** Mehrspieler: eigene Salve auf einen Spieler – Munition, Mündungsfeuer, Klang (Kugeln zeigt das Server-Echo) */
+  private netVolley(side: number) {
+    const ship = this.player.ship, kind = this.ammo;
+    if (kind !== 'iron') {
+      this.prog.ammo[kind]--;
+      if (this.prog.ammo[kind] <= 0) { this.prog.ammo[kind] = 0; this.ammo = 'iron'; }
+    }
+    const out = new THREE.Vector3(Math.cos(ship.heading) * side, 0, -Math.sin(ship.heading) * side);
+    ship.muzzles(side).forEach((mp, i) => {
+      this.pending.push({ at: this.time + i * 0.07, fn: () => {
+        this.fx.sparks.emit({ x: mp.x, y: mp.y, z: mp.z, vx: out.x * 6, vz: out.z * 6, max: 0.14, s0: 3.2, s1: 1.2, r: 3, g: 1.8, b: 0.6, a: 1, fadeIn: 0.01 });
+        for (let k = 0; k < 4; k++) this.fx.smoke.emit({ x: mp.x, y: mp.y, z: mp.z, vx: out.x * (3 + this.R() * 4), vy: 0.6 + this.R(), vz: out.z * (3 + this.R() * 4), drag: 1.6, max: 2, s0: 1, s1: 3.8, r: 0.86, g: 0.85, b: 0.82, a: 0.5, fadeIn: 0.03 });
+        this.flash.position.copy(mp); this.flash.intensity = 70;
+      } });
+    });
+    ship.kick(-side);
+    this.ev.sound('cannon');
+    this.ev.shake(0.12);
+    this.prog.stats.shotsFired += ship.muzzles(side).length;
+  }
+
+  /** Mehrspieler: Geschoss eines Spielers darstellen (Treffer meldet der Server separat) */
+  netShot(kind: 'ball' | 'fire' | 'harpoon', ammo: string, p0: number[], p1: number[], dur: number, delay: number, rope?: () => THREE.Vector3) {
+    const dist = Math.hypot(p1[0] - p0[0], p1[2] - p0[2]);
+    this.projectiles.fire({
+      kind, faction: 'rival', owner: this.player, p0: new THREE.Vector3(p0[0], p0[1], p0[2]), p1: new THREE.Vector3(p1[0], p1[1], p1[2]),
+      arc: kind === 'harpoon' ? 0.6 : 1.4 + dist * 0.07, dur, dmg: 0, burn: 0, dmgKind: kind === 'harpoon' ? 'harpoon' : 'ball', tint: ammo, visual: true, delay, rope,
+    });
+  }
+
+  /** Mehrspieler: ich wurde von einem anderen Spieler getroffen */
+  pvpHit(from: number, dmg: number, ammo: string, x: number, z: number, hold?: number) {
+    const p = this.player;
+    if (!p.alive) return;
+    this.lastPvp = { id: from, at: this.time };
+    const kind = (ammo === 'harpoon' ? 'harpoon' : ammo === 'iron' ? 'ball' : ammo) as DamageKind;
+    this.damage(p, dmg, kind, null, x, p.aimY, z);
+    if (ammo === 'fire') p.burning = Math.max(p.burning, 5);
+    if (ammo === 'acid') p.corroded = 6;
+    if (ammo === 'frost' || ammo === 'harpoon') p.chilled = Math.max(p.chilled, ammo === 'harpoon' ? (hold ?? 3) : 3);
+    this.splinters(x, 1.4, z);
+    this.ev.sound('hit');
+  }
+
+  /** Mehrspieler: Treffer an einem anderen Spieler zeigen */
+  remoteHit(u: Unit, dmg: number, mine: boolean, x: number, z: number) {
+    this.splinters(x, u.aimY + 0.6, z);
+    this.fx.sparks.emit({ x, y: u.aimY + 0.8, z, max: 0.18, s0: 2.6, s1: 0.6, r: 3, g: 1.6, b: 0.5, a: 1, fadeIn: 0.01 });
+    (u as { ship?: Ship }).ship?.hitFlash();
+    if (mine) { this.ev.number(x, u.aimY + 2.5, z, `-${dmg}`, 'dmg'); this.prog.stats.hits++; }
+    this.ev.sound('hit', mine ? 0.8 : 0.4 * this.volumeAt(x, z) + 0.1);
   }
 
   private volumeAt(x: number, z: number) {
@@ -596,8 +672,15 @@ export class Combat {
     if (p.alive && this.target) {
       const aim = p.broadside.aim(p.ship, this.target.x, this.target.z);
       if (aim.inArc && aim.inRange && p.broadside.ready(aim.side)) {
-        p.broadside.fired(aim.side);
-        this.fireBroadside(p.ship, aim.side, this.target, p, true);
+        if ((this.target as { netId?: number }).netId) {
+          // anderer Spieler: nur feuern, wenn PvP erlaubt ist; über Treffer entscheidet der Server
+          const why = this.netBlock?.(this.target);
+          if (why) { if (this.time > this.denyT) { this.denyT = this.time + 6; this.ev.toast(why); } }
+          else { p.broadside.fired(aim.side); this.netVolley(aim.side); this.onNetFire?.(aim.side, this.target); }
+        } else {
+          p.broadside.fired(aim.side);
+          this.fireBroadside(p.ship, aim.side, this.target, p, true);
+        }
       }
     }
 
@@ -662,7 +745,7 @@ export class Combat {
     const tg = this.target;
     this.ring.visible = !!tg;
     if (tg) {
-      const r = (tg as Enemy).kind === 'raider' ? 7.5 : tg.radius * 1.5 + 0.8;
+      const r = (tg as Enemy).kind === 'raider' || (tg as { netId?: number }).netId ? 7.5 : tg.radius * 1.5 + 0.8;
       this.ring.position.set(tg.x, 0.35, tg.z);
       this.ring.scale.setScalar(r);
       this.ring.rotation.z = t * 0.8;
@@ -761,16 +844,16 @@ export class Combat {
 
   /** Gegner unter einem Bildschirmpunkt finden */
   pick(cx: number, cy: number, camera: THREE.Camera, w: number, h: number) {
-    let best: Enemy | null = null, bestD = Infinity;
+    let best: Unit | null = null, bestD = Infinity;
     const v = new THREE.Vector3();
-    for (const e of this.enemies) {
+    for (const e of [...this.enemies, ...(this.extraTargets?.() ?? [])] as Enemy[]) {
       if (!e.alive) continue;
       v.set(e.x, e.aimY, e.z).project(camera);
       if (v.z > 1) continue;
       const sx = (v.x * 0.5 + 0.5) * w, sy = (-v.y * 0.5 + 0.5) * h;
       // Bildschirmradius grob aus Abstand schätzen
       const camD = camera.position.distanceTo(new THREE.Vector3(e.x, 0, e.z));
-      const rPx = Math.max(28, ((e.kind === 'raider' ? 6 : e.radius + 1.5) / camD) * h * 1.4);
+      const rPx = Math.max(28, ((e.kind === 'raider' || !e.kind ? 6 : e.radius + 1.5) / camD) * h * 1.4);
       const d = Math.hypot(sx - cx, sy - cy);
       if (d < rPx && d < bestD) { bestD = d; best = e; }
     }

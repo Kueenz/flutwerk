@@ -61,7 +61,7 @@ export class Minimap {
 
   draw(shipX: number, shipZ: number, heading: number, yaw: number, glims: { x: number; z: number; kind: number; alive: boolean }[], target: { x: number; y: number } | null, t: number,
     enemies: { x: number; z: number; hostile: boolean; raider: boolean; target: boolean; elite?: boolean; ghost?: boolean; boss?: boolean }[] = [],
-    swarm: { x: number; z: number } | null = null) {
+    swarm: { x: number; z: number } | null = null, players: { x: number; z: number; target: boolean }[] = []) {
     this.cx = shipX; this.cz = shipZ; this.yaw = yaw;
     const S = this.size, c = this.ctx;
     const scale = S / VIEW;
@@ -107,6 +107,15 @@ export class Minimap {
       }
       dot(e.x, e.z, e.boss ? r + 1.5 : r, e.boss ? '#ff7a4a' : e.ghost ? '#6fffe0' : e.elite ? '#ffd24a' : e.hostile ? '#ff5a3c' : e.raider ? '#c96a4a' : '#d9a090');
       if (e.target) { c.strokeStyle = '#ffd0c0'; c.lineWidth = 1.5; c.beginPath(); c.arc((e.x - shipX) * scale, (e.z - shipZ) * scale, r + 3, 0, Math.PI * 2); c.stroke(); }
+    }
+    // andere Spieler: blaue Rauten
+    for (const pl of players) {
+      const px = (pl.x - shipX) * scale, pz = (pl.z - shipZ) * scale;
+      c.save(); c.translate(px, pz); c.rotate(Math.PI / 4);
+      c.fillStyle = 'rgba(10,20,40,0.7)'; c.fillRect(-4.6, -4.6, 9.2, 9.2);
+      c.fillStyle = '#7fc8ff'; c.fillRect(-3.4, -3.4, 6.8, 6.8);
+      c.restore();
+      if (pl.target) { c.strokeStyle = '#ffd0c0'; c.lineWidth = 1.5; c.beginPath(); c.arc(px, pz, 7, 0, Math.PI * 2); c.stroke(); }
     }
     // Glimmerschwarm: funkelnder Stern mit Puls
     if (swarm) {

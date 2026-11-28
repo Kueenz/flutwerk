@@ -119,6 +119,8 @@ export class Ship {
   burning = 0;
   turnMul = 1;
   holding = false;
+  /** von aussen gesteuert (andere Spieler im Mehrspieler): keine eigene Fahrtberechnung */
+  puppet = false;
   manual: { throttle: number; turn: number } | null = null;
   target: THREE.Vector2 | null = null;
   private sails: Sail[] = [];
@@ -608,6 +610,7 @@ export class Ship {
   update(dt: number, t: number, hm: Heightmap, lamps: number, smoke: Particles, spray: Particles) {
     const prevHeading = this.heading;
     const S = this.design.shape;
+    if (!this.puppet) {
     let desired = 0;
     const turnRate = 1.55 * this.turnMul * (0.45 + 0.55 * Math.min(1, (this.speed / this.maxSpeed) * 1.5));
     if (!this.alive) {
@@ -649,6 +652,9 @@ export class Ship {
     }
     this.x = clamp(this.x + fx * this.speed * dt, -HALF + 15, HALF - 15);
     this.z = clamp(this.z + fz * this.speed * dt, -HALF + 15, HALF - 15);
+    }
+    // (Marionette: Position, Kurs und Fahrt kommen von aussen, z. B. vom Server)
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     this.turnVel = lerp(this.turnVel, wrap(this.heading - prevHeading) / Math.max(dt, 1e-4), 1 - Math.exp(-dt * 3));
 
     // Schaukeln auf den Wellen (grössere Schiffe liegen ruhiger)

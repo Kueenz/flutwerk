@@ -24,6 +24,10 @@ export interface Shot {
   pos: THREE.Vector3;
   rope?: () => THREE.Vector3;
   tint?: string;
+  /** nur Darstellung (Mehrspieler: über Treffer entscheidet der Server) */
+  visual?: boolean;
+  /** startet erst nach dieser Verzögerung (s) */
+  delay?: number;
 }
 
 export interface Impact { shot: Shot; hit: Unit | null; x: number; y: number; z: number }
@@ -101,6 +105,7 @@ export class Projectiles {
     let w = 0;
     for (let i = 0; i < this.list.length; i++) {
       const s = this.list[i];
+      if (s.delay && s.delay > 0) { s.delay -= dt; this.list[w++] = s; continue; }
       s.t += dt;
       const k = Math.min(1, s.t / s.dur);
       s.pos.lerpVectors(s.p0, s.p1, k);
@@ -109,7 +114,7 @@ export class Projectiles {
         // Einschlag: wer steht jetzt (!) an dieser Stelle?
         const pad = s.kind === 'harpoon' ? 0.9 : s.kind === 'spit' ? 0.7 : 0.45;
         let hit: Unit | null = null;
-        for (const u of units) {
+        if (!s.visual) for (const u of units) {
           if (!u.alive || u.faction === s.faction) continue;
           if (u.hitTest(s.p1.x, s.p1.z, pad)) { hit = u; break; }
         }

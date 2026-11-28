@@ -1,0 +1,63 @@
+// Gemeinsame Regeln für Client und Server (ohne three.js): Schiffsmasse, Hafen, Feuerwinkel, Vorhalt, Treffer.
+import { HARBOR } from '../world/layout';
+
+export type ShipKind = 'floss' | 'kutter' | 'schoner' | 'fregatte' | 'panzerbarke' | 'irrlicht';
+export type ShotAmmo = 'iron' | 'fire' | 'acid' | 'lime' | 'frost';
+
+/** halbe Breite und halbe Länge je Schiffsklasse (B/2 und L/2 der 3D-Baupläne in world/ship.ts) */
+export const SHIP_DIMS: Record<ShipKind, { hb: number; hl: number }> = {
+  floss: { hb: 1.9, hl: 3.75 },
+  kutter: { hb: 2.2, hl: 6.0 },
+  schoner: { hb: 2.0, hl: 6.75 },
+  fregatte: { hb: 2.6, hl: 8.0 },
+  panzerbarke: { hb: 2.8, hl: 7.25 },
+  irrlicht: { hb: 2.15, hl: 6.5 },
+};
+
+/** Hafen von Ankerstadt: kein PvP */
+export const SAFE = { x: HARBOR.x - 8, z: HARBOR.z, r: 58 };
+export const inSafe = (x: number, z: number) => Math.hypot(x - SAFE.x, z - SAFE.z) < SAFE.r;
+
+/** Neulingsschutz: wer darunter ist, kann nicht angegriffen werden und greift niemanden an */
+export const PVP_MIN_LEVEL = 3;
+
+export const BALL_SPEED = 46;
+export const HARPOON_SPEED = 70;
+export const ARC_SIN = 0.66;
+
+/** Weltpunkt → lokale Schiffskoordinaten (x quer, +x = Backbord; z längs, +z = Bug) */
+export function toLocal(sx: number, sz: number, heading: number, x: number, z: number) {
+  const dx = x - sx, dz = z - sz;
+  const s = Math.sin(heading), c = Math.cos(heading);
+  return { lx: dx * c - dz * s, lz: dx * s + dz * c };
+}
+
+/** Liegt das Ziel in einer Breitseite? side +1 = Backbord, -1 = Steuerbord */
+export function broadsideAim(sx: number, sz: number, heading: number, tx: number, tz: number, range: number) {
+  const { lx, lz } = toLocal(sx, sz, heading, tx, tz);
+  const d = Math.hypot(lx, lz) || 1;
+  const side = lx >= 0 ? 1 : -1;
+  return { side, inArc: Math.abs(lx) / d >= ARC_SIN, inRange: d <= range, dist: d };
+}
+
+/** Punkt im Rumpf (Ellipse) eines Schiffs? */
+export function hullHit(kind: ShipKind, sx: number, sz: number, heading: number, x: number, z: number, pad = 0.6) {
+  const d = SHIP_DIMS[kind] ?? SHIP_DIMS.kutter;
+  const { lx, lz } = toLocal(sx, sz, heading, x, z);
+  return (lx / (d.hb + pad)) ** 2 + ((lz - 0.2) / (d.hl + 0.3 + pad)) ** 2 <= 1;
+}
+
+/** Vorhalt: wo ist das Ziel, wenn die Kugel ankommt? */
+export function lead(sx: number, sz: number, tx: number, tz: number, tvx: number, tvz: number, speed: number) {
+  let x = tx, z = tz, t = 0;
+  for (let i = 0; i < 3; i++) {
+    t = Math.hypot(x - sx, z - sz) / speed;
+    x = tx + tvx * t; z = tz + tvz * t;
+  }
+  return { x, z, t };
+}
+
+/** Kanonen-Positionen entlang des Rumpfs je Klasse (lokal z) */
+export const CANNONS: Record<ShipKind, number[]> = {
+  floss: [0.4], kutter: [-1.3, 0.9, 2.7], schoner: [-2.6, -0.1, 2.2], fregatte: [-2.3, -0.3, 1.7, 3.6], panzerbarke: [-1.9, -0.1, 1.9, 3.5], irrlicht: [-1.5, 0.8, 2.8],
+};

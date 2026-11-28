@@ -25,6 +25,12 @@ import { loadProgress, saveProgress, SAILS, AMMO_ORDER, GUILDS, talentPoints, En
 import { ensureQuests, questEvent, Quest, QuestKind } from './game/quests';
 import { Barks } from './ui/barks';
 import { checkAchievements } from './game/achievements';
+import { Net } from './net/net';
+import { Remotes } from './net/remotes';
+import { MpUi } from './net/mpui';
+import type { PlayerInfo } from './shared/protocol';
+import { inSafe, PVP_MIN_LEVEL } from './shared/rules';
+import { AMMO_DEFS } from './game/progress';
 import { Rain } from './gfx/rain';
 import { SEA } from './gfx/waves';
 import { Menu } from './menu/menu';
@@ -314,6 +320,75 @@ async function start(saved: Saved = {}) {
     barks.say('kill', e.elite || e.ghost || e.boss ? 1 : 0.35);
   };
   combat.onEvent = (k) => { onQuest?.(k); barks.say(k, k === 'crit' ? 0.6 : 0.5); };
+
+  // --- Mehrspieler ---
+  const net = new Net();
+  const remotes = new Remotes(net, { smoke, spray, sparks });
+  scene.add(remotes.group);
+  const mp = new MpUi(net);
+  let netName = '';
+  const myInfo = (): PlayerInfo => ({ name: netName || mp.name || 'Kapitän', ship: prog.ship === 'floss' ? 'kutter' : prog.ship, sail: prog.sail, level: prog.level, tag: guildTag() ?? null, armor: combat.stats.armor });
+  let infoKey = '';
+  mp.onConnect = (name, url) => { netName = name; net.connect(url, myInfo()); infoKey = JSON.stringify(myInfo()); };
+  mp.onDisconnect = () => { net.disconnect(); remotes.clear(); };
+  mp.onChat = (text) => net.send({ t: 'chat', text });
+  net.onStatus = (st, why) => {
+    mp.status(st, why);
+    if (st === 'online') toast(`Mehrspieler: online in Raum ${net.room} – ${net.remotes.size + 1} Kapitäne auf See`);
+    if (st !== 'online') remotes.clear();
+  };
+  combat.extraTargets = () => remotes.list();
+  combat.netBlock = (u) => {
+    if (prog.level < PVP_MIN_LEVEL) return `Neulingsschutz: PvP ab Stufe ${PVP_MIN_LEVEL}`;
+    if (u.level < PVP_MIN_LEVEL) return `${u.name} steht unter Neulingsschutz`;
+    if (inSafe(ship.x, ship.z) || inSafe(u.x, u.z)) return 'Im Hafen von Ankerstadt wird nicht geschossen';
+    return null;
+  };
+  combat.onNetFire = (side, u) => net.send({ t: 'fire', side, target: (u as unknown as { netId: number }).netId, ammo: combat.ammo, dmg: AMMO_DEFS[combat.ammo].dmg * combat.stats.dmgMul, range: combat.stats.range, reload: combat.stats.reload });
+  combat.onNetHarpoon = (u) => net.send({ t: 'harpoon', target: (u as unknown as { netId: number }).netId, dmg: 55 * combat.stats.harpoonMul, hold: combat.stats.harpoonHold });
+  net.onMsg = (m) => {
+    switch (m.t) {
+      case 'shot': {
+        const src = m.from === net.myId ? ship : remotes.byNet(m.from)?.ship;
+        combat.netShot(m.kind, m.ammo, m.p0, m.p1, m.dur, m.delay, m.kind === 'harpoon' && src ? () => src.bowTip() : undefined);
+        if (m.from !== net.myId && m.delay === 0) soundRef?.sfx(m.kind === 'harpoon' ? 'harpoon' : 'cannon', Math.max(0.1, 1 - Math.hypot(m.p0[0] - ship.x, m.p0[2] - ship.z) / 120));
+        break;
+      }
+      case 'hit':
+        if (m.to === net.myId) combat.pvpHit(m.from, m.dmg, m.ammo, m.x, m.z, m.hold);
+        else { const u = remotes.byNet(m.to); if (u) combat.remoteHit(u, m.dmg, m.from === net.myId, m.x, m.z); }
+        break;
+      case 'sunk': {
+        const who = m.id === net.myId ? 'Du' : net.remotes.get(m.id)?.info.name ?? '?';
+        const by = m.by === net.myId ? 'dir' : m.by ? net.remotes.get(m.by)?.info.name : null;
+        if (m.by === net.myId && m.bounty) {
+          prog.gold += m.bounty.gold; prog.stats.goldEarned += m.bounty.gold;
+          combat.grantXp(m.bounty.xp);
+          toast(`${who} versenkt! Kopfgeld: +${m.bounty.gold} Gold, +${m.bounty.xp} EP`);
+          soundRef?.sfx('elite');
+        }
+        if (by) mp.say(`${who} wurde von ${by} versenkt`, 'kill');
+        break;
+      }
+      case 'chat': mp.say(m.text, 'chat', m.name); soundRef?.sfx('tab', 0.4); break;
+      case 'join': case 'leave': case 'welcome': mp.status(net.status); break;
+      case 'sys': mp.say(m.text, 'sys'); break;
+      case 'deny': toast(m.reason); break;
+      case 'full': toast('Der Server ist voll – bitte später nochmal'); break;
+    }
+  };
+  // eigene Angaben (Schiff, Stufe, Gilde) bei Änderung schicken
+  setInterval(() => {
+    if (!net.online) return;
+    const i = myInfo(), k = JSON.stringify(i);
+    if (k !== infoKey) { infoKey = k; net.send({ t: 'info', info: i }); }
+  }, 2000);
+  // automatisch verbinden, wenn das Spiel vom Flutwerk-Server kommt und ein Name bekannt ist
+  if (!params.has('shot') && mp.name && (params.has('server') || (location.port !== '5173' && location.protocol.startsWith('http') && !location.hostname.endsWith('claude.ai') && !location.hostname.endsWith('claudeusercontent.com')))) {
+    setTimeout(() => net.connect(mp.url, myInfo()), 800);
+  }
+  if (params.has('mp')) setTimeout(() => { netName = params.get('name') || ''; net.connect(params.get('server') || mp.url, myInfo()); infoKey = JSON.stringify(myInfo()); }, 300);
+  let wasAliveNet = true;
   combat.onChange = () => syncNames();
   syncNames();
   $('btnLog').addEventListener('click', () => menu.toggle());
@@ -481,6 +556,7 @@ async function start(saved: Saved = {}) {
     if ((e.target as HTMLElement)?.tagName === 'INPUT' && e.key !== 'Escape') return;
     const k = e.key.toLowerCase();
     if (k === 'b' || k === 'i') { menu.toggle(); return; }
+    if (k === 'enter' && !menu.isOpen) { if (mp.openChat()) { e.preventDefault(); return; } }
     if (menu.isOpen) { if (k === 'escape') menu.close(); return; }
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { keys.add(k); e.preventDefault(); return; }
     if (k === 'q') rig.rotate(0.5);
@@ -507,7 +583,7 @@ async function start(saved: Saved = {}) {
     gold: combat.gold, level: combat.player.level, xp: combat.xp, fire: combat.fireAmmo }));
 
   // Hilfen für automatische Tests und Screenshots
-  window.__fw = { barks, ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), ready: false };
+  window.__fw = { barks, net, ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), ready: false };
 
   await step(100, 'Leinen los!');
   let t = Number(params.get('t') ?? 0);
@@ -608,6 +684,15 @@ async function start(saved: Saved = {}) {
     if (!ship.alive) { ship.manual = null; stopHolding(); }
     ship.update(dt, t, hm, mood.lamps, smoke, spray);
     combat.update(dt, t, mood.lamps, mood.night);
+    remotes.update(dt, t, hm, mood.lamps, rig.camera, prog.level, combat.target?.id ?? null);
+    if (net.online) {
+      if (wasAliveNet && !ship.alive) {
+        const lp = combat.lastPvp;
+        net.send({ t: 'sunk', by: lp && combat.pvpRecent() ? lp.id : null });
+      }
+      net.update(dt, { x: ship.x, z: ship.z, h: ship.heading, s: ship.speed, hp: ship.hp, mhp: ship.maxHp, alive: ship.alive });
+    }
+    wasAliveNet = ship.alive;
     U.uShip.value.set(ship.x, ship.z, ship.heading, ship.speed / ship.maxSpeed);
     U.uShipDim.value.set(ship.halfB + 0.1, ship.halfL);
     const lw = ship.lanternWorld();
@@ -664,7 +749,7 @@ async function start(saved: Saved = {}) {
     // Seekarte (jedes zweite Bild reicht) und Ton
     if ((mapTick = (mapTick + 1) % 2) === 0) {
       minimap.draw(ship.x, ship.z, ship.heading, rig.yaw, (glimmer as any).items.map((g: any) => ({ x: g.x, z: g.z, kind: g.kind, alive: g.state === 'alive' })), ship.target, t,
-        combat.enemies.filter((en) => en.alive).map((en) => ({ x: en.x, z: en.z, hostile: en.aggro, raider: en.kind === 'raider', target: en === combat.target, elite: en.elite, ghost: en.ghost, boss: en.boss })), glimmer.swarm);
+        combat.enemies.filter((en) => en.alive).map((en) => ({ x: en.x, z: en.z, hostile: en.aggro, raider: en.kind === 'raider', target: en === combat.target, elite: en.elite, ghost: en.ghost, boss: en.boss })), glimmer.swarm, remotes.list().map((u) => ({ x: u.x, z: u.z, target: u === combat.target })));
     }
     sound.update(ship.speed / ship.maxSpeed, mood.night, combat.target || combat.enemies.some((en) => en.alive && en.aggro) ? 1 : 0);
 
