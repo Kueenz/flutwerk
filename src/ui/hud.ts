@@ -19,6 +19,7 @@ export class Hud {
   };
 
   private ammoKey = '';
+  private low = false;
   private ammoBtns = new Map<AmmoKey, { el: HTMLElement; cnt: HTMLElement }>();
   onAmmo?: (k: AmmoKey) => void;
 
@@ -68,6 +69,8 @@ export class Hud {
     const hpK = Math.max(0, p.hp / p.maxHp);
     e.hpBar.style.width = `${hpK * 100}%`;
     e.hpBar.classList.toggle('low', hpK < 0.35);
+    const low = p.alive && hpK < 0.3;
+    if (low !== this.low) { this.low = low; $('hurtFx').classList.toggle('low', low); if (low) $('hurtFx').classList.remove('hit'); }
     e.hpT.textContent = `${Math.ceil(p.hp)} / ${p.maxHp}`;
     e.xpBar.style.width = `${(c.xp / c.xpNext) * 100}%`;
     e.goldN.textContent = String(c.gold);

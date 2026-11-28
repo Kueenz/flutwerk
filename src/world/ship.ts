@@ -112,6 +112,9 @@ export class Ship {
   sinkT = 0;
   onSunk?: () => void;
   private kickRoll = 0;
+  /** Trefferblitz: kurz hell aufleuchten */
+  private flashT = 0;
+  private flashMats: THREE.MeshStandardMaterial[] = [];
   private dmgSmokeT = 0;
   burning = 0;
   turnMul = 1;
@@ -170,6 +173,7 @@ export class Ship {
     this.model = new THREE.Group();
     this.body.add(this.model);
     this.sails = [];
+    this.flashMats = [];
     this.lanternLight = null;
     this.sternMat = null;
     this.build();
@@ -209,6 +213,7 @@ export class Ship {
           vertexColors: true, roughness: iron ? 0.55 : 0.75, metalness: iron ? 0.35 : 0, side: THREE.DoubleSide,
         }));
       const hull = new THREE.Mesh(hullGeometry(S), hullMat);
+      if (!ghost) this.flashMats.push(hullMat as THREE.MeshStandardMaterial);
       hull.castShadow = !ghost; hull.receiveShadow = true;
       M.add(hull);
       if (!ghost) {
@@ -443,6 +448,7 @@ export class Ship {
 
     const details = new THREE.Mesh(merge(parts), ghost ? ghostMat({ vertexColors: true, flatShading: true, opacity: 0.62 }) : flatMat(iron ? { metalness: 0.2, roughness: 0.7 } : {}));
     details.castShadow = !ghost; details.receiveShadow = true;
+    if (!ghost) this.flashMats.push(details.material as THREE.MeshStandardMaterial);
     M.add(details);
 
     // Fenster (leuchten nachts)
@@ -679,6 +685,11 @@ export class Ship {
 
     const sf = this.speed / this.maxSpeed;
     this.animateRig(t, sf);
+    if (this.flashT > 0 || this.flashMats[0]?.emissiveIntensity) {
+      this.flashT = Math.max(0, this.flashT - dt);
+      const f = this.flashT / 0.16;
+      for (const m of this.flashMats) { m.emissive.setRGB(1, 0.85, 0.7); m.emissiveIntensity = f * f * 0.9; }
+    }
     this.setLamps(lamps);
 
     // Beschädigt: dunkler Rauch aus dem Deck; brennend: Flammen
@@ -774,6 +785,8 @@ export class Ship {
     if (D.bowsprit <= 0) return this.body.localToWorld(new THREE.Vector3(0, D.deckY + 0.8, D.shape.L / 2 + 0.3));
     return this.body.localToWorld(new THREE.Vector3(0, D.deckY + 1.65, D.shape.L / 2 + D.bowsprit - 0.7));
   }
+
+  hitFlash() { this.flashT = 0.16; }
 
   /** Rückstoss beim Feuern: Schiff krängt kurz zur anderen Seite */
   kick(side: number) { this.kickRoll += side * 0.07 * (12 / this.design.shape.L); }

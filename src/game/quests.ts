@@ -86,7 +86,20 @@ export function makeQuest(p: Progress, r: () => number = Math.random): Quest {
   return { ...t, id: ++p.questN, have: 0 };
 }
 
+/** Die ersten drei Aufträge führen durch die Grundlagen */
+function starters(p: Progress): Quest[] {
+  const q = (kind: QuestKind, need: number, title: string, short: string, text: string, reward: QuestReward, seal: string, foe?: EnemyKind): Quest =>
+    ({ id: ++p.questN, kind, foe, need, have: 0, title, short, text, reward, seal });
+  return [
+    q('glimmer', 5, 'Erste Glimmer', '5 Glimmer sammeln', 'Klicke aufs Wasser, um Kurs zu setzen – oder halte gedrückt, um zu folgen. Fahre über leuchtende Glimmer, um sie einzusammeln.', { gold: 80, xp: 60 }, '#d6a020'),
+    q('kill', 1, 'Feuertaufe', '1 Leuchtqualle besiegen', 'Klicke auf eine Leuchtqualle, um sie anzuvisieren. Die Kanonen feuern von selbst, sobald sie seitlich neben dir liegt.', { gold: 120, xp: 90, res: { algen: 2 } }, '#c94a8a', 'jelly'),
+    q('harpoon', 1, 'Harpune ausprobieren', '1× mit der Harpune treffen', 'Die Harpune (Leertaste) schiesst nach vorn und hält Gegner fest. Ziel mit dem Bug auf ein Wesen und triff einmal.', { gold: 90, xp: 70 }, '#2a5a8a'),
+  ];
+}
+
 export function ensureQuests(p: Progress) {
+  if (!p.quests) p.quests = [];
+  if (p.questN === 0 && p.quests.length === 0) p.quests.push(...starters(p));
   while (p.quests.length < 3) p.quests.push(makeQuest(p));
 }
 

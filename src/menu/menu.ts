@@ -745,8 +745,8 @@ export class Menu {
   // --- Bestiarium ------------------------------------------------------------------
   private vBestiarium() {
     const p = this.p;
-    const known = BEASTS.filter((b) => p.kills[b.kind as 'jelly'] > 0).length;
-    return `${this.banner('bestiarium', 'Bestiarium', 'Je öfter du ein Wesen besiegst, desto mehr verrät es. Ab 10 Siegen kennst du es so gut, dass du +5 % Schaden machst.', `<div class="vban-chips"><span class="badge">${known} von ${BEASTS.length + LOCKED_BEASTS.length} Wesen entdeckt</span></div>`)}
+    const known = BEASTS.filter((b) => p.kills[b.kind as 'jelly'] > 0).length + ((p.stats.ghosts ?? 0) > 0 ? 1 : 0);
+    return `${this.banner('bestiarium', 'Bestiarium', 'Je öfter du ein Wesen besiegst, desto mehr verrät es. Ab 10 Siegen kennst du es so gut, dass du +5 % Schaden machst.', `<div class="vban-chips"><span class="badge">${known} von ${BEASTS.length + LOCKED_BEASTS.length + 1} Wesen entdeckt</span></div>`)}
       <div class="grid beasts">${BEASTS.map((b) => {
         const n = p.kills[b.kind as 'jelly'], tier = bestiaryTier(n);
         const row = (need: number, label: string, text: string) => `<li class="${tier >= need ? 'open' : ''}"><span>${label}</span><p>${tier >= need ? text : `Nach ${[0, 1, 5, 10][need]} Sieg${need > 1 ? 'en' : ''} sichtbar`}</p></li>`;
@@ -759,8 +759,24 @@ export class Menu {
           ${tier >= 3 ? '<span class="badge on">Kenner: +5 % Schaden</span>' : ''}
         </div>`;
       }).join('')}
+      ${this.ghostCard()}
       ${LOCKED_BEASTS.map((b) => `<div class="beast card locked"><div class="beast-art">${monster(b.kind, true)}</div><div class="beast-top"><h4>???</h4></div><p class="role">${b.zone}</p><p class="hint-s">Noch nicht entdeckt.</p></div>`).join('')}
       </div>`;
+  }
+
+  /** Nebelfahrer im Bestiarium: Wissen wächst mit jedem versenkten Geisterschiff */
+  private ghostCard() {
+    const p = this.p, n = p.stats.ghosts ?? 0, tier = bestiaryTier(n * 5);
+    const row = (need: number, label: string, text: string, hint: string) => `<li class="${tier >= need ? 'open' : ''}"><span>${label}</span><p>${tier >= need ? text : hint}</p></li>`;
+    return `<div class="beast card ghostb ${n ? '' : 'unknown'}">
+      <div class="beast-art" data-thumb="irrlicht"></div>
+      <div class="beast-top"><h4>${n ? 'Nebelfahrer' : 'Ein Schatten im Nebel'}</h4><span class="badge event">${n} versenkt</span></div>
+      <p class="role">Stufe 6 · nur nachts · selten</p>
+      <div class="stat-b"><i style="width:${Math.min(100, (n / 2) * 100)}%"></i></div>
+      <ul class="lore">${row(1, 'Verhalten', 'Gleitet lautlos durch die Nacht und feuert schnellere Breitseiten als jeder Plünderer. Bei Tagesanbruch löst er sich auf.', 'Nach dem ersten versenkten Nebelfahrer sichtbar')}
+        ${row(3, 'Wissenschaft', 'Irrlichter gibt es wirklich: Über Sümpfen entstehen Phosphan (PH₃) und Diphosphan (P₂H₄). Diphosphan entzündet sich an der Luft von selbst und steckt das Phosphan an – ein kaltes, flackerndes Licht.', 'Nach zwei versenkten Nebelfahrern sichtbar')}</ul>
+      <span class="badge">Nebelmarken: ${p.trophies.nebelmarke ?? 0} / 10</span>
+    </div>`;
   }
 
   // --- Seekarte & Events -----------------------------------------------------------

@@ -1,5 +1,9 @@
 // Ton aus Code: Meeresrauschen, Fahrtwind, Glimmer-Klang. Startet nach der ersten Berührung (Browser-Regel).
+import { Music } from './music';
+
 export class Sound {
+  private music: Music | null = null;
+  musicOn = true;
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private sea!: GainNode;
@@ -53,15 +57,25 @@ export class Sound {
     this.wind = ctx.createGain();
     this.wind.gain.value = 0;
     windSrc.connect(bp).connect(this.wind).connect(this.master);
+
+    // Musik
+    try {
+      this.music = new Music(ctx, this.master);
+      this.music.on = this.musicOn;
+      this.music.start();
+    } catch { this.music = null; }
   }
+
+  setMusic(on: boolean) { this.musicOn = on; this.music?.setOn(on); }
 
   setMuted(m: boolean) {
     this.muted = m;
     if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.55, this.ctx.currentTime, 0.1);
   }
 
-  update(speedFactor: number, night: number) {
+  update(speedFactor: number, night: number, fight = 0) {
     if (!this.ctx) return;
+    this.music?.update(fight, night);
     const t = this.ctx.currentTime;
     this.wind.gain.setTargetAtTime(speedFactor * speedFactor * 0.22, t, 0.4);
     this.sea.gain.setTargetAtTime(0.3 + speedFactor * 0.1 - night * 0.08, t, 0.8);

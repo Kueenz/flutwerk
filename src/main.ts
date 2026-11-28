@@ -201,6 +201,12 @@ async function start(saved: Saved = {}) {
     toast: (text) => toast(text),
     died: () => { combatHud.setDead(true); stopHolding(); },
     respawned: () => { combatHud.setDead(false); toast('Wieder flott – die Werft hat dein Schiff repariert'); },
+    hurt: (k) => {
+      const el = $('hurtFx');
+      if (el.classList.contains('low')) return;
+      el.style.setProperty('--a', String(Math.min(0.9, 0.3 + k * 6)));
+      el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit');
+    },
     levelUp: (lv) => {
       const el = $('lvlUp');
       $('lvlUpN').textContent = String(lv);
@@ -299,6 +305,7 @@ async function start(saved: Saved = {}) {
 
   // Ton
   const sound = new Sound();
+  try { sound.musicOn = localStorage.getItem('flutwerk-music') !== '0'; } catch { /* kein Speicher */ }
   soundRef = sound;
   let muted = false;
   try { muted = localStorage.getItem('flutwerk-muted') === '1'; } catch { /* kein Speicher */ }
@@ -446,6 +453,11 @@ async function start(saved: Saved = {}) {
     else if (k === 't') { dayNight.running = !dayNight.running; syncPlay(); }
     else if (k === 'h') hud.classList.toggle('hidden');
     else if (k === 'm') toggleSound();
+    else if (k === 'n') {
+      sound.setMusic(!sound.musicOn);
+      try { localStorage.setItem('flutwerk-music', sound.musicOn ? '1' : '0'); } catch { /* egal */ }
+      toast(sound.musicOn ? 'Musik an (N)' : 'Musik aus (N)');
+    }
     else if (['1', '2', '3', '4', '5'].includes(k)) combat.selectAmmo(AMMO_ORDER[Number(k) - 1]);
     else if (k === ' ') { e.preventDefault(); combat.harpoon(); }
     else if (k === 'r') combat.repair();
@@ -545,9 +557,9 @@ async function start(saved: Saved = {}) {
     // Seekarte (jedes zweite Bild reicht) und Ton
     if ((mapTick = (mapTick + 1) % 2) === 0) {
       minimap.draw(ship.x, ship.z, ship.heading, rig.yaw, (glimmer as any).items.map((g: any) => ({ x: g.x, z: g.z, kind: g.kind, alive: g.state === 'alive' })), ship.target, t,
-        combat.enemies.filter((en) => en.alive).map((en) => ({ x: en.x, z: en.z, hostile: en.aggro, raider: en.kind === 'raider', target: en === combat.target })));
+        combat.enemies.filter((en) => en.alive).map((en) => ({ x: en.x, z: en.z, hostile: en.aggro, raider: en.kind === 'raider', target: en === combat.target, elite: en.elite, ghost: en.ghost })));
     }
-    sound.update(ship.speed / ship.maxSpeed, mood.night);
+    sound.update(ship.speed / ship.maxSpeed, mood.night, combat.target || combat.enemies.some((en) => en.alive && en.aggro) ? 1 : 0);
 
     // UI
     const hh = Math.floor(dayNight.hour), mm = Math.floor((dayNight.hour - hh) * 60);

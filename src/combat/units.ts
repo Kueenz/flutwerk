@@ -86,6 +86,9 @@ export abstract class Enemy implements Unit {
   dmgMul = 1;
   /** Warnzeichen vor einem Angriff (>0 = gleich passiert etwas) */
   warn = 0;
+  /** Trefferblitz (Sekunden) */
+  flashT = 0;
+  hitFlash() { this.flashT = 0.16; }
   protected base = { hp: 100, xp: 40, gold: [10, 20] as [number, number], level: 1, name: '' };
   x: number; z: number;
   vx = 0; vz = 0;
@@ -165,6 +168,7 @@ export class Serpent extends Enemy {
   private dashCd = 2;
   private wander = Math.random() * 6;
   private eyes: THREE.MeshStandardMaterial;
+  private mat!: THREE.MeshStandardMaterial;
 
   constructor(x: number, z: number) {
     super(x, z);
@@ -190,6 +194,7 @@ export class Serpent extends Enemy {
         parts.push(place(paint(new THREE.SphereGeometry(1, 8, 6), i % 2 ? '#4c7356' : '#557d5e', 0.08), { s: [r, r * 0.8, r * 1.35] }));
         if (i % 2 === 1 && i < N - 2) parts.push(place(paint(new THREE.ConeGeometry(r * 0.35, r * 1.2, 5), '#d9752f', 0.05), { y: r * 0.85, rx: -0.5 }));
       }
+      this.mat = mat;
       const seg = new THREE.Mesh(merge(parts), mat);
       seg.castShadow = true;
       this.object3d.add(seg);
@@ -226,6 +231,8 @@ export class Serpent extends Enemy {
     const t = ctx.t;
     this.eyes.emissiveIntensity = 1.2 + ctx.lamps * 2 + this.warn * 4;
     this.eyes.emissive.set(this.warn > 0 ? '#ff3a1a' : '#ffcc33');
+    this.flashT = Math.max(0, this.flashT - dt);
+    this.mat.emissive.setRGB(1, 0.9, 0.75); this.mat.emissiveIntensity = (this.flashT / 0.16) ** 2 * 0.9;
     if (!this.alive) {
       this.deathT += dt;
       this.segs.forEach((s, i) => { s.position.y -= dt * (1.2 + i * 0.05); s.rotation.z += dt * 0.6; });
@@ -331,7 +338,8 @@ export class Jelly extends Enemy {
 
   update(dt: number, ctx: EnemyCtx) {
     const t = ctx.t;
-    this.bellMat.emissiveIntensity = 0.35 + ctx.lamps * 1.4;
+    this.flashT = Math.max(0, this.flashT - dt);
+    this.bellMat.emissiveIntensity = 0.35 + ctx.lamps * 1.4 + (this.flashT / 0.16) ** 2 * 2.5;
     if (!this.alive) {
       this.deathT += dt;
       const k = Math.max(0, 1 - this.deathT / 1.6);
@@ -421,6 +429,7 @@ export class Raider extends Enemy {
   protected applySize(k: number) { this.ship.group.scale.setScalar(k); }
 
   hitTest(x: number, z: number, pad: number) { return this.ship.hitTest(x, z, pad); }
+  hitFlash() { this.ship.hitFlash(); }
   kill() { super.kill(); this.ship.damage(this.ship.hp + 1); this.sunk = false; this.ship.onSunk = () => { this.sunk = true; }; }
   revive() {
     super.revive();

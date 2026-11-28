@@ -20,6 +20,8 @@ export interface CombatEvents {
   died: () => void;
   respawned: () => void;
   levelUp: (level: number) => void;
+  /** Spieler getroffen (Anteil am Rumpf) – für den roten Bildrand */
+  hurt?: (k: number) => void;
 }
 
 interface Pending { at: number; fn: () => void }
@@ -331,6 +333,8 @@ export class Combat {
     n = Math.max(1, Math.round(n));
     if (u === this.player) {
       const died = this.player.ship.damage(n);
+      this.player.ship.hitFlash();
+      this.ev.hurt?.(n / this.player.maxHp);
       this.ev.number(x, y + 2.5, z, `-${n}`, 'hurt');
       this.ev.shake(Math.min(0.7, 0.15 + n / 90));
       if (died) this.playerDied();
@@ -338,6 +342,7 @@ export class Combat {
     }
     const e = u as Enemy;
     e.hp -= n;
+    e.hitFlash();
     if (from === this.player && !this.safe(this.player.x, this.player.z)) e.aggro = true;
     if (crit) {
       this.ev.number(x, y + 3, z, `${n}!`, 'crit');
@@ -438,6 +443,8 @@ export class Combat {
     this.prog.kills[e.kind]++;
     this.onKill?.(e.kind, e);
     this.loot.spawn(e.x, e.z, content, e.kind === 'raider' || special);
+    if (e.ghost) this.prog.stats.ghosts++;
+    else if (e.elite) this.prog.stats.elites++;
     if (e.ghost) this.ev.toast('Der Nebelfahrer zerfällt zu Nebel – er hinterlässt Nebelmarken!');
     else if (e.elite) this.ev.toast(`${e.name} besiegt – fette Beute!`);
     if (special) this.ev.sound('elite');
@@ -617,6 +624,9 @@ export class Combat {
       this.updateRings(e, t);
     }
 
+    // Zusammenstösse: Schiffe gleiten nicht durcheinander, schnelle Treffer rammen
+    if (p.alive) this.collide(dt);
+
     // Geschosse
     this.projectiles.update(dt, [p, ...this.enemies], (i) => this.onImpact(i));
     this.loot.update(dt, t, p.x, p.z, p.alive, this.fx.sparks);
@@ -643,6 +653,52 @@ export class Combat {
         m.uniforms.uColor.value.set(ready ? (active ? '#9dffcf' : '#7fe8d8') : '#ffb35c');
         m.uniforms.uA.value = active ? 0.32 : ready ? 0.12 : 0.1;
       });
+    }
+  }
+
+  private ramCd = 0;
+  /** Kreise entlang eines Schiffs (Bug, Mitte, Heck) bzw. ein Kreis für Wesen */
+  private hull(u: Unit): { x: number; z: number; r: number }[] {
+    const s = u === this.player ? this.player.ship : u instanceof Raider ? u.ship : null;
+    if (!s) return [{ x: u.x, z: u.z, r: u.radius * 0.9 }];
+    const fx = s.forwardX, fz = s.forwardZ, hl = s.halfL * 0.62, r = s.halfB * 0.95;
+    return [{ x: s.x + fx * hl, z: s.z + fz * hl, r: r * 0.8 }, { x: s.x, z: s.z, r }, { x: s.x - fx * hl, z: s.z - fz * hl, r: r * 0.9 }];
+  }
+  private collide(dt: number) {
+    this.ramCd = Math.max(0, this.ramCd - dt);
+    const p = this.player, ps = p.ship;
+    const A = this.hull(p);
+    for (const e of this.enemies) {
+      if (!e.alive || Math.hypot(e.x - p.x, e.z - p.z) > 22) continue;
+      const B = this.hull(e);
+      let best = 0, nx = 0, nz = 0, cx = 0, cz = 0;
+      for (const a of A) for (const b of B) {
+        const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz) || 0.001, o = a.r + b.r - d;
+        if (o > best) { best = o; nx = dx / d; nz = dz / d; cx = (a.x + b.x) / 2; cz = (a.z + b.z) / 2; }
+      }
+      if (best <= 0) continue;
+      // auseinanderschieben: Wesen weichen stärker aus als Schiffe
+      const share = e.isCreature ? 0.75 : 0.5;
+      ps.x -= nx * best * (1 - share); ps.z -= nz * best * (1 - share);
+      if (e instanceof Raider) { e.ship.x += nx * best * share; e.ship.z += nz * best * share; }
+      else { e.x += nx * best * share; e.z += nz * best * share; }
+      // Rammstoss: wie schnell fahren wir aufeinander zu?
+      // nur die eigene Fahrt auf den Gegner zu zählt (ein heranschiessender Aal beisst ohnehin)
+      const close = ps.velX * nx + ps.velZ * nz;
+      if (close > 6 && this.ramCd <= 0) {
+        this.ramCd = 1.2;
+        const ram = ps.design.ram ? 2.6 : 1;
+        const head = Math.max(0, ps.forwardX * nx + ps.forwardZ * nz); // mit dem Bug voran?
+        this.damage(e, close * 7 * ram * (0.5 + head), 'ball', p, cx, e.aimY, cz);
+        if (!e.isCreature) this.damage(p, close * (ps.design.ram ? 0.8 : 2.4), 'bite', e, cx, 1, cz);
+        ps.speed *= 0.45;
+        this.splinters(cx, 1.2, cz);
+        this.splash(cx, cz, 1);
+        this.ev.shake(0.45);
+        this.ev.sound('hit');
+        if (ram > 1 && head > 0.5) this.ev.number(cx, 4, cz, 'Rammstoss!', 'crit');
+        e.aggro = true;
+      }
     }
   }
 
