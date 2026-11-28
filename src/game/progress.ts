@@ -128,7 +128,8 @@ export interface Progress {
   ownGuild: { name: string; tag: string; color: string; color2: string; symbol: Sym } | null;
   kills: Record<EnemyKind, number>;
   trophies: Record<string, number>;
-  stats: { goldEarned: number; shotsFired: number; hits: number; sunk: number; crafted: number; ghosts: number; elites: number; bosses: number };
+  stats: { goldEarned: number; shotsFired: number; hits: number; sunk: number; crafted: number; ghosts: number; elites: number; bosses: number; glimmer: number; crits: number };
+  achievements: string[];
   /** offene Aufträge vom Kopfgeld-Brett */
   quests: Quest[]; questN: number; questsDone: number;
 }
@@ -145,7 +146,8 @@ export function newProgress(): Progress {
     crew: [], talents: [], guild: null, ownGuild: null, gq: 0,
     kills: { jelly: 0, serpent: 0, raider: 0 },
     trophies: {},
-    stats: { goldEarned: 0, shotsFired: 0, hits: 0, sunk: 0, crafted: 0, ghosts: 0, elites: 0, bosses: 0 },
+    stats: { goldEarned: 0, shotsFired: 0, hits: 0, sunk: 0, crafted: 0, ghosts: 0, elites: 0, bosses: 0, glimmer: 0, crits: 0 },
+    achievements: [],
     quests: [], questN: 0, questsDone: 0,
   };
 }

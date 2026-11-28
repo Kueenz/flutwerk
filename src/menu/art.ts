@@ -377,3 +377,15 @@ export function bannerArt(kind: string) {
     default: return '';
   }
 }
+
+// ------------------------------------------------------------------ Medaillen für Erfolge
+export function medal(tier: 'bronze' | 'silber' | 'gold', done: boolean, glyph: string) {
+  const g = id('md');
+  const [a, b, c] = tier === 'gold' ? ['#fff6c4', '#f2b631', '#9a6a10'] : tier === 'silber' ? ['#ffffff', '#c8d2dc', '#6a7884'] : ['#ffe0c0', '#d0844a', '#7a4320'];
+  const rib = tier === 'gold' ? '#c94a32' : tier === 'silber' ? '#2e8b88' : '#5a6aa8';
+  return svg('0 0 64 72', `<defs><radialGradient id="${g}" cx="38%" cy="32%"><stop offset="0" stop-color="${a}"/><stop offset=".55" stop-color="${b}"/><stop offset="1" stop-color="${c}"/></radialGradient></defs>
+    <path d="M18 2 L28 30 L22 34 L10 6 Z" fill="${rib}"/><path d="M46 2 L36 30 L42 34 L54 6 Z" fill="${rib}" opacity=".85"/>
+    <circle cx="32" cy="44" r="22" fill="url(#${g})" stroke="${c}" stroke-width="2"/>
+    <circle cx="32" cy="44" r="16" fill="none" stroke="${a}" stroke-width="1.5" opacity=".7" stroke-dasharray="2 3"/>
+    <text x="32" y="50" text-anchor="middle" font-family="Barlow Condensed, sans-serif" font-weight="800" font-size="17" fill="${c}">${glyph}</text>`, done ? 'medal' : 'medal off');
+}

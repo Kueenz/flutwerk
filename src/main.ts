@@ -24,6 +24,7 @@ import { Hud } from './ui/hud';
 import { loadProgress, saveProgress, SAILS, AMMO_ORDER, GUILDS, talentPoints, EnemyKind } from './game/progress';
 import { ensureQuests, questEvent, Quest, QuestKind } from './game/quests';
 import { Barks } from './ui/barks';
+import { checkAchievements } from './game/achievements';
 import { Rain } from './gfx/rain';
 import { SEA } from './gfx/waves';
 import { Menu } from './menu/menu';
@@ -250,7 +251,18 @@ async function start(saved: Saved = {}) {
     $('logDot').textContent = n > 9 ? '9+' : String(n);
   };
   let menuRef: Menu | null = null;
-  setInterval(() => syncNames(), 1500);
+  setInterval(() => {
+    syncNames();
+    // Erfolge prüfen und belohnen
+    const got = checkAchievements(prog);
+    if (got.length) {
+      const sum = got.reduce((a, x) => a + x.reward, 0);
+      glimmer.count += sum; lootN.textContent = String(glimmer.count);
+      toast(got.length === 1 ? `Erfolg: «${got[0].name}» – +${sum} Glimmer` : `${got.length} Erfolge freigeschaltet – +${sum} Glimmer`);
+      soundRef?.sfx('elite', 0.6);
+      saveProgress(prog);
+    }
+  }, 1500);
   const menu = new Menu({
     prog,
     glimmer: { get: () => glimmer.count, set: (n) => { glimmer.count = n; lootN.textContent = String(n); } },
@@ -282,6 +294,7 @@ async function start(saved: Saved = {}) {
     }).join('');
   };
   onQuest = (k, n = 1, foe) => {
+    if (k === 'glimmer') prog.stats.glimmer = (prog.stats.glimmer ?? 0) + n;
     const before = prog.quests.map((q) => q.have).join();
     const done = questEvent(prog, k, n, foe);
     if (prog.quests.map((q) => q.have).join() !== before) renderQuests();

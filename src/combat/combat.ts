@@ -358,6 +358,7 @@ export class Combat {
       this.ev.number(x, y + 3, z, `${n}!`, 'crit');
       this.ev.sound('crit', 0.8);
       this.onEvent?.('crit');
+      this.prog.stats.crits = (this.prog.stats.crits ?? 0) + 1;
       this.ev.shake(0.12);
       for (let k = 0; k < 14; k++) {
         const a = this.R() * Math.PI * 2, sp = 4 + this.R() * 6;

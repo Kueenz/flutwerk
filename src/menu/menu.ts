@@ -4,8 +4,9 @@ import {
   Progress, RES, ResKey, AMMO_DEFS, AMMO_ORDER, AmmoKey, UPGRADES, UpKey, SHIPS, SHIP_ORDER, ShipKey, SAILS, CREW, TALENTS, GUILDS, Sym,
   Cost, upgradeCost, researchCost, have, pay, craftBatch, crewSlots, talentPoints, computeStats, xpNext, bestiaryTier, saveProgress, Stats,
 } from '../game/progress';
-import { iconGold, iconGlimmer, iconRes, iconAmmo, iconTrophy, iconUp, portrait, crest, shipProfile, monster, worldChart, ZoneInfo, bannerArt } from './art';
+import { iconGold, iconGlimmer, iconRes, iconAmmo, iconTrophy, iconUp, portrait, crest, shipProfile, monster, worldChart, ZoneInfo, bannerArt, medal } from './art';
 import { ShipPreview } from './preview';
+import { ACHIEVEMENTS } from '../game/achievements';
 import { Quest, QuestKind, QuestReward, makeQuest, questDone } from '../game/quests';
 
 // Was ein Ausbau an den Werten ändert: Anzeige «jetzt → danach»
@@ -532,6 +533,15 @@ export class Menu {
         <div class="rec card"><i class="rec-ic">${iconAmmo('fire')}</i><b>${fmt(p.stats.crafted)}</b><span>Kugeln hergestellt</span></div>
         <div class="rec card"><i class="rec-ic">${RI.sunk}</i><b>${fmt(p.stats.sunk)}</b><span>Mal gesunken</span></div>
       </section>
+      ${this.head('Erfolge', `${p.achievements.length} von ${ACHIEVEMENTS.length} Medaillen – jede bringt Glimmer.`)}
+      <section class="achs">${ACHIEVEMENTS.map((a) => {
+        const done = p.achievements.includes(a.id);
+        const [h, n] = a.prog(p);
+        const glyph = a.tier === 'gold' ? '★' : a.tier === 'silber' ? '✦' : '●';
+        return `<div class="ach ${done ? 'done' : ''} t-${a.tier}" title="${a.desc}">${medal(a.tier, done, glyph)}
+          <b>${a.name}</b><small>${a.desc}</small>
+          ${done ? `<span class="ach-ok">Erreicht · +${a.reward}</span>` : `<span class="ach-bar"><i style="width:${Math.min(100, (h / n) * 100)}%"></i></span><span class="ach-n">${fmt(Math.min(h, n))} / ${fmt(n)}</span>`}</div>`;
+      }).join('')}</section>
       ${this.head('Talente', 'Jede Stufe bringt einen Punkt. Innerhalb eines Pfads lernst du von oben nach unten.')}
       <section class="talents">
         ${trees.map((tree) => `<div class="tree card"><h4>${tree}</h4>${TALENTS.filter((t) => t.tree === tree).map((t, i, arr) => {
