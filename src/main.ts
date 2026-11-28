@@ -642,6 +642,9 @@ async function start(saved: Saved = {}) {
     return mood;
   };
 
+  // Testhilfe: Simulation ohne Bild vorspulen (für automatische Durchspieltests)
+  (window as any).__fw.step = (sec: number) => { for (let k = 0; k < sec * 30; k++) simulate(1 / 30); };
+
   // Für Screenshots: Simulation vorspulen
   const warp = num('warp') ?? 0;
   for (let k = 0; k < warp * 30; k++) simulate(1 / 30);
