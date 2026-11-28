@@ -329,3 +329,20 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 @media (prefers-reduced-motion: reduce) { .loot.pop .loot-n { animation: none; } .float-pop { animation-duration: 0.01s; } }
 
 @media (max-width: 900px) { .quests { top: auto; } }
+
+/* Handy hochkant: Grafik-Knopf steckt jetzt in den Logbuch-Einstellungen */
+@media (max-width: 600px) { #btnQuality { display: none; } }
+/* Handy quer und flache Fenster: Platz für das Spielfeld */
+@media (max-height: 500px) {
+  .brand, .chip, .quests, .hint { display: none; }
+  .topbar { top: calc(env(safe-area-inset-top, 0px) + 12px); left: max(16px, env(safe-area-inset-left, 0px)); transform: none; width: min(520px, calc(100% - 330px)); min-width: 260px; }
+  .status, .tframe { padding: 6px 10px 8px; }
+  .chart { width: 104px; height: 104px; padding: 4px; }
+  .hotbar { left: max(16px, env(safe-area-inset-left, 0px)); transform: none; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); }
+  .slot { width: 48px; height: 48px; }
+  .side { width: 62px; }
+  .bark { bottom: calc(env(safe-area-inset-bottom, 0px) + 84px); }
+  .bossbar { bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 92px); width: min(420px, calc(100% - 330px)); left: max(16px, env(safe-area-inset-left, 0px)); transform: none; }
+  .lvlup { top: 45%; }
+  .lvlup .lv-n { font-size: 80px; }
+}

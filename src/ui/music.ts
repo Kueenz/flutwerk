@@ -106,7 +106,7 @@ export class Music {
   /** Kampf-Intensität (0 = Ruhe, 1 = Gefecht) und Nacht (0..1) */
   update(intensity: number, night: number) {
     const t = this.ctx.currentTime;
-    this.intensity += (intensity - this.intensity) * 0.05;
+    this.intensity += (intensity - this.intensity) * 0.25;
     this.night = night;
     this.drums.gain.setTargetAtTime(this.intensity * 0.9, t, 0.6);
     this.calm.gain.setTargetAtTime((1 - this.intensity) * (0.35 - night * 0.25), t, 0.8);

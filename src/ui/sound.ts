@@ -3,6 +3,7 @@ import { Music } from './music';
 
 export class Sound {
   private music: Music | null = null;
+  private musicT = 0;
   musicOn = true;
   private ctx: AudioContext | null = null;
   private master!: GainNode;
@@ -75,7 +76,7 @@ export class Sound {
 
   update(speedFactor: number, night: number, fight = 0) {
     if (!this.ctx) return;
-    this.music?.update(fight, night);
+    if (this.ctx.currentTime - this.musicT > 0.2) { this.musicT = this.ctx.currentTime; this.music?.update(fight, night); }
     const t = this.ctx.currentTime;
     this.wind.gain.setTargetAtTime(speedFactor * speedFactor * 0.22, t, 0.4);
     this.sea.gain.setTargetAtTime(0.3 + speedFactor * 0.1 - night * 0.08, t, 0.8);
