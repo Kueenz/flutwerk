@@ -61,18 +61,19 @@ export class Wake {
           float n = vnoise(q * 0.9 + vec2(uTime * 0.35, 0.0)) * 0.6 + vnoise(q * 2.6 - uTime * 0.3) * 0.4;
           float n2 = vnoise(q * 1.7 - vec2(0.0, uTime * 0.5));
           // zwei feine Schaumlinien, die auseinanderlaufen (Kelvin-Welle)
-          float edge = smoothstep(0.7, 0.86, s) * (1.0 - smoothstep(0.9, 1.0, s));
-          edge *= pow(1.0 - a, 1.3) * smoothstep(0.32, 0.6, n);
+          float edge = smoothstep(0.66, 0.84, s) * (1.0 - smoothstep(0.9, 1.0, s));
+          edge *= pow(1.0 - a, 1.2) * (0.55 + 0.45 * smoothstep(0.3, 0.6, n));
           // schmale, aufgewühlte Spur direkt hinter dem Heck
-          float core = (1.0 - smoothstep(0.0, 0.38, s)) * pow(1.0 - a, 2.6) * smoothstep(0.28, 0.62, n2 + (1.0 - a) * 0.25);
+          float core = (1.0 - smoothstep(0.0, 0.42, s)) * pow(1.0 - a, 2.2) * (0.5 + 0.5 * smoothstep(0.25, 0.6, n2 + (1.0 - a) * 0.25));
           // leichte Trübung dazwischen
           float churn = (1.0 - smoothstep(0.3, 0.8, s)) * pow(1.0 - a, 3.0) * 0.18;
-          float f = max(max(edge, core), churn) * clamp(vSpd * 1.5, 0.0, 1.0) * smoothstep(0.0, 0.08, vAge + 0.02);
+          float amt = max(max(edge, core), churn) * clamp(vSpd * 1.5, 0.0, 1.0) * smoothstep(0.0, 0.08, vAge + 0.02);
+          float f = foamMask(clamp(amt * 1.25, 0.0, 1.0), foamLace(q, uTime)) * (0.55 + 0.45 * amt) + amt * 0.12;
           vec3 light = (uAmbient + uSunColor * cloudShadow(q) * 0.9) / 3.14159;
           vec3 col = mix(light, light * 0.4 + uBio * 1.1, uNight);
           float fog = 1.0 - exp(-uFogDensity * uFogDensity * dot(cameraPosition - vWorld, cameraPosition - vWorld));
           col = mix(col, uFogColor, fog);
-          gl_FragColor = vec4(col, f * 0.85);
+          gl_FragColor = vec4(col, clamp(f, 0.0, 1.0) * 0.9);
           #include <colorspace_fragment>
         }`,
       transparent: true,

@@ -49,6 +49,28 @@ float vnoise(vec2 p){
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 float fbm2(vec2 p){ return vnoise(p) * 0.6 + vnoise(p * 2.07 + 13.1) * 0.3 + vnoise(p * 4.3 - 7.2) * 0.1; }
+float voroF1(vec2 p){
+  vec2 n = floor(p), fr = fract(p);
+  float d1 = 8.0;
+  for (int j = -1; j <= 1; j++)
+  for (int i = -1; i <= 1; i++){
+    vec2 g = vec2(float(i), float(j));
+    vec2 r = g + hash22(n + g) - fr;
+    d1 = min(d1, dot(r, r));
+  }
+  return sqrt(d1);
+}
+// Schaum-Spitze: Blasenlöcher (0) und Stege (1)
+float foamLace(vec2 p, float t){
+  float a = voroF1(p * 1.25 + vec2(t * 0.06, -t * 0.045));
+  float b = voroF1(p * 2.8 - vec2(t * 0.05, t * 0.07) + 4.7);
+  return clamp(smoothstep(0.16, 0.6, a) * 0.6 + smoothstep(0.2, 0.66, b) * 0.4, 0.0, 1.0);
+}
+// amount 0..1 = wie dicht der Schaum ist; die Spitze gibt die Form
+float foamMask(float amount, float lace){
+  float th = 1.0 - amount * 1.15;
+  return smoothstep(th, th + 0.2, lace);
+}
 `;
 
 // Wolkenschatten, die langsam über die ganze Welt ziehen

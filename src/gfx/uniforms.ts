@@ -21,7 +21,8 @@ export const U = {
   uNight: { value: 0 },
   uCloudTime: { value: 0 },
   uCloudStrength: { value: 0.35 },
-  uShip: { value: new THREE.Vector3(0, 0, 0) }, // x, z, Kurs
+  uShip: { value: new THREE.Vector4(0, 0, 0, 0) }, // x, z, Kurs, Fahrt 0..1
+  uGlim: { value: Array.from({ length: 40 }, () => new THREE.Vector4(0, 0, 0, 0)) }, // x, z, Art, Stärke
   uLantern: { value: new THREE.Vector4(0, 0, 0, 0) }, // x, z, Intensität
   uLighthouse: { value: new THREE.Vector4(0, 0, 0, 0) }, // x, z, Winkel, Intensität
 };

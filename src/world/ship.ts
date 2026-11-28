@@ -19,7 +19,9 @@ export class Ship {
   readonly body = new THREE.Group();
   x: number; z: number; heading: number;
   speed = 0;
-  readonly maxSpeed = 11;
+  readonly maxSpeed = 17;
+  holding = false;
+  manual: { throttle: number; turn: number } | null = null;
   target: THREE.Vector2 | null = null;
   readonly sternOffset = 5.6;
   private sails: Sail[] = [];
@@ -205,29 +207,38 @@ export class Ship {
   update(dt: number, t: number, hm: Heightmap, lamps: number, smoke: Particles, spray: Particles) {
     const prevHeading = this.heading;
     let desired = 0;
-    if (this.target) {
+    const turnRate = 1.55 * (0.45 + 0.55 * Math.min(1, (this.speed / this.maxSpeed) * 1.5));
+    if (this.manual && (this.manual.throttle !== 0 || this.manual.turn !== 0)) {
+      // Tastatursteuerung (WASD / Pfeile)
+      this.target = null;
+      this.heading += this.manual.turn * turnRate * dt;
+      desired = this.manual.throttle > 0 ? this.maxSpeed : this.manual.throttle < 0 ? 0 : this.speed * 0.98;
+    } else if (this.target) {
       const dx = this.target.x - this.x, dz = this.target.y - this.z;
       const dist = Math.hypot(dx, dz);
-      if (dist < 2.8) {
+      if (dist < 2.8 && !this.holding) {
         this.target = null;
         this.onArrive?.();
       } else {
         const diff = wrap(Math.atan2(dx, dz) - this.heading);
-        const cap = 0.95 * (0.4 + 0.6 * Math.min(1, (this.speed / this.maxSpeed) * 1.6));
-        this.heading += clamp(diff * 2.2, -cap, cap) * dt;
-        desired = this.maxSpeed * clamp(dist / 24, 0.18, 1) * (0.3 + 0.7 * Math.max(0, Math.cos(diff)));
+        this.heading += clamp(diff * 2.6, -turnRate, turnRate) * dt;
+        const align = 0.35 + 0.65 * Math.max(0, Math.cos(diff));
+        // Gedrückt halten: immer volle Fahrt, ausser der Zeiger liegt direkt auf dem Schiff
+        const throttle = this.holding ? clamp((dist - 3) / 7, 0, 1) : clamp(dist / 26, 0.16, 1);
+        desired = this.maxSpeed * throttle * align;
       }
     }
-    const accel = desired > this.speed ? 3.2 : 4.5;
+    const accel = desired > this.speed ? 5.5 : 7;
     this.speed += clamp(desired - this.speed, -accel * dt, accel * dt);
 
     // Nicht aufs Land fahren
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
-    const hBow = hm.heightAt(this.x + fx * 6.8, this.z + fz * 6.8);
+    const look = 6.8 + this.speed * 0.25;
+    const hBow = hm.heightAt(this.x + fx * look, this.z + fz * look);
     const hMid = hm.heightAt(this.x + fx * 3, this.z + fz * 3);
     if ((hBow > -0.9 || hMid > -0.9) && this.speed > 0) {
-      this.speed = Math.max(0, this.speed - 18 * dt);
-      if (this.speed < 0.3 && this.target) {
+      this.speed = Math.max(0, this.speed - 30 * dt);
+      if (this.speed < 0.3 && this.target && !this.holding) {
         const dx = this.target.x - this.x, dz = this.target.y - this.z;
         if (Math.abs(wrap(Math.atan2(dx, dz) - this.heading)) < 0.5) { this.target = null; this.onBlocked?.(); }
       }
@@ -283,12 +294,14 @@ export class Ship {
 
     // Rauch aus dem Kamin
     this.smokeT += dt;
-    if (this.smokeT > 0.07) {
+    if (this.smokeT > 0.05) {
       this.smokeT = 0;
       const wp = this.body.localToWorld(this.chimney.clone());
       const g = 0.55 + Math.random() * 0.15;
-      smoke.emit({ x: wp.x, y: wp.y, z: wp.z, vx: 0.5 + Math.random() * 0.3, vy: 1.3, vz: 0.25, drag: 0.4,
-        max: 3.2, s0: 1.0, s1: 4.6, r: g, g, b: g * 1.02, a: 0.2, fadeIn: 0.4 });
+      const inh = this.speed * 0.55;
+      smoke.emit({ x: wp.x + (Math.random() - 0.5) * 0.3, y: wp.y, z: wp.z + (Math.random() - 0.5) * 0.3,
+        vx: 0.5 + Math.random() * 0.3 + Math.sin(this.heading) * inh, vy: 1.5, vz: 0.25 + Math.cos(this.heading) * inh, drag: 0.55,
+        max: 3.4, s0: 1.1, s1: 5.2, r: g, g, b: g * 1.02, a: 0.16, fadeIn: 0.35 });
     }
     // Gischt am Bug
     this.sprayT += dt;

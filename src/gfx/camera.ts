@@ -26,7 +26,7 @@ export class CameraRig {
   }
 
   update(dt: number, follow: THREE.Vector3, snap = false) {
-    const k = snap ? 1 : 1 - Math.exp(-dt * 3.2);
+    const k = snap ? 1 : 1 - Math.exp(-dt * 2.6);
     this.target.lerp(follow, k);
     this.dist = lerp(this.dist, this.distGoal, snap ? 1 : 1 - Math.exp(-dt * 6));
     this.yaw = lerp(this.yaw, this.yawGoal, snap ? 1 : 1 - Math.exp(-dt * 6));

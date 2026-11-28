@@ -190,8 +190,9 @@ async function start(saved: Saved = {}) {
   };
   const pointers = new Map<number, { x: number; y: number }>();
   let downAt = { x: 0, y: 0, t: 0, button: 0 };
-  let steering = false;
+  let holding = false;
   let pinch = 0;
+  const stopHolding = () => { holding = false; ship.holding = false; };
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
     canvas.setPointerCapture(e.pointerId);
@@ -200,6 +201,14 @@ async function start(saved: Saved = {}) {
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       pinch = Math.hypot(a.x - b.x, a.y - b.y);
+      stopHolding();
+      return;
+    }
+    if (e.button === 0) {
+      // Sofort Kurs setzen; solange gedrückt, folgt das Schiff dem Zeiger
+      setCourse(pick(e.clientX, e.clientY), true);
+      holding = true;
+      ship.holding = true;
     }
   });
   canvas.addEventListener('pointermove', (e) => {
@@ -221,17 +230,22 @@ async function start(saved: Saved = {}) {
     const multi = pointers.size > 1;
     pointers.delete(e.pointerId);
     if (multi) { pinch = 0; return; }
-    if (downAt.button === 0 && !steering && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 8) {
-      setCourse(pick(e.clientX, e.clientY), true);
+    if (holding) {
+      // Loslassen: das Schiff fährt noch zum letzten Punkt unter dem Zeiger
+      setCourse(pick(e.clientX, e.clientY), false);
+      stopHolding();
     }
-    steering = false;
   };
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
+  const keys = new Set<string>();
+  addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+  addEventListener('blur', () => keys.clear());
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); rig.zoom(clamp(e.deltaY, -200, 200) * 0.0012); }, { passive: false });
   addEventListener('keydown', (e) => {
     if ((e.target as HTMLElement)?.tagName === 'INPUT' && e.key !== 'Escape') return;
     const k = e.key.toLowerCase();
+    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { keys.add(k); e.preventDefault(); return; }
     if (k === 'q') rig.rotate(0.5);
     else if (k === 'e') rig.rotate(-0.5);
     else if (k === '+' || k === '=') rig.zoom(-0.15);
@@ -259,14 +273,21 @@ async function start(saved: Saved = {}) {
     U.uTime.value = t;
     U.uCloudTime.value = t;
 
-    // Gedrückt halten = laufend steuern
-    if (pointers.size === 1 && downAt.button === 0 && performance.now() - downAt.t > 260) {
+    // Gedrückt halten = Schiff folgt laufend dem Zeiger
+    if (holding && pointers.size === 1) {
       const p = [...pointers.values()][0];
-      steering = true;
       setCourse(pick(p.x, p.y), false);
     }
+    // Tastatur
+    const kd = (a: string, b: string) => keys.has(a) || keys.has(b);
+    const throttle = (kd('w', 'arrowup') ? 1 : 0) - (kd('s', 'arrowdown') ? 1 : 0);
+    const turn = (kd('a', 'arrowleft') ? 1 : 0) - (kd('d', 'arrowright') ? 1 : 0);
+    ship.manual = throttle || turn ? { throttle, turn } : null;
+    if (ship.manual) marker.visible = false;
 
-    focus.set(ship.x, 0, ship.z);
+    // Kamera schaut etwas in Fahrtrichtung voraus
+    const lead = ship.speed * 0.75;
+    focus.set(ship.x + Math.sin(ship.heading) * lead, 0, ship.z + Math.cos(ship.heading) * lead);
     dayNight.update(dt, rig.target);
     const mood = dayNight.mood;
     // Nebel beim Herauszoomen dünner, damit die Übersicht klar bleibt
@@ -274,7 +295,7 @@ async function start(saved: Saved = {}) {
     U.uFogDensity.value *= fogK;
     (scene.fog as THREE.FogExp2).density *= fogK;
     ship.update(dt, t, hm, mood.lamps, smoke, spray);
-    U.uShip.value.set(ship.x, ship.z, ship.heading);
+    U.uShip.value.set(ship.x, ship.z, ship.heading, ship.speed / ship.maxSpeed);
     const lw = ship.lanternWorld();
     U.uLantern.value.set(lw.x, lw.z, mood.lamps * 0.32, 0);
     wake.update(dt, ship.x, ship.z, ship.heading, ship.speed / ship.maxSpeed, ship.sternOffset);
