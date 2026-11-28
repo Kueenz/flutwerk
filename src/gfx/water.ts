@@ -137,7 +137,7 @@ void main(){
   vec3 lit = body * (ambW + sunW * cloud * (0.45 + 0.55 * ndl)) / PI;
 
   // Licht scheint durch die Wellenkämme
-  float crestH = vWaveH / WAMP * 0.5 + 0.5;
+  float crestH = vWaveH / (WAMP * uWaveAmp) * 0.5 + 0.5;
   lit += uShallow * smoothstep(0.55, 1.0, crestH) * damp * sunLum * cloud * 0.16;
 
   // Himmelsreflexion

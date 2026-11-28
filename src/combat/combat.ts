@@ -68,6 +68,8 @@ export class Combat {
   private auraGeo = new THREE.RingGeometry(1, 1.06, 6, 1);
   ghostT = 90;
   night = 0;
+  /** Sturmstärke 0..1 (mehr Elite-Gegner) */
+  storm = 0;
   onGlimmer?: (n: number) => void;
   onKill?: (kind: EnemyKind, e: Enemy) => void;
   /** Ereignisse für Aufträge: Harpunentreffer, Volltreffer */
@@ -179,7 +181,7 @@ export class Combat {
   /** Zufällig zur Elite machen (nachts häufiger) */
   private rollElite(e: Enemy) {
     if (e.ghost || e.boss) return;
-    e.setElite(this.R() < 0.08 + this.night * 0.08);
+    e.setElite(this.R() < 0.08 + this.night * 0.08 + this.storm * 0.14);
   }
 
   /** Nebelfahrer: taucht nachts selten auf, verschwindet bei Tagesanbruch */

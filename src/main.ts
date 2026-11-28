@@ -24,6 +24,8 @@ import { Hud } from './ui/hud';
 import { loadProgress, saveProgress, SAILS, AMMO_ORDER, GUILDS, talentPoints, EnemyKind } from './game/progress';
 import { ensureQuests, questEvent, Quest, QuestKind } from './game/quests';
 import { Barks } from './ui/barks';
+import { Rain } from './gfx/rain';
+import { SEA } from './gfx/waves';
 import { Menu } from './menu/menu';
 import { HARBOR } from './world/layout';
 
@@ -94,6 +96,8 @@ async function start(saved: Saved = {}) {
   scene.add(life.group);
   const debris = new Particles(300, false);
   scene.add(debris.points);
+  const rain = new Rain();
+  scene.add(rain.group);
 
   const dayNight = new DayNight(scene);
   dayNight.hour = saved.hour ?? num('hour') ?? 16.8;
@@ -513,6 +517,8 @@ async function start(saved: Saved = {}) {
       }
     }
   };
+  // Sturm: alle paar Minuten zieht Wetter auf – Regen, Blitze, hohe Wellen, mehr Elite-Gegner
+  let stormNext = params.has('storm') ? 0 : 240 + Math.random() * 240, stormLeft = 0, storm = params.has('storm') ? 1 : 0, boltT = 3;
   let sailAcc = 0;
   let wasHarbor = combat.safe(ship.x, ship.z), harborT = 0;
   const announced = new Set<number>();
@@ -540,6 +546,30 @@ async function start(saved: Saved = {}) {
     if (ship.alive && !menu.isOpen) { sailAcc += ship.speed * dt; if (sailAcc >= 20) { onQuest?.('sail', Math.floor(sailAcc)); sailAcc -= Math.floor(sailAcc); } }
     U.uTime.value = t;
     U.uCloudTime.value = t;
+
+    // Wetter
+    if (stormLeft > 0) stormLeft -= dt;
+    else if ((stormNext -= dt) <= 0) {
+      stormLeft = 100 + Math.random() * 60; stormNext = 420 + Math.random() * 300;
+      toast('Der Himmel verdunkelt sich – ein Sturm zieht auf! Elite-Gegner wagen sich hervor.');
+    }
+    const stormGoal = stormLeft > 0 ? 1 : 0;
+    storm += Math.sign(stormGoal - storm) * Math.min(Math.abs(stormGoal - storm), dt / 14);
+    SEA.amp = 1 + storm * 1.15;
+    U.uWaveAmp.value = SEA.amp;
+    dayNight.storm = storm;
+    rain.amount = storm;
+    combat.storm = storm;
+    dayNight.flash = Math.max(0, dayNight.flash - dt * 4);
+    if (storm > 0.6 && (boltT -= dt) <= 0) {
+      boltT = 3 + Math.random() * 7;
+      const a = Math.random() * Math.PI * 2, r = 70 + Math.random() * 90;
+      rain.strike(ship.x + Math.cos(a) * r, ship.z + Math.sin(a) * r);
+      dayNight.flash = 1;
+      const delay = r / 340 * 1000 * 4;
+      setTimeout(() => soundRef?.sfx('thunder', Math.max(0.4, 1.2 - r / 200)), delay);
+    }
+    soundRef?.setRain(storm);
 
     // Gedrückt halten = Schiff folgt laufend dem Zeiger
     if (holding && pointers.size === 1) {
@@ -575,6 +605,12 @@ async function start(saved: Saved = {}) {
     marks.update(t, mood.lamps);
     life.update(dt, t, mood.night, ship.x, ship.z, spray);
     sparks.update(dt); smoke.update(dt); spray.update(dt); debris.update(dt);
+    rain.update(dt, t, rig.target);
+    // Regentropfen spritzen auf dem Wasser rund ums Schiff
+    if (storm > 0.2) for (let k = 0; k < Math.floor(storm * 6); k++) {
+      const a = Math.random() * Math.PI * 2, r = Math.random() * 40;
+      spray.emit({ x: ship.x + Math.cos(a) * r, y: 0.2, z: ship.z + Math.sin(a) * r, vy: 1.2 + Math.random(), grav: 9, max: 0.35, s0: 0.25, s1: 0.5, r: 1, g: 1, b: 1, a: 0.5 * storm, fadeIn: 0.02 });
+    }
 
     rig.update(dt, focus, first);
     first = false;

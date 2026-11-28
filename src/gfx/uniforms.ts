@@ -23,6 +23,8 @@ export const U = {
   uCloudTime: { value: 0 },
   uCloudStrength: { value: 0.35 },
   uShip: { value: new THREE.Vector4(0, 0, 0, 0) }, // x, z, Kurs, Fahrt 0..1
+  uWaveAmp: { value: 1 }, // Wellenhöhe (Sturm)
+  uStorm: { value: 0 }, // 0 = ruhig, 1 = Sturm
   uShipDim: { value: new THREE.Vector2(2.3, 6.3) }, // halbe Breite, halbe Länge des Spielerschiffs
   uSplash: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -99, 0)) }, // x, z, Startzeit, Stärke
   uGlim: { value: Array.from({ length: 48 }, () => new THREE.Vector4(0, 0, 0, 0)) }, // x, z, Art, Stärke

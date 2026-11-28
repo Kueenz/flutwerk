@@ -40,6 +40,7 @@ function mixHex(a: string, b: string, t: number, out: THREE.Color) {
   return out.copy(c1).lerp(c2, t);
 }
 
+const tmpC = new THREE.Color();
 export interface Mood { exposure: number; bloom: number; tint: THREE.Color; night: number; lamps: number }
 
 export class DayNight {
@@ -48,6 +49,9 @@ export class DayNight {
   running = true;
   readonly sun: THREE.DirectionalLight;
   readonly hemi: THREE.HemisphereLight;
+  /** Sturmstärke 0..1 und Blitzhelligkeit (von aussen gesetzt) */
+  storm = 0;
+  flash = 0;
   readonly mood: Mood = { exposure: 1, bloom: 0.4, tint: new THREE.Color(1, 1, 1), night: 0, lamps: 0 };
 
   constructor(private scene: THREE.Scene) {
@@ -113,5 +117,38 @@ export class DayNight {
     mixHex(a.tint, b.tint, t, this.mood.tint);
     this.mood.night = U.uNight.value;
     this.mood.lamps = smoothstep(0.15, 0.6, U.uNight.value);
+
+    // Sturm: grauer Himmel, dichter Dunst, dunkles Wasser, starke Wolkenschatten
+    const s = this.storm;
+    if (s > 0.001) {
+      const grey = (c: THREE.Color, hex: string, k: number) => c.lerp(tmpC.set(hex), k);
+      this.sun.intensity *= 1 - 0.72 * s;
+      grey(this.sun.color, '#c8d4e0', 0.6 * s);
+      U.uSunColor.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
+      grey(this.hemi.color, '#7a8a9a', 0.6 * s);
+      this.hemi.intensity *= 1 - 0.25 * s;
+      U.uAmbient.value.copy(this.hemi.color).multiplyScalar(this.hemi.intensity);
+      grey(fog.color, this.mood.night > 0.5 ? '#1a2430' : '#5a6876', 0.75 * s);
+      fog.density += 0.0035 * s;
+      U.uFogColor.value.copy(fog.color);
+      U.uFogDensity.value = fog.density;
+      (this.scene.background as THREE.Color | null)?.copy?.(fog.color);
+      grey(U.uDeep.value, '#0a2633', 0.6 * s);
+      grey(U.uMid.value, '#1a4652', 0.6 * s);
+      grey(U.uShallow.value, '#3a7470', 0.5 * s);
+      grey(U.uSkyColor.value, '#3a4652', 0.7 * s);
+      grey(U.uHorizonColor.value, '#6a7884', 0.7 * s);
+      U.uCloudStrength.value = U.uCloudStrength.value + (0.8 - U.uCloudStrength.value) * s;
+      grey(this.mood.tint, '#dfe8f0', 0.6 * s);
+      this.mood.exposure *= 1 - 0.08 * s;
+      this.mood.lamps = Math.max(this.mood.lamps, 0.55 * s);
+      // Blitz: kurz alles hell
+      if (this.flash > 0) {
+        this.hemi.intensity += this.flash * 3;
+        U.uAmbient.value.copy(this.hemi.color).multiplyScalar(this.hemi.intensity);
+        this.mood.exposure += this.flash * 0.6;
+      }
+    }
+    U.uStorm.value = s;
   }
 }

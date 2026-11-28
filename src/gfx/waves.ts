@@ -22,10 +22,12 @@ export function depthDamp(depth: number) {
   return 0.12 + 0.88 * smoothstep(0, 5, depth);
 }
 
+/** Wellenhöhe gesamt (1 = ruhig, Sturm bis ~2.2) – auf CPU und GPU gleich */
+export const SEA = { amp: 1 };
 export function waveHeight(x: number, z: number, t: number, damp = 1) {
   let y = 0;
   for (const w of WAVES) y += w.amp * Math.sin(w.k * (w.dx * x + w.dz * z - w.c * t));
-  return y * damp;
+  return y * damp * SEA.amp;
 }
 
 const f = (v: number) => v.toFixed(5);
@@ -89,6 +91,7 @@ export const WAVES_GLSL = /* glsl */ `
 uniform sampler2D uHM;
 uniform float uWorldSize;
 uniform float uTime;
+uniform float uWaveAmp;
 const vec2 WD[4] = vec2[4](${WAVES.map((w) => `vec2(${f(w.dx)}, ${f(w.dz)})`).join(', ')});
 const float WA[4] = float[4](${WAVES.map((w) => f(w.amp)).join(', ')});
 const float WK[4] = float[4](${WAVES.map((w) => f(w.k)).join(', ')});
@@ -111,7 +114,7 @@ vec3 gerstnerDisp(vec2 p, float t, float damp){
   vec3 d = vec3(0.0);
   for (int i = 0; i < 4; i++){
     float ph = WK[i] * (dot(WD[i], p) - WC[i] * t);
-    float a = WA[i] * damp;
+    float a = WA[i] * damp * uWaveAmp;
     float c = cos(ph);
     d.x += WQ * a * WD[i].x * c;
     d.z += WQ * a * WD[i].y * c;
@@ -122,13 +125,13 @@ vec3 gerstnerDisp(vec2 p, float t, float damp){
 float waveH(vec2 p, float t, float damp){
   float y = 0.0;
   for (int i = 0; i < 4; i++) y += WA[i] * sin(WK[i] * (dot(WD[i], p) - WC[i] * t));
-  return y * damp;
+  return y * damp * uWaveAmp;
 }
 vec3 waveNormal(vec2 p, float t, float damp){
   vec3 n = vec3(0.0, 1.0, 0.0);
   for (int i = 0; i < 4; i++){
     float ph = WK[i] * (dot(WD[i], p) - WC[i] * t);
-    float wa = WK[i] * WA[i] * damp;
+    float wa = WK[i] * WA[i] * damp * uWaveAmp;
     float c = cos(ph);
     n.x -= WD[i].x * wa * c;
     n.z -= WD[i].y * wa * c;

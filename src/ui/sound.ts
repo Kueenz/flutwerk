@@ -67,6 +67,24 @@ export class Sound {
     } catch { this.music = null; }
   }
 
+  private rain: GainNode | null = null;
+  private stormK = 0;
+  /** Regenrauschen je nach Sturmstärke */
+  setRain(k: number) {
+    if (!this.ctx) return;
+    if (!this.rain) {
+      const ctx = this.ctx, n = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = n.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const s = ctx.createBufferSource(); s.buffer = n; s.loop = true;
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 6000;
+      this.rain = ctx.createGain(); this.rain.gain.value = 0;
+      s.connect(hp).connect(lp).connect(this.rain).connect(this.master);
+      s.start();
+    }
+    if (Math.abs(k - this.stormK) > 0.01) { this.stormK = k; this.rain.gain.setTargetAtTime(k * 0.12, this.ctx.currentTime, 0.5); }
+  }
+
   setMusic(on: boolean) { this.musicOn = on; this.music?.setOn(on); }
 
   setMuted(m: boolean) {
@@ -78,7 +96,7 @@ export class Sound {
     if (!this.ctx) return;
     if (this.ctx.currentTime - this.musicT > 0.2) { this.musicT = this.ctx.currentTime; this.music?.update(fight, night); }
     const t = this.ctx.currentTime;
-    this.wind.gain.setTargetAtTime(speedFactor * speedFactor * 0.22, t, 0.4);
+    this.wind.gain.setTargetAtTime(Math.max(speedFactor * speedFactor, this.stormK * 0.7) * 0.22, t, 0.4);
     this.sea.gain.setTargetAtTime(0.3 + speedFactor * 0.1 - night * 0.08, t, 0.8);
   }
 
@@ -155,6 +173,7 @@ export class Sound {
       case 'level': [523.3, 659.3, 784, 1046.5].forEach((f, i) => this.tone(t + i * 0.09, 0.8, f, f, 0.14 * v, 'triangle')); break;
       case 'repair': for (let k = 0; k < 4; k++) this.tone(t + k * 0.14, 0.08, 1800, 1500, 0.08 * v, 'square'); break;
       case 'sink': this.tone(t, 2.5, 160, 40, 0.3 * v, 'sawtooth'); this.burst(t, 2.5, 'lowpass', 800, 60, 0.3 * v); break;
+      case 'thunder': this.burst(t, 2.8, 'lowpass', 900, 50, 0.6 * v); this.burst(t + 0.05, 0.4, 'lowpass', 2400, 300, 0.35 * v); this.tone(t, 2.2, 70, 35, 0.25 * v, 'sawtooth'); break;
       case 'crit': this.tone(t, 0.12, 1800, 2600, 0.07 * v, 'triangle'); this.burst(t, 0.15, 'highpass', 3000, 5000, 0.12 * v); break;
       case 'elite': [392, 523.3, 659.3, 784, 1046.5].forEach((f, i) => this.tone(t + i * 0.07, 0.9, f, f, 0.1 * v, 'triangle')); break;
       case 'ghost': [220, 233, 196].forEach((f, i) => this.tone(t + i * 0.35, 2.2, f, f * 0.98, 0.07 * v, 'sine')); this.burst(t, 2.5, 'bandpass', 400, 900, 0.08 * v); break;
