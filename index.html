@@ -46,7 +46,7 @@
 
     <div class="topbar">
     <section class="status" aria-label="Dein Schiff">
-      <div class="st-row"><span class="lvl" id="lvl" title="Stufe">1</span><span class="st-name">Flutwerk</span><span class="st-hp" id="hpT">1000 / 1000</span></div>
+      <div class="st-row"><span class="lvl" id="lvl" title="Stufe">1</span><span class="st-name" id="stName">Flutwerk</span><span class="st-hp" id="hpT">1000 / 1000</span></div>
       <div class="bar hp"><i id="hpBar"></i></div>
       <div class="bar xp" title="Erfahrung"><i id="xpBar"></i></div>
       </section>
@@ -67,8 +67,7 @@
 
     <nav class="hotbar" aria-label="Waffen">
       <div class="side" id="sidePort" title="Breitseite Backbord (links)"><span class="side-l">Backbord</span><span class="reload"><i id="relPort"></i></span></div>
-      <button class="slot" id="slotIron" title="Eisenkugeln (1)"><span class="ico ball"></span><b>1</b><span class="cnt">∞</span></button>
-      <button class="slot" id="slotFire" title="Brandkugeln (2): Schaden über Zeit"><span class="ico fireball"></span><b>2</b><span class="cnt" id="fireN">12</span></button>
+      <div class="ammo-slots" id="ammoSlots"></div>
       <button class="slot" id="slotHarp" title="Harpune (Leertaste): nach vorne, hält Gegner fest"><svg class="ico" viewBox="0 0 24 24"><path d="M3 21 L17 7" stroke="#d8c49a" stroke-width="2.2" stroke-linecap="round"/><path d="M21 3 L13.5 6.5 L17.5 10.5 Z" fill="#c9d2d8"/><path d="M14 10 l-3 0 M14 10 l0 3" stroke="#c9d2d8" stroke-width="1.6"/></svg><b>Leer</b><span class="cd"></span></button>
       <button class="slot" id="slotRep" title="Reparatur (R)"><svg class="ico" viewBox="0 0 24 24"><path d="M14.5 4a5 5 0 0 0-4.6 6.9L3.5 17.3a1.8 1.8 0 0 0 2.5 2.5l6.4-6.4A5 5 0 0 0 19.4 9l-3 3-2.6-.6-.6-2.6 3-3A5 5 0 0 0 14.5 4z" fill="#d8c49a"/></svg><b>R</b><span class="cd"></span></button>
       <div class="side" id="sideStar" title="Breitseite Steuerbord (rechts)"><span class="side-l">Steuerbord</span><span class="reload"><i id="relStar"></i></span></div>
@@ -100,10 +99,11 @@
       </div>
     </section>
 
-    <p class="hint"><b>Klick aufs Wasser</b>: Kurs · <b>halten</b>: folgen · <b>Klick auf Gegner</b>: Ziel – die Kanonen feuern, sobald es seitlich liegt · <b>Leertaste</b>: Harpune · <b>1/2</b>: Munition · <b>Tab</b>: nächstes Ziel</p>
+    <p class="hint"><b>Klick aufs Wasser</b>: Kurs · <b>halten</b>: folgen · <b>Klick auf Gegner</b>: Ziel – die Kanonen feuern, sobald es seitlich liegt · <b>Leertaste</b>: Harpune · <b>1–5</b>: Munition · <b>B</b>: Logbuch</p>
 
     <div class="corner">
       <div class="corner-row">
+        <button class="btn-log" id="btnLog" title="Logbuch: Laderaum, Werft, Labor, Crew, Gilde … (B)"><svg viewBox="0 0 24 24"><path d="M4 5 Q8 3 12 5 Q16 3 20 5 V19 Q16 17 12 19 Q8 17 4 19 Z"/><path d="M12 5 V19"/></svg><span>Logbuch</span><span class="dotn" id="logDot" hidden>!</span></button>
         <button class="btn icon" id="btnSound" aria-label="Ton aus" title="Ton an/aus (M)">
           <svg viewBox="0 0 20 20" id="icoSound"><path d="M3 7h3l4-3v12l-4-3H3z"/><path d="M13 6.5q2.5 3.5 0 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M15.5 4.5q4 5.5 0 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           <svg viewBox="0 0 20 20" id="icoMute" hidden><path d="M3 7h3l4-3v12l-4-3H3z"/><path d="M13 7l5 6M18 7l-5 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>

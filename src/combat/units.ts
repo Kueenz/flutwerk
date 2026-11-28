@@ -40,6 +40,8 @@ export class PlayerUnit implements Unit {
   aimY = 1.3;
   isCreature = false;
   hooked = 0;
+  corroded = 0;
+  chilled = 0;
   readonly broadside = new Broadside(3.0, 40);
   constructor(readonly ship: Ship) {}
   get x() { return this.ship.x; } set x(v) { this.ship.x = v; }
@@ -84,6 +86,8 @@ export abstract class Enemy implements Unit {
   isCreature = true;
   burning = 0;
   hooked = 0;
+  corroded = 0;
+  chilled = 0;
   heading = Math.random() * Math.PI * 2;
   aggro = false;
   deathT = 0;
@@ -94,7 +98,7 @@ export abstract class Enemy implements Unit {
   constructor(readonly spawnX: number, readonly spawnZ: number) { this.x = spawnX; this.z = spawnZ; }
   abstract update(dt: number, ctx: EnemyCtx): void;
   hitTest(x: number, z: number, pad: number) { return Math.hypot(x - this.x, z - this.z) <= this.radius + pad; }
-  kill() { this.alive = false; this.deathT = 0; this.aggro = false; this.burning = 0; this.hooked = 0; }
+  kill() { this.alive = false; this.deathT = 0; this.aggro = false; this.burning = 0; this.hooked = 0; this.corroded = 0; this.chilled = 0; }
   revive() { this.alive = true; this.hp = this.maxHp; this.x = this.spawnX; this.z = this.spawnZ; this.deathT = 0; this.object3d.visible = true; }
 
   /** Wahrnehmung: greift an, wenn der Spieler nahe und nicht im Hafen ist */
@@ -114,6 +118,7 @@ export abstract class Enemy implements Unit {
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     if (ctx.hm.heightAt(this.x + fx * 5, this.z + fz * 5) > -1.4) { this.heading += turn * dt * 1.5; speed *= 0.4; }
     if (this.hooked > 0) speed *= 0.4;
+    if (this.chilled > 0) speed *= 0.5;
     this.vx = Math.sin(this.heading) * speed;
     this.vz = Math.cos(this.heading) * speed;
     this.x += this.vx * dt;
@@ -390,6 +395,7 @@ export class Raider extends Enemy {
         if (this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + dt * 20);
       }
       if (this.hooked > 0) s.speed = Math.min(s.speed, s.maxSpeed * 0.45);
+      if (this.chilled > 0) s.speed = Math.min(s.speed, s.maxSpeed * 0.5);
     }
     s.hp = this.hp;
     s.update(dt, ctx.t, ctx.hm, ctx.lamps, ctx.smoke, ctx.spray);

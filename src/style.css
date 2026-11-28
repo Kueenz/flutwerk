@@ -201,8 +201,13 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 .slot b { position: absolute; left: 5px; top: 4px; font: 700 11px/1 'Barlow Condensed', sans-serif; color: var(--paper-dim); }
 .slot .cnt { position: absolute; right: 5px; bottom: 4px; font: 700 13px/1 'Barlow Condensed', sans-serif; font-variant-numeric: tabular-nums; }
 .slot .ico { width: 30px; height: 30px; }
-.ico.ball { border-radius: 50%; background: radial-gradient(circle at 35% 30%, #8a9098, #2b2e33 60%, #111); }
-.ico.fireball { border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff2b0, #ff9a2a 45%, #c2380e 80%); box-shadow: 0 0 12px rgba(255, 140, 40, 0.8); }
+.ammo-slots { display: flex; gap: 8px; }
+.ico.ammo { border-radius: 50%; }
+.ammo-iron { background: radial-gradient(circle at 35% 30%, #8a9098, #2b2e33 60%, #111); }
+.ammo-fire { background: radial-gradient(circle at 40% 35%, #fff2b0, #ff9a2a 45%, #c2380e 80%); box-shadow: 0 0 12px rgba(255, 140, 40, 0.8); }
+.ammo-acid { background: radial-gradient(circle at 40% 35%, #f4ffc8, #8fdc3a 45%, #3f7a10 85%); box-shadow: 0 0 10px rgba(140, 230, 60, 0.6); }
+.ammo-lime { background: radial-gradient(circle at 40% 35%, #ffffff, #efe8d8 50%, #a8a090 90%); }
+.ammo-frost { background: radial-gradient(circle at 40% 35%, #ffffff, #9fe4ff 45%, #3a8fc8 85%); box-shadow: 0 0 10px rgba(120, 210, 255, 0.6); }
 .slot .cd { position: absolute; inset: 0; background: conic-gradient(rgba(5, 12, 20, 0.72) calc(var(--cd, 0) * 360deg), transparent 0); pointer-events: none; }
 .side { display: flex; flex-direction: column; justify-content: center; gap: 6px; width: 92px; padding: 0 6px; border-radius: 12px; border: 1px solid rgba(244, 234, 210, 0.12); }
 .side-l { font: 600 13px/1 'Barlow Condensed', sans-serif; color: var(--paper-dim); text-align: center; }

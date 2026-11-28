@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 
 export type Faction = 'player' | 'enemy';
-export type AmmoKind = 'iron' | 'fire';
-export type DamageKind = 'ball' | 'fire' | 'harpoon' | 'bite' | 'spit' | 'burn';
+export type AmmoKind = 'iron' | 'fire' | 'acid' | 'lime' | 'frost';
+export type DamageKind = 'ball' | 'fire' | 'acid' | 'lime' | 'frost' | 'harpoon' | 'bite' | 'spit' | 'burn';
 
 /** Alles, was getroffen werden kann: Spielerschiff, Monster, Plünderer */
 export interface Unit {
@@ -23,6 +23,10 @@ export interface Unit {
   isCreature: boolean;
   burning: number;
   hooked: number;
+  /** Säure: nimmt mehr Schaden */
+  corroded: number;
+  /** Frost: langsamer */
+  chilled: number;
   hitTest(x: number, z: number, pad: number): boolean;
   /** Objekt für Auswahlring und Namensschild */
   readonly object3d: THREE.Object3D;
@@ -31,7 +35,4 @@ export interface Unit {
 let nextId = 1;
 export const newId = () => nextId++;
 
-export const AMMO = {
-  iron: { name: 'Eisenkugel', dmg: 34, burn: 0, color: '#2b2e33' },
-  fire: { name: 'Brandkugel', dmg: 24, burn: 6, color: '#ff8a3a' },
-} as const;
+

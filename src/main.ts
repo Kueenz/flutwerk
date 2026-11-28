@@ -21,6 +21,9 @@ import { Minimap } from './ui/minimap';
 import { Sound } from './ui/sound';
 import { Combat } from './combat/combat';
 import { Hud } from './ui/hud';
+import { loadProgress, saveProgress, SAILS, AMMO_ORDER, GUILDS, talentPoints } from './game/progress';
+import { Menu } from './menu/menu';
+import { HARBOR } from './world/layout';
 
 declare global {
   interface Window { claude?: any; __fw?: any }
@@ -77,7 +80,7 @@ async function start(saved: Saved = {}) {
   const spray = new Particles(500, false);
   scene.add(sparks.points, smoke.points, spray.points);
   const glimmer = new Glimmer(hm, SHIP_SPAWN.x + 20, SHIP_SPAWN.z - 10);
-  glimmer.count = saved.glimmer ?? 0;
+  glimmer.count = saved.glimmer ?? (params.has('demo') ? 46 : 0);
   if (params.has('nearglim')) {
     // Testhilfe: Schiff neben einen Glimmer stellen
     const items = (glimmer as any).items as { x: number; z: number; kind: number }[];
@@ -170,7 +173,19 @@ async function start(saved: Saved = {}) {
   // --- Kampf ---
   const combatHud = new Hud();
   let soundRef: Sound | null = null;
-  const combat = new Combat(ship, hm, { sparks, smoke, spray, debris }, {
+  const prog = loadProgress();
+  if (params.has('fresh')) Object.assign(prog, (await import('./game/progress')).newProgress());
+  if (params.has('demo')) {
+    // Testhilfe: fortgeschrittener Spielstand für Screenshots
+    Object.assign(prog, { gold: 3840, level: 4, xp: 310, ships: ['floss', 'kutter', 'schoner'], ship: 'schoner', sails: ['klassisch', 'lagune'], sail: 'lagune',
+      crew: ['jola', 'lina'], talents: ['k1', 'h1'], kills: { jelly: 12, serpent: 6, raider: 2 }, trophies: { aalzahn: 2, quallenkern: 3 },
+      research: { iron: true, fire: true, acid: true, lime: false, frost: false }, guild: params.get('demo') === 'guild' ? 'lfk' : null, gq: 9 });
+    Object.assign(prog.res, { schwefel: 14, kalk: 9, salz: 11, schrott: 17, algen: 6 });
+    Object.assign(prog.ammo, { fire: 18, acid: 12 });
+    Object.assign(prog.up, { hull: 2, armor: 1, cannons: 2, reload: 1, harpoonDmg: 1 });
+    Object.assign(prog.stats, { goldEarned: 5210, shotsFired: 342, hits: 201, sunk: 1, crafted: 30 });
+  }
+  const combat = new Combat(ship, prog, hm, { sparks, smoke, spray, debris }, {
     number: (x, y, z, text, kind) => combatHud.number(rig.camera, x, y, z, text, kind),
     shake: (a) => rig.shake(a),
     sound: (name, vol) => soundRef?.sfx(name, vol ?? 1),
@@ -184,11 +199,11 @@ async function start(saved: Saved = {}) {
     },
   });
   scene.add(combat.group);
-  combat.gold = saved.gold ?? 0;
-  combat.xp = saved.xp ?? 0;
-  combat.fireAmmo = saved.fire ?? 12;
-  for (let lv = 1; lv < (saved.level ?? 1); lv++) { combat.player.level++; ship.maxHp = Math.round(ship.maxHp * 1.08); combat.dmgMul *= 1.08; }
   ship.hp = ship.maxHp;
+  ship.setSails(SAILS[prog.sail] ?? SAILS.klassisch);
+  // regelmässig speichern
+  setInterval(() => saveProgress(prog), 5000);
+  addEventListener('pagehide', () => saveProgress(prog));
   combat.onGlimmer = (n) => { glimmer.count += n; lootN.textContent = String(glimmer.count); };
   if (params.has('fight')) {
     // Testhilfe: neben einen Gegner stellen und ihn anvisieren
@@ -196,8 +211,32 @@ async function start(saved: Saved = {}) {
     ship.x = en.x - (num('fd') ?? 22); ship.z = en.z; ship.heading = num('heading') ?? 0;
     combat.lock(en);
   }
-  $('slotIron').addEventListener('click', () => combat.selectAmmo('iron'));
-  $('slotFire').addEventListener('click', () => combat.selectAmmo('fire'));
+  combatHud.onAmmo = (k) => combat.selectAmmo(k);
+
+  // --- Logbuch ---
+  const guildTag = () => prog.guild === 'own' ? prog.ownGuild?.tag : GUILDS.find((g) => g.id === prog.guild)?.tag;
+  const syncNames = () => {
+    const tag = guildTag();
+    $('stName').textContent = tag ? `Flutwerk [${tag}]` : 'Flutwerk';
+    $('logDot').hidden = talentPoints(prog) <= 0;
+  };
+  const menu = new Menu({
+    prog,
+    glimmer: { get: () => glimmer.count, set: (n) => { glimmer.count = n; lootN.textContent = String(n); } },
+    inHarbor: () => combat.safe(ship.x, ship.z),
+    goHarbor: () => { ship.setTarget(HARBOR.x + 6, HARBOR.z); toast('Kurs auf Ankerstadt'); },
+    applied: () => { combat.refresh(); ship.setSails(SAILS[prog.sail] ?? SAILS.klassisch); syncNames(); },
+    sound: (n) => soundRef?.sfx(n, 0.5),
+    toast: (t) => toast(t),
+    onOpenChange: (open) => {
+      $('app').classList.toggle('paused', open);
+      if (open) { stopHolding(); ship.manual = null; }
+    },
+  });
+  combat.onKill = () => { if (prog.guild) prog.gq++; };
+  combat.onChange = () => syncNames();
+  syncNames();
+  $('btnLog').addEventListener('click', () => menu.toggle());
   $('slotHarp').addEventListener('click', () => combat.harpoon());
   $('slotRep').addEventListener('click', () => combat.repair());
   const clockPanel = $('clockPanel');
@@ -346,6 +385,8 @@ async function start(saved: Saved = {}) {
   addEventListener('keydown', (e) => {
     if ((e.target as HTMLElement)?.tagName === 'INPUT' && e.key !== 'Escape') return;
     const k = e.key.toLowerCase();
+    if (k === 'b' || k === 'i') { menu.toggle(); return; }
+    if (menu.isOpen) { if (k === 'escape') menu.close(); return; }
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { keys.add(k); e.preventDefault(); return; }
     if (k === 'q') rig.rotate(0.5);
     else if (k === 'e') rig.rotate(-0.5);
@@ -354,8 +395,7 @@ async function start(saved: Saved = {}) {
     else if (k === 't') { dayNight.running = !dayNight.running; syncPlay(); }
     else if (k === 'h') hud.classList.toggle('hidden');
     else if (k === 'm') toggleSound();
-    else if (k === '1') combat.selectAmmo('iron');
-    else if (k === '2') combat.selectAmmo('fire');
+    else if (['1', '2', '3', '4', '5'].includes(k)) combat.selectAmmo(AMMO_ORDER[Number(k) - 1]);
     else if (k === ' ') { e.preventDefault(); combat.harpoon(); }
     else if (k === 'r') combat.repair();
     else if (k === 'tab') { e.preventDefault(); combat.cycleTarget(); }
@@ -440,6 +480,7 @@ async function start(saved: Saved = {}) {
     const real = (now - last) / 1000;
     const dt = Math.min(real, 0.05);
     last = now;
+    if (menu.isOpen) { requestAnimationFrame(frame); return; }
     const mood = simulate(dt);
 
     renderer.toneMappingExposure = mood.exposure;
@@ -487,6 +528,8 @@ async function start(saved: Saved = {}) {
     setTimeout(() => { rig.zoomSpeed = 6; }, 3500);
   }
   setTimeout(() => toast('Klick aufs Wasser, um Kurs zu setzen'), 1200);
+  setTimeout(() => toast('Neu: das Logbuch (B) – Werft, Labor, Crew und Gilde'), 5200);
+  if (params.has('menu')) setTimeout(() => menu.open(params.get('menu') as any || undefined), 300);
 }
 
 const boot = (data?: Saved) => start(data ?? {}).catch((err) => {

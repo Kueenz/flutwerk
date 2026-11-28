@@ -1,0 +1,35 @@
+// Funktionstest des Logbuchs: kaufen, erforschen, herstellen, anheuern, Talent, Gilde – wirken die Werte?
+const { chromium } = require('playwright');
+(async () => {
+  const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const p = await b.newPage({ viewport: { width: 1280, height: 800 } });
+  const errs = [];
+  p.on('pageerror', (e) => errs.push(e.message));
+  await p.goto('http://localhost:5173/?shot=1&paused=1&hour=12&fresh=1&menu=werft');
+  await p.waitForFunction(() => window.__fw && window.__fw.ready, null, { timeout: 120000 });
+  await p.waitForTimeout(800);
+  const st = () => p.evaluate(() => { const c = window.__fw.combat, pr = c.prog; return { gold: pr.gold, hull: pr.up.hull, maxHp: window.__fw.ship.maxHp, reload: +c.player.broadside.reloadTime.toFixed(2), fire: pr.ammo.fire, acid: pr.research.acid, crew: pr.crew.join(','), guild: pr.guild, sail: pr.sail, glimmer: window.__fw.glimmer.count }; });
+  console.log('Start      ', JSON.stringify(await st()));
+  await p.click('[data-act="up"][data-k="hull"]'); await p.waitForTimeout(300);
+  console.log('Rumpf +1   ', JSON.stringify(await st()));
+  await p.evaluate(() => { window.__fw.glimmer.count = 40; });
+  await p.click('[data-act="tab"][data-k="waffen"]'); await p.waitForTimeout(200);
+  await p.click('[data-act="up"][data-k="reload"]'); await p.waitForTimeout(300);
+  console.log('Lafette +1 ', JSON.stringify(await st()));
+  await p.click('[data-act="tab"][data-k="labor"]'); await p.waitForTimeout(200);
+  await p.click('[data-act="craft"][data-k="fire"]'); await p.waitForTimeout(300);
+  console.log('Brand herg.', JSON.stringify(await st()));
+  await p.click('[data-act="tab"][data-k="crew"]'); await p.waitForTimeout(200);
+  await p.click('[data-act="hire"][data-k="jola"]'); await p.waitForTimeout(300);
+  console.log('Jola an Bord', JSON.stringify(await st()));
+  await p.click('[data-act="tab"][data-k="gilde"]'); await p.waitForTimeout(200);
+  await p.click('[data-act="join"][data-k="lfk"]'); await p.waitForTimeout(300);
+  console.log('Gilde LFK  ', JSON.stringify(await st()), await p.evaluate(() => document.getElementById('stName').textContent));
+  await p.click('[data-act="tab"][data-k="werft"]'); await p.waitForTimeout(200);
+  await p.click('[data-act="buysail"][data-k="lagune"]'); await p.waitForTimeout(300);
+  console.log('Segel      ', JSON.stringify(await st()));
+  await p.keyboard.press('Escape'); await p.waitForTimeout(3500);
+  console.log('Menü zu    ', await p.evaluate(() => document.querySelector('.menu').hidden), 'Fehler:', errs.length ? errs : 'keine');
+  await p.screenshot({ path: 'shots/m_after.png' });
+  await b.close();
+})();

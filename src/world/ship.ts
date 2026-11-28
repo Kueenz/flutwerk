@@ -39,6 +39,7 @@ export class Ship {
   private kickRoll = 0;
   private dmgSmokeT = 0;
   burning = 0;
+  turnMul = 1;
   holding = false;
   manual: { throttle: number; turn: number } | null = null;
   target: THREE.Vector2 | null = null;
@@ -268,6 +269,7 @@ export class Ship {
     // Segel
     const sailMat = addWorldFX(new THREE.MeshStandardMaterial({ map: sailTexture(false, 5, look.sail), side: THREE.DoubleSide, roughness: 0.92 }));
     const emblemMat = addWorldFX(new THREE.MeshStandardMaterial({ map: sailTexture(true, 5, look.sail), side: THREE.DoubleSide, roughness: 0.92 }));
+    this.sailMats = [sailMat, emblemMat];
     this.addSail(0.55, 4.3, 5.1, 1.95, 5.5, emblemMat);
     this.addSail(0.55, 7.8, 4.0, 4.55, 5.0, sailMat);
     this.addSail(3.75, 3.9, 4.1, 1.95, 4.5, sailMat);
@@ -333,7 +335,7 @@ export class Ship {
   update(dt: number, t: number, hm: Heightmap, lamps: number, smoke: Particles, spray: Particles) {
     const prevHeading = this.heading;
     let desired = 0;
-    const turnRate = 1.55 * (0.45 + 0.55 * Math.min(1, (this.speed / this.maxSpeed) * 1.5));
+    const turnRate = 1.55 * this.turnMul * (0.45 + 0.55 * Math.min(1, (this.speed / this.maxSpeed) * 1.5));
     if (!this.alive) {
       this.target = null;
     } else if (this.manual && (this.manual.throttle !== 0 || this.manual.turn !== 0)) {
@@ -505,6 +507,16 @@ export class Ship {
       const w = (SHAPE.B / 2) * widthProfile(t);
       return this.body.localToWorld(new THREE.Vector3(side * (w + 0.6), DECK_Y + 0.5, cz));
     });
+  }
+
+  private sailMats: THREE.MeshStandardMaterial[] = [];
+  /** neue Segelfarben (Kosmetik) */
+  setSails(look: Omit<SailLook, 'emblem'>) {
+    const [plain, emblem] = this.sailMats;
+    plain.map?.dispose(); emblem.map?.dispose();
+    plain.map = sailTexture(false, 5, { ...look, emblem: this.look.sail.emblem });
+    emblem.map = sailTexture(true, 5, { ...look, emblem: this.look.sail.emblem });
+    plain.needsUpdate = emblem.needsUpdate = true;
   }
 
   bowTip() { return this.body.localToWorld(new THREE.Vector3(0, 2.2, 8.8)); }

@@ -23,6 +23,7 @@ export interface Shot {
   trailT: number;
   pos: THREE.Vector3;
   rope?: () => THREE.Vector3;
+  tint?: string;
 }
 
 export interface Impact { shot: Shot; hit: Unit | null; x: number; y: number; z: number }
@@ -44,7 +45,8 @@ export class Projectiles {
 
   constructor(private smoke: Particles, private sparks: Particles) {
     const ballGeo = new THREE.SphereGeometry(0.26, 10, 8);
-    this.balls = new THREE.InstancedMesh(ballGeo, new THREE.MeshStandardMaterial({ color: '#25282c', roughness: 0.4, metalness: 0.6 }), MAX);
+    this.balls = new THREE.InstancedMesh(ballGeo, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4, metalness: 0.5 }), MAX);
+    this.balls.setColorAt(0, new THREE.Color('#25282c'));
     this.fireballs = new THREE.InstancedMesh(ballGeo, new THREE.MeshStandardMaterial({ color: '#ffb060', emissive: '#ff6a1a', emissiveIntensity: 3 }), MAX);
     this.spits = new THREE.InstancedMesh(new THREE.SphereGeometry(0.42, 12, 10), new THREE.MeshStandardMaterial({ color: '#c8fff8', emissive: '#30ffd8', emissiveIntensity: 2.6, transparent: true, opacity: 0.9 }), MAX);
     for (const im of [this.balls, this.fireballs, this.spits]) { im.count = 0; im.frustumCulled = false; this.group.add(im); }
@@ -76,6 +78,11 @@ export class Projectiles {
     this.stuck.push({ unit, from, until: dur, t: 0, ox: hitX - unit.x, oz: hitZ - unit.z, dir: dir.clone().normalize() });
   }
 
+  private tints: Record<string, THREE.Color> = {
+    iron: new THREE.Color('#25282c'), acid: new THREE.Color('#7ad62a'), lime: new THREE.Color('#f4f0e6'), frost: new THREE.Color('#8fe0ff'),
+  };
+  private tintColor(t?: string) { return this.tints[t ?? 'iron'] ?? this.tints.iron; }
+
   fire(spec: Omit<Shot, 't' | 'trailT' | 'pos'>) {
     if (this.list.length >= MAX) return;
     this.list.push({ ...spec, t: 0, trailT: 0, pos: spec.p0.clone() });
@@ -106,7 +113,10 @@ export class Projectiles {
       s.trailT += dt;
       if (s.trailT > 0.035) {
         s.trailT = 0;
-        if (s.kind === 'ball') this.smoke.emit({ x: s.pos.x, y: s.pos.y, z: s.pos.z, max: 0.6, s0: 0.35, s1: 0.9, r: 0.8, g: 0.8, b: 0.8, a: 0.35, fadeIn: 0.02 });
+        if (s.kind === 'ball' && s.tint && s.tint !== 'iron') {
+          const c = this.tintColor(s.tint);
+          this.sparks.emit({ x: s.pos.x, y: s.pos.y, z: s.pos.z, max: 0.4, s0: 0.8, s1: 0.2, r: c.r * 2, g: c.g * 2, b: c.b * 2, a: 1, fadeIn: 0.01 });
+        } else if (s.kind === 'ball') this.smoke.emit({ x: s.pos.x, y: s.pos.y, z: s.pos.z, max: 0.6, s0: 0.35, s1: 0.9, r: 0.8, g: 0.8, b: 0.8, a: 0.35, fadeIn: 0.02 });
         else if (s.kind === 'fire') this.sparks.emit({ x: s.pos.x, y: s.pos.y, z: s.pos.z, vy: 0.6, max: 0.35, s0: 0.9, s1: 0.2, r: 2.6, g: 1.1, b: 0.3, a: 1, fadeIn: 0.01 });
         else if (s.kind === 'spit') this.sparks.emit({ x: s.pos.x, y: s.pos.y, z: s.pos.z, max: 0.4, s0: 1.0, s1: 0.2, r: 0.4, g: 2.2, b: 2.0, a: 1, fadeIn: 0.01 });
       }
@@ -130,10 +140,12 @@ export class Projectiles {
       const idx = s.kind === 'ball' ? nb++ : s.kind === 'fire' ? nf++ : ns++;
       this.m.compose(s.pos, this.q, this.s);
       im.setMatrixAt(idx, this.m);
+      if (s.kind === 'ball') this.balls.setColorAt(idx, this.tintColor(s.tint));
     }
     this.list.length = w;
     this.balls.count = nb; this.fireballs.count = nf; this.spits.count = ns;
     for (const im of [this.balls, this.fireballs, this.spits]) im.instanceMatrix.needsUpdate = true;
+    if (this.balls.instanceColor) this.balls.instanceColor.needsUpdate = true;
     // steckende Harpunen mit gespanntem Seil
     this.stuck = this.stuck.filter((st) => (st.t += dt) < st.until && st.unit.alive);
     for (const st of this.stuck) {

@@ -7,7 +7,8 @@ import { U } from '../gfx/uniforms';
 import { Projectiles, Impact, leadAim } from './projectiles';
 import { Loot, LootContent } from './loot';
 import { PlayerUnit, Enemy, Serpent, Jelly, Raider, EnemyCtx } from './units';
-import { Unit, AmmoKind, AMMO, DamageKind } from './types';
+import { Unit, AmmoKind, DamageKind } from './types';
+import { Progress, Stats, computeStats, AMMO_DEFS, xpNext, EnemyKind, ResKey } from '../game/progress';
 import { HARBOR, SHIP_SPAWN } from '../world/layout';
 import { rng } from '../noise';
 
@@ -44,12 +45,8 @@ export class Combat {
   readonly loot = new Loot();
   target: Unit | null = null;
   ammo: AmmoKind = 'iron';
-  fireAmmo = 12;
-  gold = 0;
-  xp = 0;
-  dmgMul = 1;
+  stats!: Stats;
   harpoonCd = 0;
-  readonly harpoonTime = 6;
   repairCd = 0;
   readonly repairTime = 25;
   repairing = 0;
@@ -64,9 +61,18 @@ export class Combat {
   private burnTick = new Map<number, number>();
   private R = rng(4242);
   onGlimmer?: (n: number) => void;
+  onKill?: (kind: EnemyKind) => void;
+  onChange?: () => void;
 
-  constructor(ship: Ship, private hm: Heightmap, private fx: { sparks: Particles; smoke: Particles; spray: Particles; debris: Particles }, private ev: CombatEvents) {
+  get gold() { return this.prog.gold; }
+  set gold(v: number) { this.prog.gold = v; }
+  get xp() { return this.prog.xp; }
+  get harpoonTime() { return this.stats.harpoonCd; }
+  get fireAmmo() { return this.prog.ammo.fire; }
+
+  constructor(ship: Ship, readonly prog: Progress, private hm: Heightmap, private fx: { sparks: Particles; smoke: Particles; spray: Particles; debris: Particles }, private ev: CombatEvents) {
     this.player = new PlayerUnit(ship);
+    this.player.level = prog.level;
     this.projectiles = new Projectiles(fx.smoke, fx.sparks);
     this.group.add(this.projectiles.group, this.loot.group);
     this.loot.onPickup = (c, x, y, z) => this.pickup(c, x, y, z);
@@ -115,9 +121,41 @@ export class Combat {
     }
     this.arcs.visible = false;
     this.group.add(this.arcs);
+    this.refresh();
   }
 
-  get xpNext() { return Math.round(100 * Math.pow(this.player.level, 1.5)); }
+  /** Werte aus dem Fortschritt neu berechnen (nach Upgrades, Crew, Talenten …) */
+  refresh() {
+    const st = computeStats(this.prog);
+    const ship = this.player.ship;
+    const ratio = ship.maxHp > 0 ? ship.hp / ship.maxHp : 1;
+    ship.maxHp = st.maxHp;
+    ship.hp = ship.alive ? Math.max(1, Math.round(st.maxHp * ratio)) : ship.hp;
+    ship.maxSpeed = st.speed;
+    ship.turnMul = st.turn;
+    ship.body.scale.setScalar(st.scale);
+    const b = this.player.broadside;
+    b.reloadTime = st.reload;
+    if (!this.stats || this.stats.range !== st.range) this.buildArcs(st.range);
+    b.range = st.range;
+    this.player.level = this.prog.level;
+    this.stats = st;
+    if (!this.prog.research[this.ammo] || (this.ammo !== 'iron' && this.prog.ammo[this.ammo] <= 0)) this.ammo = 'iron';
+  }
+
+  private buildArcs(range: number) {
+    this.arcs.children.forEach((m, k) => {
+      const side = k === 0 ? 1 : -1;
+      const g = new THREE.RingGeometry(6.5, range, 32, 4, side > 0 ? -0.72 : Math.PI - 0.72, 1.44);
+      g.rotateX(-Math.PI / 2);
+      const mesh = m as THREE.Mesh;
+      mesh.geometry.dispose();
+      mesh.geometry = g;
+      this.arcMats[k].uniforms.uR.value = range;
+    });
+  }
+
+  get xpNext() { return xpNext(this.prog.level); }
   safe(x: number, z: number) { return Math.hypot(x - SAFE.x, z - SAFE.z) < SAFE.r; }
 
   private deepNear(x: number, z: number) {
@@ -147,14 +185,16 @@ export class Combat {
   }
 
   selectAmmo(a: AmmoKind) {
-    if (a === 'fire' && this.fireAmmo <= 0) { this.ev.toast('Keine Brandkugeln – Plünderer und Monster lassen welche fallen'); return; }
+    const d = AMMO_DEFS[a];
+    if (!this.prog.research[a]) { this.ev.toast(`${d.name} ist noch nicht erforscht – ab ins Labor`); return; }
+    if (a !== 'iron' && this.prog.ammo[a] <= 0) { this.ev.toast(`Keine ${d.name}n mehr – im Labor herstellen`); return; }
     this.ammo = a;
   }
 
   harpoon() {
     const p = this.player, ship = p.ship;
     if (!p.alive || this.harpoonCd > 0) return;
-    this.harpoonCd = this.harpoonTime;
+    this.harpoonCd = this.stats.harpoonCd;
     const tip = ship.bowTip();
     let tx = tip.x + ship.forwardX * 30, tz = tip.z + ship.forwardZ * 30;
     const t = this.target;
@@ -188,10 +228,11 @@ export class Combat {
   // --- Feuern ------------------------------------------------------------
   private fireBroadside(ship: Ship, side: number, target: Unit, owner: Unit, isPlayer: boolean) {
     const kind: AmmoKind = isPlayer ? this.ammo : 'iron';
-    if (isPlayer && kind === 'fire') {
-      this.fireAmmo--;
-      if (this.fireAmmo <= 0) { this.fireAmmo = 0; this.ammo = 'iron'; this.ev.toast('Brandkugeln verbraucht – zurück zu Eisen'); }
+    if (isPlayer && kind !== 'iron') {
+      this.prog.ammo[kind]--;
+      if (this.prog.ammo[kind] <= 0) { this.prog.ammo[kind] = 0; this.ammo = 'iron'; this.ev.toast(`${AMMO_DEFS[kind].name}n verbraucht – zurück zu Eisen`); }
     }
+    if (isPlayer) this.prog.stats.shotsFired += 3;
     const muzzles = ship.muzzles(side);
     const out = new THREE.Vector3(Math.cos(ship.heading) * side, 0, -Math.sin(ship.heading) * side);
     muzzles.forEach((m, i) => {
@@ -200,14 +241,14 @@ export class Combat {
         const mp = ship.muzzles(side)[i];
         const a = leadAim(mp.x, mp.z, target, 46);
         const dist = Math.hypot(a.x - mp.x, a.z - mp.z);
-        const spread = (isPlayer ? 0.5 + dist * 0.022 : 0.8 + dist * 0.036) * Math.sqrt(this.R());
+        const spread = (isPlayer ? 0.5 + dist * 0.022 : (0.8 + dist * 0.036) * this.stats.enemySpread) * Math.sqrt(this.R());
         const ang = this.R() * Math.PI * 2;
         const ix = a.x + Math.cos(ang) * spread, iz = a.z + Math.sin(ang) * spread;
-        const base = isPlayer ? AMMO[kind].dmg * this.dmgMul : 26;
+        const base = isPlayer ? AMMO_DEFS[kind].dmg * this.stats.dmgMul : 26;
         this.projectiles.fire({
           kind: kind === 'fire' ? 'fire' : 'ball', faction: owner.faction, owner, p0: mp, p1: new THREE.Vector3(ix, target.aimY, iz),
-          arc: 1.4 + dist * 0.07, dur: Math.max(0.25, dist / 46), dmg: Math.round(base * (0.9 + this.R() * 0.2)), burn: isPlayer ? AMMO[kind].burn : 0,
-          dmgKind: kind === 'fire' ? 'fire' : 'ball',
+          arc: 1.4 + dist * 0.07, dur: Math.max(0.25, dist / 46), dmg: Math.round(base * (0.9 + this.R() * 0.2)), burn: kind === 'fire' ? this.stats.burnTime : 0,
+          dmgKind: kind === 'iron' ? 'ball' : kind, tint: kind,
         });
         // Mündungsfeuer und Pulverdampf
         this.fx.sparks.emit({ x: mp.x, y: mp.y, z: mp.z, vx: out.x * 6, vz: out.z * 6, max: 0.14, s0: 3.2, s1: 1.2, r: 3, g: 1.8, b: 0.6, a: 1, fadeIn: 0.01 });
@@ -235,6 +276,10 @@ export class Combat {
   // --- Schaden -----------------------------------------------------------
   private damage(u: Unit, n: number, kind: DamageKind, from: Unit | null, x: number, y: number, z: number) {
     if (!u.alive) return;
+    if (u.corroded > 0) n *= 1.25;
+    if (u === this.player) n *= 1 - this.stats.armor;
+    if (kind === 'lime' && u.isCreature) n *= 1.8;
+    if (from === this.player && u !== this.player) n *= this.beastMul(u);
     n = Math.max(1, Math.round(n));
     if (u === this.player) {
       const died = this.player.ship.damage(n);
@@ -255,9 +300,9 @@ export class Combat {
     if (s.kind === 'harpoon') {
       if (i.hit) {
         const u = i.hit;
-        const dmg = (u.isCreature ? 120 : 55) * this.dmgMul;
-        u.hooked = 3;
-        if (s.rope) this.projectiles.stick(u, s.rope, 3, i.x, i.z, new THREE.Vector3().subVectors(s.p1, s.p0));
+        const dmg = (u.isCreature ? 120 : 55) * this.stats.harpoonMul * this.beastMul(u);
+        u.hooked = this.stats.harpoonHold;
+        if (s.rope) this.projectiles.stick(u, s.rope, this.stats.harpoonHold, i.x, i.z, new THREE.Vector3().subVectors(s.p1, s.p0));
         this.damage(u, dmg, 'harpoon', s.owner, i.x, u.aimY, i.z);
         this.ichor(u, i.x, 1, i.z, 14);
         this.ev.sound('hit');
@@ -267,7 +312,10 @@ export class Combat {
     if (i.hit) {
       const u = i.hit;
       this.damage(u, s.dmg, s.dmgKind, s.owner, i.x, u.aimY, i.z);
-      if (s.burn > 0) u.burning = Math.max(u.burning, 6);
+      if (s.burn > 0) u.burning = Math.max(u.burning, s.burn);
+      if (s.dmgKind === 'acid') u.corroded = 6;
+      if (s.dmgKind === 'frost') u.chilled = 3;
+      if (s.faction === 'player') this.prog.stats.hits++;
       if (u.isCreature) this.ichor(u, i.x, u.aimY + 0.5, i.z, 12);
       else this.splinters(i.x, u.aimY + 0.6, i.z);
       this.fx.sparks.emit({ x: i.x, y: u.aimY + 0.8, z: i.z, max: 0.18, s0: 2.6, s1: 0.6, r: 3, g: 1.6, b: 0.5, a: 1, fadeIn: 0.01 });
@@ -316,15 +364,22 @@ export class Combat {
     // Beute
     const gold = Math.round(e.gold[0] + this.R() * (e.gold[1] - e.gold[0]));
     const fireChance = e.kind === 'raider' ? 0.7 : 0.3;
+    const r = (a: number, b: number) => Math.round((a + this.R() * (b - a)) * this.stats.resMul);
+    const res: Partial<Record<ResKey, number>> = e.kind === 'jelly' ? { algen: r(1, 2), salz: r(0, 1) }
+      : e.kind === 'serpent' ? { kalk: r(1, 2), salz: r(0, 1) } : { schwefel: r(2, 3), schrott: r(2, 3), salz: r(0, 1) };
     const content: LootContent = {
-      gold,
+      gold: Math.round(gold * this.stats.goldMul),
       fire: this.R() < fireChance ? 3 + Math.floor(this.R() * (e.kind === 'raider' ? 9 : 4)) : 0,
-      glimmer: e.kind === 'raider' ? 4 : e.kind === 'serpent' ? 2 : 1,
+      glimmer: Math.round((e.kind === 'raider' ? 4 : e.kind === 'serpent' ? 2 : 1) * this.stats.glimmerMul),
+      res,
+      trophy: this.R() < 0.35 ? (e.kind === 'jelly' ? 'quallenkern' : e.kind === 'serpent' ? 'aalzahn' : 'plundererflagge') : undefined,
     };
+    this.prog.kills[e.kind]++;
+    this.onKill?.(e.kind);
     this.loot.spawn(e.x, e.z, content, e.kind === 'raider');
     // Erfahrung
     const diff = Math.max(0.4, 1 + (e.level - this.player.level) * 0.2);
-    const xp = Math.round(e.xp * diff);
+    const xp = Math.round(e.xp * diff * this.stats.xpMul);
     this.addXp(xp);
     this.ev.number(e.x, 4, e.z, `+${xp} EP`, 'xp');
     this.ev.sound('kill', this.volumeAt(e.x, e.z));
@@ -338,15 +393,14 @@ export class Combat {
   }
 
   private addXp(n: number) {
-    this.xp += n;
-    while (this.xp >= this.xpNext) {
-      this.xp -= this.xpNext;
+    this.prog.xp += n;
+    while (this.prog.xp >= this.xpNext) {
+      this.prog.xp -= this.xpNext;
+      this.prog.level++;
+      this.refresh();
       const p = this.player;
-      p.level++;
-      p.ship.maxHp = Math.round(p.ship.maxHp * 1.08);
       p.ship.hp = p.ship.maxHp;
-      this.dmgMul *= 1.08;
-      this.ev.levelUp(p.level);
+      this.ev.levelUp(this.prog.level);
       this.ev.sound('level');
       for (let k = 0; k < 60; k++) {
         const a = (k / 60) * Math.PI * 2;
@@ -354,12 +408,32 @@ export class Combat {
           grav: 3, drag: 1, max: 1.3, s0: 0.9, s1: 0.1, r: 3, g: 2.4, b: 0.9, a: 1, fadeIn: 0.02 });
       }
     }
+    this.onChange?.();
+  }
+
+  private beastMul(u: Unit) {
+    const k = (u as Enemy).kind;
+    return k && k !== ('player' as string) ? this.stats.beast[k as EnemyKind] ?? 1 : 1;
   }
 
   private pickup(c: LootContent, x: number, y: number, z: number) {
-    this.gold += c.gold;
+    this.prog.gold += c.gold;
+    this.prog.stats.goldEarned += c.gold;
     this.ev.number(x, y + 1.5, z, `+${c.gold} Gold`, 'gold');
-    if (c.fire > 0) { this.fireAmmo += c.fire; setTimeout(() => this.ev.number(x, y + 1.5, z, `+${c.fire} Brandkugeln`, 'info'), 250); }
+    if (c.fire > 0) { this.prog.ammo.fire += c.fire; setTimeout(() => this.ev.number(x, y + 1.5, z, `+${c.fire} Brandkugeln`, 'info'), 250); }
+    let delay = 500;
+    for (const [k, n] of Object.entries(c.res ?? {})) {
+      if (!n) continue;
+      this.prog.res[k as ResKey] += n;
+      const name = { schwefel: 'Schwefel', kalk: 'Kalk', salz: 'Salz', schrott: 'Schrott', algen: 'Algenextrakt' }[k];
+      setTimeout(() => this.ev.number(x, y + 1.5, z, `+${n} ${name}`, 'info'), delay);
+      delay += 250;
+    }
+    if (c.trophy) {
+      this.prog.trophies[c.trophy] = (this.prog.trophies[c.trophy] ?? 0) + 1;
+      setTimeout(() => this.ev.toast('Trophäe gefunden – schau ins Logbuch'), delay);
+    }
+    this.onChange?.();
     if (c.glimmer > 0) this.onGlimmer?.(c.glimmer);
     this.ev.sound('level', 0.35);
   }
@@ -369,8 +443,9 @@ export class Combat {
     this.ev.died();
     this.ev.sound('sink');
     for (const e of this.enemies) e.aggro = false;
-    const lost = Math.floor(this.gold * 0.25);
-    this.gold -= lost;
+    const lost = Math.floor(this.prog.gold * 0.25);
+    this.prog.gold -= lost;
+    this.prog.stats.sunk++;
     this.player.ship.onSunk = () => {
       this.player.ship.respawn(SHIP_SPAWN.x - 8, SHIP_SPAWN.z, SHIP_SPAWN.heading);
       this.ev.respawned();
@@ -396,13 +471,16 @@ export class Combat {
     // Reparatur und Hafen
     if (p.alive && this.repairing > 0) {
       this.repairing -= dt;
-      p.ship.hp = Math.min(p.ship.maxHp, p.ship.hp + p.ship.maxHp * 0.07 * dt);
+      p.ship.hp = Math.min(p.ship.maxHp, p.ship.hp + p.ship.maxHp * 0.07 * this.stats.repairMul * dt);
       if (this.R() < dt * 12) {
         const a = this.R() * Math.PI * 2;
         this.fx.sparks.emit({ x: p.x + Math.cos(a) * 2, y: 1.5, z: p.z + Math.sin(a) * 4, vy: 2, max: 0.8, s0: 0.6, s1: 0.1, r: 0.8, g: 2.4, b: 1.2, a: 1, fadeIn: 0.05 });
       }
     }
     if (p.alive && this.safe(p.x, p.z) && p.hp < p.maxHp) p.ship.hp = Math.min(p.maxHp, p.ship.hp + p.maxHp * 0.05 * dt);
+    else if (p.alive && this.stats.seaRegen > 0 && p.hp < p.maxHp) p.ship.hp = Math.min(p.maxHp, p.ship.hp + p.maxHp * this.stats.seaRegen * dt);
+    for (const u of [p as Unit, ...this.enemies]) { u.corroded = Math.max(0, u.corroded - dt); u.chilled = Math.max(0, u.chilled - dt); }
+    if (p.chilled > 0) p.ship.speed = Math.min(p.ship.speed, p.ship.maxSpeed * 0.5);
 
     // Feuer an Bord und an Gegnern
     for (const u of [p as Unit, ...this.enemies]) {

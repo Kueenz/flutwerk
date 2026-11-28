@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Combat } from '../combat/combat';
 import { Enemy } from '../combat/units';
+import { AMMO_DEFS, AMMO_ORDER, AmmoKey } from '../game/progress';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 
@@ -13,12 +14,37 @@ export class Hud {
     lvl: $('lvl'), hpBar: $('hpBar'), hpT: $('hpT'), xpBar: $('xpBar'),
     tframe: $('tframe'), tName: $('tName'), tLvl: $('tLvl'), tHp: $('tHp'), tHpT: $('tHpT'),
     relPort: $('relPort'), relStar: $('relStar'), sidePort: $('sidePort'), sideStar: $('sideStar'),
-    slotIron: $('slotIron'), slotFire: $('slotFire'), fireN: $('fireN'), slotHarp: $('slotHarp'), slotRep: $('slotRep'),
+    ammoSlots: $('ammoSlots'), slotHarp: $('slotHarp'), slotRep: $('slotRep'),
     goldN: $('goldN'), dead: $('dead'), hud: $('hud'),
   };
 
+  private ammoKey = '';
+  private ammoBtns = new Map<AmmoKey, { el: HTMLElement; cnt: HTMLElement }>();
+  onAmmo?: (k: AmmoKey) => void;
+
   constructor() {
     this.platesLayer = $('plates');
+  }
+
+  /** Munitionsplätze nach Forschungsstand aufbauen */
+  private buildAmmo(c: Combat) {
+    const list = AMMO_ORDER.filter((k) => c.prog.research[k]);
+    const key = list.join(',');
+    if (key === this.ammoKey) return;
+    this.ammoKey = key;
+    const box = this.els.ammoSlots;
+    box.innerHTML = '';
+    this.ammoBtns.clear();
+    list.forEach((k, i) => {
+      const d = AMMO_DEFS[k];
+      const b = document.createElement('button');
+      b.className = 'slot';
+      b.title = `${d.name} (${i + 1}): ${d.effect}`;
+      b.innerHTML = `<span class="ico ammo ammo-${k}"></span><b>${AMMO_ORDER.indexOf(k) + 1}</b><span class="cnt"></span>`;
+      b.addEventListener('click', () => this.onAmmo?.(k));
+      box.appendChild(b);
+      this.ammoBtns.set(k, { el: b, cnt: b.querySelector('.cnt') as HTMLElement });
+    });
   }
 
   /** schwebende Zahl über einem Weltpunkt */
@@ -63,10 +89,13 @@ export class Hud {
       box.classList.toggle('ready', p.broadside.ready(side));
       box.classList.toggle('active', !!aim && aim.side === side && aim.inArc && aim.inRange);
     }
-    e.slotIron.classList.toggle('on', c.ammo === 'iron');
-    e.slotFire.classList.toggle('on', c.ammo === 'fire');
-    e.slotFire.classList.toggle('empty', c.fireAmmo <= 0);
-    e.fireN.textContent = String(c.fireAmmo);
+    this.buildAmmo(c);
+    for (const [k, b] of this.ammoBtns) {
+      b.el.classList.toggle('on', c.ammo === k);
+      const n = c.prog.ammo[k];
+      b.el.classList.toggle('empty', k !== 'iron' && n <= 0);
+      b.cnt.textContent = k === 'iron' ? '∞' : String(n);
+    }
     e.slotHarp.style.setProperty('--cd', String(c.harpoonCd / c.harpoonTime));
     e.slotRep.style.setProperty('--cd', String(c.repairCd / c.repairTime));
     e.slotHarp.classList.toggle('cooling', c.harpoonCd > 0);
