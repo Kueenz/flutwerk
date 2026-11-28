@@ -44,6 +44,26 @@ const TABS: { id: Tab; name: string; icon: string }[] = [
 ];
 
 const RES_ORDER: ResKey[] = ['schwefel', 'kalk', 'salz', 'schrott', 'algen'];
+// Chemie hinter jedem Gegenstand (Formel und ein Satz dazu)
+const CHEM: Record<string, [string, string]> = {
+  schwefel: ['S₈', 'Gelbe Kristalle aus ringförmigen Molekülen mit acht Schwefelatomen. Schmilzt bei 115 °C.'],
+  kalk: ['CaCO₃ → CaO + CO₂', 'Kalkstein wird gebrannt: Bei rund 900 °C entweicht Kohlendioxid, zurück bleibt Branntkalk.'],
+  salz: ['NaCl', 'Ein Ionengitter aus Na⁺ und Cl⁻ – deshalb die würfelförmigen Kristalle.'],
+  schrott: ['Fe, Fe₂O₃·nH₂O', 'Eisen rostet, wenn Sauerstoff und Wasser zusammenkommen – Salzwasser beschleunigt das als Elektrolyt.'],
+  algen: ['(C₆H₇NaO₆)ₙ', 'Natriumalginat aus Braunalgen: ein Polysaccharid, das mit Wasser zäh und klebrig wird.'],
+  'ammo-iron': ['Fe', 'Dichte 7,9 g/cm³ – schwer und billig.'],
+  'ammo-fire': ['S + O₂ → SO₂', 'Exotherm: Die Verbrennung setzt Wärme frei.'],
+  'ammo-acid': ['H₂SO₄', 'Schwefelsäure, über SO₂ → SO₃ aus Schwefel gewonnen.'],
+  'ammo-lime': ['CaO + H₂O → Ca(OH)₂', 'Löschen von Branntkalk – das Wasser kann dabei kochen.'],
+  'ammo-frost': ['NH₄NO₃ (aq)', 'Endotherm: Beim Lösen sinkt die Temperatur deutlich.'],
+  aalzahn: ['Ca₅(PO₄)₃(OH)', 'Hydroxylapatit – derselbe Stoff wie in deinen Zähnen.'],
+  quallenkern: ['Luciferin + O₂ → Licht', 'Biolumineszenz: Das Enzym Luciferase gibt die Energie als Licht ab.'],
+  plundererflagge: ['Fe₂O₃', 'Rostrotes Pigment – Hämatit, eines der ältesten Farbmittel der Welt.'],
+  nebelmarke: ['P₂H₄ + PH₃', 'Selbstentzündliche Phosphorwasserstoffe – die Chemie hinter Irrlichtern.'],
+  glimmer: ['?', 'Niemand weiss genau, woraus Glimmer bestehen. Prof. Q arbeitet daran.'],
+  gold: ['Au', 'Edel: reagiert kaum mit Sauerstoff, deshalb glänzt es auch nach Jahren im Meer.'],
+};
+const RARITY: Record<string, [string, string]> = { gold: ['gold', 'Währung'], common: ['common', 'Gewöhnlich'], uncommon: ['uncommon', 'Ungewöhnlich'], rare: ['rare', 'Selten'], epic: ['epic', 'Episch'], legend: ['legend', 'Legendär'] };
 const TROPHIES: Record<string, { name: string; desc: string }> = {
   aalzahn: { name: 'Aalzahn', desc: 'Ein gebogener Fangzahn eines Schlammaals. Sammler in Ankerstadt zahlen gut dafür – später.' },
   quallenkern: { name: 'Quallenkern', desc: 'Pulsiert noch leise. Enthält Luciferin, den Stoff, der Quallen leuchten lässt.' },
@@ -98,6 +118,9 @@ export class Menu {
   private sel: string | null = null;
   private guildDraft = { name: '', tag: '', color: COLORS[0], color2: COLORS2[0], symbol: 'anchor' as Sym };
   private preview = new ShipPreview();
+  /** Einstellungen (von aussen gesetzt, sobald Ton und Grafik bereit sind) */
+  settings: { get(): { music: boolean; sound: boolean; quality: 'hoch' | 'mittel' }; set(k: 'music' | 'sound' | 'quality'): void; reset(): void } | null = null;
+  private resetArmed = false;
   private shown = { gold: -1, glimmer: -1 };
   private fx: HTMLElement;
   isOpen = false;
@@ -114,6 +137,8 @@ export class Menu {
         <header class="m-head">
           <div class="m-title"><span class="m-crest" id="mCrest"></span><div><h2>Logbuch der Flutwerk</h2><p id="mWhere"></p></div></div>
           <div class="m-purse" id="mPurse"></div>
+          <button class="m-close m-gear" data-act="settings" aria-label="Einstellungen" title="Einstellungen"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5 V5 M12 19 V21.5 M2.5 12 H5 M19 12 H21.5 M5.3 5.3 L7 7 M17 17 L18.7 18.7 M5.3 18.7 L7 17 M17 7 L18.7 5.3"/></svg></button>
+          <div class="m-set" id="mSet" hidden></div>
           <button class="m-close" data-act="close" aria-label="Logbuch schliessen" title="Schliessen (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6 L18 18 M18 6 L6 18"/></svg></button>
         </header>
         <nav class="m-tabs" id="mTabs">${TABS.map((t) => `<button class="m-tab" data-act="tab" data-k="${t.id}"><svg viewBox="0 0 24 24">${t.icon}</svg><span>${t.name}</span><i class="m-badge" hidden></i></button>`).join('')}
@@ -198,6 +223,20 @@ export class Menu {
     setTimeout(() => ring.remove(), 700);
   }
 
+  private renderSettings() {
+    const box = this.root.querySelector('#mSet') as HTMLElement;
+    const st = this.settings?.get() ?? { music: true, sound: true, quality: 'hoch' as const };
+    const row = (k: string, label: string, hint: string, on: boolean, txt?: string) =>
+      `<button class="set-row" data-act="set" data-k="${k}"><span><b>${label}</b><small>${hint}</small></span><i class="tog ${on ? 'on' : ''}">${txt ?? ''}</i></button>`;
+    box.innerHTML = `<h4>Einstellungen</h4>
+      ${row('music', 'Musik', 'Lo-Fi auf See, Boom-Bap im Kampf · Taste N', st.music)}
+      ${row('sound', 'Ton', 'Meer, Kanonen, Klänge · Taste M', st.sound)}
+      ${row('quality', 'Grafik', st.quality === 'hoch' ? 'Hoch: alle Effekte' : 'Mittel: flüssiger auf schwachen Geräten', st.quality === 'hoch', st.quality === 'hoch' ? 'Hoch' : 'Mittel')}
+      <div class="set-sep"></div>
+      <button class="set-reset ${this.resetArmed ? 'armed' : ''}" data-act="reset">${this.resetArmed ? 'Wirklich? Alles geht verloren – nochmal klicken' : 'Spielstand zurücksetzen'}</button>
+      <p class="set-note">Der Spielstand liegt nur in diesem Browser.</p>`;
+  }
+
   /** Wie viele Dinge gerade auf dich warten (Punkt am Logbuch-Knopf) */
   attention() {
     const p = this.p;
@@ -226,6 +265,18 @@ export class Menu {
     this.lastKey = k;
     switch (act) {
       case 'close': this.close(); return;
+      case 'settings': {
+        const box = this.root.querySelector('#mSet') as HTMLElement;
+        box.hidden = !box.hidden;
+        this.resetArmed = false;
+        if (!box.hidden) this.renderSettings();
+        this.d.sound('tab');
+        return;
+      }
+      case 'set': this.settings?.set(k as 'music'); this.renderSettings(); this.d.sound('tab'); return;
+      case 'reset':
+        if (!this.resetArmed) { this.resetArmed = true; this.renderSettings(); this.d.sound('deny'); return; }
+        this.settings?.reset(); return;
       case 'tab': if (k !== this.tab) { this.d.sound('tab'); this.tab = k as Tab; this.sel = null; this.render(); this.body.scrollTop = 0; } return;
       case 'pick': this.d.sound('tab'); this.sel = k; this.render(); return;
       case 'harbor': this.close(); this.d.goHarbor(); return;
@@ -518,7 +569,7 @@ export class Menu {
   // --- Laderaum --------------------------------------------------------------
   private vLaderaum() {
     const p = this.p;
-    type It = { k: string; name: string; n: string; icon: string; desc: string; from: string; use: string; dim?: boolean };
+    type It = { k: string; name: string; n: string; icon: string; desc: string; from: string; use: string; dim?: boolean; rar: string };
     const uses = (r: ResKey) => {
       const u: string[] = [];
       for (const [k, d] of Object.entries(UPGRADES)) if ((d.res as Cost)[r]) u.push(d.name);
@@ -527,12 +578,12 @@ export class Menu {
     };
     const groups: [string, It[]][] = [
       ['Währung', [
-        { k: 'gold', name: 'Gold', n: fmt(p.gold), icon: iconGold(), desc: 'Das Zahlungsmittel von Ankerstadt.', from: 'Beute aus Kämpfen', use: 'Werft, Labor, Crew, Gilde' },
-        { k: 'glimmer', name: 'Glimmer', n: fmt(this.gl()), icon: iconGlimmer(), desc: 'Leuchtende Kristalle aus den versunkenen Laboren. Blauglimmer zählen dreifach.', from: 'Treibt auf dem Wasser, Beute', use: 'Forschung, Segel, Lafetten' },
+        { k: 'gold', name: 'Gold', n: fmt(p.gold), icon: iconGold(), desc: 'Das Zahlungsmittel von Ankerstadt.', from: 'Beute aus Kämpfen', use: 'Werft, Labor, Crew, Gilde', rar: 'gold' },
+        { k: 'glimmer', name: 'Glimmer', n: fmt(this.gl()), icon: iconGlimmer(), desc: 'Leuchtende Kristalle aus den versunkenen Laboren. Blauglimmer zählen dreifach.', from: 'Treibt auf dem Wasser, Beute', use: 'Forschung, Segel, Lafetten', rar: 'gold' },
       ]],
-      ['Rohstoffe', RES_ORDER.map((r) => ({ k: r, name: RES[r].name, n: fmt(p.res[r]), icon: iconRes(r), desc: RES[r].desc, from: RES[r].from, use: uses(r) }))],
-      ['Munition', AMMO_ORDER.map((a) => ({ k: `ammo-${a}`, name: AMMO_DEFS[a].name, n: a === 'iron' ? '∞' : fmt(p.ammo[a]), icon: iconAmmo(a), desc: `${AMMO_DEFS[a].desc}`, from: a === 'iron' ? 'Immer an Bord' : 'Labor, Beute', use: AMMO_DEFS[a].effect, dim: !p.research[a] }))],
-      ['Trophäen', Object.entries(TROPHIES).map(([k, t]) => ({ k, name: t.name, n: fmt(p.trophies[k] ?? 0), icon: iconTrophy(k), desc: t.desc, from: 'Seltene Beute', use: 'Sammlung', dim: !(p.trophies[k] > 0) }))],
+      ['Rohstoffe', RES_ORDER.map((r) => ({ k: r, name: RES[r].name, n: fmt(p.res[r]), icon: iconRes(r), desc: RES[r].desc, from: RES[r].from, use: uses(r), rar: r === 'algen' ? 'uncommon' : 'common' }))],
+      ['Munition', AMMO_ORDER.map((a) => ({ k: `ammo-${a}`, name: AMMO_DEFS[a].name, n: a === 'iron' ? '∞' : fmt(p.ammo[a]), icon: iconAmmo(a), desc: `${AMMO_DEFS[a].desc}`, from: a === 'iron' ? 'Immer an Bord' : 'Labor, Beute', use: AMMO_DEFS[a].effect, dim: !p.research[a], rar: a === 'iron' ? 'common' : a === 'fire' ? 'uncommon' : 'rare' }))],
+      ['Trophäen', Object.entries(TROPHIES).map(([k, t]) => ({ k, name: t.name, n: fmt(p.trophies[k] ?? 0), icon: iconTrophy(k), desc: t.desc, from: k === 'nebelmarke' ? 'Nebelfahrer (nachts)' : 'Seltene Beute, Elite-Gegner', use: k === 'nebelmarke' ? '10 Stück rufen das Irrlicht' : 'Sammlung', dim: !(p.trophies[k] > 0), rar: k === 'nebelmarke' ? 'legend' : 'epic' }))],
     ];
     const all = groups.flatMap(([, l]) => l);
     const sel = all.find((x) => x.k === this.sel) ?? all[0];
@@ -540,12 +591,14 @@ export class Menu {
     return `${this.banner('laderaum', 'Laderaum', 'Alles, was du erbeutet hast. Tippe auf einen Gegenstand für Details.', `<div class="vban-chips"><span class="badge">${worth} Rohstoffe</span><span class="badge">${Object.values(p.trophies).reduce((a, n) => a + n, 0)} Trophäen</span></div>`)}
       <div class="hold">
         <div class="hold-grid">${groups.map(([title, list]) => `<h4>${title}</h4><div class="slots">${list.map((it) =>
-          `<button class="islot ${it.k === sel.k ? 'sel' : ''} ${it.dim ? 'dim' : ''}" data-act="item" data-k="${it.k}" title="${it.name}">${it.icon}<span class="in">${it.n}</span><span class="nm">${it.name}</span></button>`).join('')}</div>`).join('')}</div>
-        <aside class="hold-detail card">
+          `<button class="islot r-${it.rar} ${it.k === sel.k ? 'sel' : ''} ${it.dim ? 'dim' : ''}" data-act="item" data-k="${it.k}" title="${it.name} · ${RARITY[it.rar][1]}">${it.icon}<span class="in">${it.n}</span><span class="nm">${it.name}</span></button>`).join('')}</div>`).join('')}</div>
+        <aside class="hold-detail card r-${sel.rar}">
+          <span class="rar-tag">${RARITY[sel.rar][1]}</span>
           <div class="hd-icon">${sel.icon}</div>
           <h3>${sel.name}</h3><p class="hd-n">${sel.n} an Bord</p>
           <p>${sel.desc}</p>
           <dl><dt>Fundort</dt><dd>${sel.from}</dd><dt>Verwendung</dt><dd>${sel.use || '–'}</dd></dl>
+          ${CHEM[sel.k] ? `<div class="chem"><span>Chemie</span><b>${CHEM[sel.k][0]}</b><p>${CHEM[sel.k][1]}</p></div>` : ''}
         </aside>
       </div>`;
   }

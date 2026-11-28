@@ -219,8 +219,9 @@ async function start(saved: Saved = {}) {
   ship.hp = ship.maxHp;
   ship.setSails(SAILS[prog.sail] ?? SAILS.klassisch);
   // regelmässig speichern
-  setInterval(() => saveProgress(prog), 5000);
-  addEventListener('pagehide', () => saveProgress(prog));
+  let resetting = false;
+  setInterval(() => { if (!resetting) saveProgress(prog); }, 5000);
+  addEventListener('pagehide', () => { if (!resetting) saveProgress(prog); });
   combat.onGlimmer = (n) => { glimmer.count += n; lootN.textContent = String(glimmer.count); onQuest?.('glimmer', n); };
   if (params.has('fight')) {
     // Testhilfe: neben einen Gegner stellen und ihn anvisieren
@@ -324,6 +325,20 @@ async function start(saved: Saved = {}) {
     syncSound();
   };
   btnSound.addEventListener('click', toggleSound);
+  menu.settings = {
+    get: () => ({ music: sound.musicOn, sound: !muted, quality }),
+    set: (k) => {
+      if (k === 'sound') toggleSound();
+      else if (k === 'quality') btnQuality.click();
+      else { sound.start(); sound.setMusic(!sound.musicOn); try { localStorage.setItem('flutwerk-music', sound.musicOn ? '1' : '0'); } catch { /* egal */ } }
+    },
+    reset: () => {
+      try { localStorage.removeItem('flutwerk-save-v1'); } catch { /* egal */ }
+      addEventListener('pagehide', () => { try { localStorage.removeItem('flutwerk-save-v1'); } catch { /* egal */ } });
+      resetting = true;
+      location.reload();
+    },
+  };
   const unlockAudio = () => { if (!params.has('shot')) { sound.start(); sound.setMuted(muted); } };
   addEventListener('pointerdown', unlockAudio, { once: true });
   addEventListener('keydown', unlockAudio, { once: true });
