@@ -6,6 +6,7 @@ import {
 } from '../game/progress';
 import { iconGold, iconGlimmer, iconRes, iconAmmo, iconTrophy, iconUp, portrait, crest, shipProfile, monster, worldChart, ZoneInfo, bannerArt } from './art';
 import { ShipPreview } from './preview';
+import { Quest, QuestKind, QuestReward, makeQuest, questDone } from '../game/quests';
 
 // Was ein Ausbau an den Werten ändert: Anzeige «jetzt → danach»
 const UP_SHOW: Record<UpKey, (s: Stats) => string> = {
@@ -24,11 +25,14 @@ export interface MenuDeps {
   sound(name: string): void;
   toast(t: string): void;
   onOpenChange(open: boolean): void;
+  quest(k: QuestKind, n: number): void;
+  grant(r: QuestReward): void;
 }
 
-type Tab = 'kapitaen' | 'laderaum' | 'werft' | 'waffen' | 'labor' | 'crew' | 'gilde' | 'bestiarium' | 'karte';
+type Tab = 'kapitaen' | 'auftraege' | 'laderaum' | 'werft' | 'waffen' | 'labor' | 'crew' | 'gilde' | 'bestiarium' | 'karte';
 const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: 'kapitaen', name: 'Kapitän', icon: '<path d="M4 15 Q12 6 20 15 Z" /><path d="M3 15 H21" /><circle cx="12" cy="11" r="1.6" />' },
+  { id: 'auftraege', name: 'Aufträge', icon: '<rect x="4" y="4" width="16" height="17" rx="2"/><path d="M8 9 H16 M8 13 H16 M8 17 H12"/><circle cx="12" cy="4" r="1.6"/>' },
   { id: 'laderaum', name: 'Laderaum', icon: '<rect x="4" y="8" width="16" height="12" rx="1.5"/><path d="M4 12 H20 M10 8 V12 M14 8 V12"/>' },
   { id: 'werft', name: 'Werft', icon: '<path d="M3 15 H21 L18 20 H6 Z"/><path d="M12 15 V3 M12 4 Q18 8 12 13"/>' },
   { id: 'waffen', name: 'Waffenkammer', icon: '<rect x="4" y="10" width="13" height="5" rx="2.5"/><circle cx="8" cy="18" r="2.2"/><path d="M17 12.5 H21"/>' },
@@ -195,7 +199,10 @@ export class Menu {
   }
 
   /** Wie viele Dinge gerade auf dich warten (Punkt am Logbuch-Knopf) */
-  attention() { const b = this.badges(); return Object.values(b).reduce((a, n) => a + n, 0); }
+  attention() {
+    const p = this.p;
+    return talentPoints(p) + p.quests.filter(questDone).length + ((p.trophies.nebelmarke ?? 0) >= 10 && !p.ships.includes('irrlicht') ? 1 : 0);
+  }
   private badges(): Partial<Record<Tab, number>> {
     const p = this.p, harbor = this.d.inHarbor();
     const upOk = (keys: UpKey[]) => harbor ? keys.filter((k) => p.up[k] < UPGRADES[k].max && this.can(upgradeCost(k, p.up[k]))).length : 0;
@@ -204,6 +211,7 @@ export class Menu {
       + ((p.trophies.nebelmarke ?? 0) >= 10 && !p.ships.includes('irrlicht') ? 1 : 0) : 0;
     return {
       kapitaen: talentPoints(p), werft: upOk(['hull', 'armor', 'sails']) + ships, waffen: upOk(['cannons', 'reload', 'range', 'harpoonDmg', 'harpoonHold', 'harpoonCd']),
+      auftraege: p.quests.filter(questDone).length,
       labor: res, gilde: !p.guild && GUILDS.some((g) => p.level >= g.minLevel) ? 1 : 0,
     };
   }
@@ -240,6 +248,7 @@ export class Menu {
         const key = k as AmmoKey, c = AMMO_DEFS[key].recipe;
         if (!this.can(c)) return;
         this.spend(c); const n = craftBatch(p, key); p.ammo[key] += n; p.stats.crafted += n;
+        this.d.quest('craft', n);
         this.done(`${n} ${AMMO_DEFS[key].name}n hergestellt`, 'craft', 'spark');
         return;
       }
@@ -291,6 +300,28 @@ export class Menu {
         this.done(`Willkommen in der ${g.name} [${g.tag}]`, 'level', 'spark');
         return;
       }
+      case 'claim': {
+        const q = p.quests.find((x) => String(x.id) === k);
+        if (!q || !questDone(q)) return;
+        this.d.grant(q.reward);
+        p.quests = p.quests.filter((x) => x !== q);
+        p.questsDone++;
+        p.quests.push(makeQuest(p));
+        this.done(`Auftrag «${q.title}» abgeschlossen: +${q.reward.gold} Gold, +${q.reward.xp} EP`, 'coin', 'coin');
+        return;
+      }
+      case 'reroll': {
+        const i = p.quests.findIndex((x) => String(x.id) === k);
+        if (i < 0 || p.gold < 40) return;
+        p.gold -= 40;
+        const old = p.quests.splice(i, 1)[0];
+        const nq = makeQuest(p);
+        p.quests.splice(i, 0, nq);
+        void old;
+        this.lastKey = String(nq.id);
+        this.done('Neuer Auftrag vom Brett genommen', 'tab', 'none');
+        return;
+      }
       case 'leave': p.guild = null; p.gq = 0; this.done('Du hast die Gilde verlassen', 'close', 'none'); return;
       case 'gcolor': this.guildDraft.color = k; this.render(); return;
       case 'gcolor2': this.guildDraft.color2 = k; this.render(); return;
@@ -336,7 +367,7 @@ export class Menu {
     const need = xpNext(p.level);
     (this.root.querySelector('#mMe') as HTMLElement).innerHTML = `<div class="me-lv"><b>${p.level}</b><small>Stufe</small></div>
       <div class="me-t"><b>${SHIPS[p.ship].name}</b><span class="me-xp"><i style="width:${Math.min(100, (p.xp / need) * 100)}%"></i></span><small>${fmt(p.xp)} / ${fmt(need)} EP</small></div>`;
-    const view = { kapitaen: () => this.vKapitaen(), laderaum: () => this.vLaderaum(), werft: () => this.vWerft(), waffen: () => this.vWaffen(), labor: () => this.vLabor(),
+    const view = { kapitaen: () => this.vKapitaen(), auftraege: () => this.vAuftraege(), laderaum: () => this.vLaderaum(), werft: () => this.vWerft(), waffen: () => this.vWaffen(), labor: () => this.vLabor(),
       crew: () => this.vCrew(), gilde: () => this.vGilde(), bestiarium: () => this.vBestiarium(), karte: () => this.vKarte() }[this.tab];
     const harborBanner = !this.d.inHarbor() && ['werft', 'waffen', 'labor', 'crew'].includes(this.tab)
       ? `<div class="banner sea"><span>Du bist auf See. Ausbauen, Forschen, Herstellen und Anheuern geht nur im Hafen von Ankerstadt.</span><button class="btn-brass" data-act="harbor">Kurs auf Ankerstadt</button></div>` : '';
@@ -456,6 +487,32 @@ export class Menu {
           return `<button class="tal ${has ? 'has' : open ? 'open' : ''}" data-act="talent" data-k="${t.id}" ${open ? '' : 'disabled'}><span class="tal-dot">${has ? '✓' : i + 1}</span><span><b>${t.name}</b><small>${t.desc}</small></span></button>`;
         }).join('<span class="tal-line"></span>')}</div>`).join('')}
       </section>`;
+  }
+
+  // --- Aufträge (Kopfgeld-Brett) -----------------------------------------------
+  private vAuftraege() {
+    const p = this.p;
+    const fmtQ = (q: Quest, n: number) => (q.kind === 'sail' ? `${fmt(Math.floor(n))} m` : fmt(n));
+    const reward = (r: QuestReward) => `<span class="chips">
+      <span class="cchip">${iconGold()}${fmt(r.gold)}</span><span class="cchip xp"><b class="xpi">EP</b>${fmt(r.xp)}</span>
+      ${r.glimmer ? `<span class="cchip">${iconGlimmer()}${r.glimmer}</span>` : ''}
+      ${Object.entries(r.res ?? {}).map(([k, n]) => `<span class="cchip">${iconRes(k)}${n}</span>`).join('')}</span>`;
+    return `${this.banner('auftraege', 'Kopfgeld-Brett', 'Der Hafenmeister von Ankerstadt pinnt hier Aufträge an. Drei sind immer offen – erfüllte Aufträge holst du hier ab, egal wo du gerade segelst.',
+      `<div class="vban-chips"><span class="badge">${fmt(p.questsDone)} erledigt</span><span class="badge">Tauschen kostet 40 Gold</span></div>`)}
+      <div class="board">${p.quests.map((q, i) => {
+        const done = questDone(q);
+        return `<article class="note ${done ? 'done' : ''}" style="--seal:${q.seal};--tilt:${[-1.6, 1.1, -0.6][i % 3]}deg" data-k="${q.id}">
+          <i class="pin"></i>
+          <h4>${q.title}</h4>
+          <p>${q.text}</p>
+          <div class="note-prog"><span><i style="width:${Math.min(100, (q.have / q.need) * 100)}%"></i></span><b>${fmtQ(q, q.have)} / ${fmtQ(q, q.need)}</b></div>
+          <div class="note-rw"><small>Belohnung</small>${reward(q.reward)}</div>
+          <div class="note-act">${done ? `<button class="btn-brass" data-act="claim" data-k="${q.id}">Belohnung abholen</button>`
+            : `<button class="btn-ghost" data-act="reroll" data-k="${q.id}" ${p.gold >= 40 ? '' : 'disabled'}>Tauschen · 40 Gold</button>`}</div>
+          <i class="seal">${done ? '✓' : ''}</i>
+        </article>`;
+      }).join('')}</div>
+      <p class="sample-note">Aufträge zählen überall auf See. Im Mehrspieler kommen Gilden-Aufträge und gemeinsame Kopfgelder dazu.</p>`;
   }
 
   // --- Laderaum --------------------------------------------------------------

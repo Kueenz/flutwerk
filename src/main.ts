@@ -21,7 +21,8 @@ import { Minimap } from './ui/minimap';
 import { Sound } from './ui/sound';
 import { Combat } from './combat/combat';
 import { Hud } from './ui/hud';
-import { loadProgress, saveProgress, SAILS, AMMO_ORDER, GUILDS, talentPoints } from './game/progress';
+import { loadProgress, saveProgress, SAILS, AMMO_ORDER, GUILDS, talentPoints, EnemyKind } from './game/progress';
+import { ensureQuests, questEvent, Quest, QuestKind } from './game/quests';
 import { Menu } from './menu/menu';
 import { HARBOR } from './world/layout';
 
@@ -151,7 +152,9 @@ async function start(saved: Saved = {}) {
   };
   lootN.textContent = String(glimmer.count);
   const popV = new THREE.Vector3();
+  let onQuest: ((k: QuestKind, n?: number, foe?: EnemyKind) => void) | null = null;
   glimmer.onCollect = (kind, x, y, z) => {
+    onQuest?.('glimmer', kind ? 3 : 1);
     lootN.textContent = String(glimmer.count);
     lootEl.classList.remove('pop');
     void lootEl.offsetWidth;
@@ -190,6 +193,7 @@ async function start(saved: Saved = {}) {
     const k = params.get('ship') as typeof prog.ship;
     prog.ship = k; if (!prog.ships.includes(k)) prog.ships.push(k);
   }
+  ensureQuests(prog);
   const combat = new Combat(ship, prog, hm, { sparks, smoke, spray, debris }, {
     number: (x, y, z, text, kind) => combatHud.number(rig.camera, x, y, z, text, kind),
     shake: (a) => rig.shake(a),
@@ -211,7 +215,7 @@ async function start(saved: Saved = {}) {
   // regelmässig speichern
   setInterval(() => saveProgress(prog), 5000);
   addEventListener('pagehide', () => saveProgress(prog));
-  combat.onGlimmer = (n) => { glimmer.count += n; lootN.textContent = String(glimmer.count); };
+  combat.onGlimmer = (n) => { glimmer.count += n; lootN.textContent = String(glimmer.count); onQuest?.('glimmer', n); };
   if (params.has('fight')) {
     // Testhilfe: neben einen Gegner stellen und ihn anvisieren
     const en = combat.enemies.find((e) => e.kind === params.get('fight')) ?? combat.enemies[0];
@@ -238,7 +242,14 @@ async function start(saved: Saved = {}) {
     glimmer: { get: () => glimmer.count, set: (n) => { glimmer.count = n; lootN.textContent = String(n); } },
     inHarbor: () => combat.safe(ship.x, ship.z),
     goHarbor: () => { ship.setTarget(HARBOR.x + 6, HARBOR.z); toast('Kurs auf Ankerstadt'); },
-    applied: () => { combat.refresh(); ship.setSails(SAILS[prog.sail] ?? SAILS.klassisch); syncNames(); },
+    applied: () => { combat.refresh(); ship.setSails(SAILS[prog.sail] ?? SAILS.klassisch); syncNames(); renderQuests(); },
+    quest: (k, n) => onQuest?.(k, n),
+    grant: (r) => {
+      prog.gold += r.gold; prog.stats.goldEarned += r.gold;
+      if (r.glimmer) { glimmer.count += r.glimmer; lootN.textContent = String(glimmer.count); }
+      for (const [k, n] of Object.entries(r.res ?? {})) prog.res[k as keyof typeof prog.res] += n as number;
+      combat.grantXp(r.xp);
+    },
     sound: (n) => soundRef?.sfx(n, 0.5),
     toast: (t) => toast(t),
     onOpenChange: (open) => {
@@ -247,7 +258,33 @@ async function start(saved: Saved = {}) {
     },
   });
   menuRef = menu;
-  combat.onKill = () => { if (prog.guild) prog.gq++; };
+  // --- Aufträge ---
+  const questsEl = $('quests');
+  const renderQuests = () => {
+    const fmtN = (q: Quest, n: number) => (q.kind === 'sail' ? `${Math.floor(n).toLocaleString('de-CH')}` : String(n));
+    questsEl.innerHTML = `<div class="q-head"><span>Aufträge</span><small>B · Logbuch</small></div>` + prog.quests.map((q) => {
+      const done = q.have >= q.need;
+      return `<div class="qline ${done ? 'done' : ''}" style="--c:${q.seal}"><i class="qseal"></i><span class="q-t">${done ? 'Erfüllt – Belohnung abholen' : q.short}</span><b>${done ? '✓' : `${fmtN(q, q.have)}/${fmtN(q, q.need)}`}</b><span class="qbar"><i style="width:${Math.min(100, (q.have / q.need) * 100)}%"></i></span></div>`;
+    }).join('');
+  };
+  onQuest = (k, n = 1, foe) => {
+    const before = prog.quests.map((q) => q.have).join();
+    const done = questEvent(prog, k, n, foe);
+    if (prog.quests.map((q) => q.have).join() !== before) renderQuests();
+    for (const q of done) {
+      toast(`Auftrag erfüllt: «${q.title}» – Belohnung im Logbuch abholen`);
+      soundRef?.sfx('elite', 0.6);
+    }
+    if (done.length) syncNames();
+  };
+  questsEl.addEventListener('click', () => menu.open('auftraege'));
+  renderQuests();
+  combat.onKill = (kind, e) => {
+    if (prog.guild) prog.gq++;
+    onQuest?.('kill', 1, kind);
+    if (e.elite || e.ghost) onQuest?.('elite');
+  };
+  combat.onEvent = (k) => onQuest?.(k);
   combat.onChange = () => syncNames();
   syncNames();
   $('btnLog').addEventListener('click', () => menu.toggle());
@@ -430,8 +467,10 @@ async function start(saved: Saved = {}) {
   let first = true;
   const focus = new THREE.Vector3();
 
+  let sailAcc = 0;
   const simulate = (dt: number) => {
     t += dt;
+    if (ship.alive && !menu.isOpen) { sailAcc += ship.speed * dt; if (sailAcc >= 20) { onQuest?.('sail', Math.floor(sailAcc)); sailAcc -= Math.floor(sailAcc); } }
     U.uTime.value = t;
     U.uCloudTime.value = t;
 

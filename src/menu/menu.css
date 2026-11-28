@@ -488,6 +488,32 @@ button.ship { appearance: none; font: inherit; color: inherit; text-align: left;
 .fxring { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 2px solid #ffe7a8; animation: fxring 0.6s ease-out both; }
 @keyframes fxring { to { transform: scale(6); opacity: 0; } }
 
+/* Kopfgeld-Brett */
+.ban-auftraege { --b1: #5a3a20; --b2: #1e140c; }
+.board { display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); padding: 22px 18px; border-radius: 18px;
+  background: repeating-linear-gradient(0deg, #5a3b22 0 34px, #4e3320 34px 36px), #5a3b22; box-shadow: inset 0 0 0 4px #3e2614, inset 0 0 40px rgba(0, 0, 0, 0.5); }
+.note { position: relative; padding: 22px 18px 16px; color: #2a1c10; transform: rotate(var(--tilt)); transition: transform 0.2s;
+  background: linear-gradient(180deg, #f6ecd2, #e8d8b0); border-radius: 3px 3px 6px 5px; box-shadow: 0 10px 22px rgba(0, 0, 0, 0.45), inset 0 0 30px rgba(160, 120, 60, 0.25); }
+.note:hover { transform: rotate(0deg) translateY(-3px) scale(1.01); }
+.note .pin { position: absolute; left: 50%; top: -8px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, var(--seal) 55%, #000 120%); box-shadow: 0 3px 4px rgba(0, 0, 0, 0.5); }
+.note h4 { margin: 0; font: 800 24px/1 'Barlow Condensed', sans-serif; color: #3a2414; }
+.note p { margin: 8px 0 0; font-size: 14.5px; color: #4a3420; }
+.note-prog { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.note-prog span { flex: 1; height: 10px; border-radius: 99px; background: rgba(90, 60, 30, 0.2); overflow: hidden; box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25); }
+.note-prog i { display: block; height: 100%; background: linear-gradient(90deg, color-mix(in srgb, var(--seal) 70%, #fff), var(--seal)); }
+.note-prog b { font: 800 16px/1 'Barlow Condensed', sans-serif; font-variant-numeric: tabular-nums; color: #3a2414; }
+.note-rw { margin-top: 12px; display: grid; gap: 6px; }
+.note-rw small { font: 700 12px/1 'Barlow Condensed', sans-serif; letter-spacing: 0.08em; text-transform: uppercase; color: #8a6a3e; }
+.note .cchip { background: rgba(255, 255, 255, 0.55); border-color: rgba(120, 90, 50, 0.35); color: #2a1c10; }
+.note .cchip.xp .xpi { font: 800 11px/1 'Barlow Condensed', sans-serif; color: #fff; background: #8a6aff; border-radius: 99px; padding: 4px 5px; margin-right: 2px; }
+.note-act { margin-top: 14px; display: flex; justify-content: flex-end; }
+.note .btn-ghost { color: #3a2414; background: rgba(255, 255, 255, 0.4); border-color: rgba(120, 90, 50, 0.45); }
+.note .seal { position: absolute; right: 14px; top: 14px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font: 800 22px/1 'Barlow Condensed', sans-serif; font-style: normal; color: #fff6e0;
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--seal) 55%, #fff), var(--seal) 60%, color-mix(in srgb, var(--seal) 60%, #000)); box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4), inset 0 0 0 3px rgba(0, 0, 0, 0.15); opacity: 0.85;
+  clip-path: polygon(50% 0, 62% 8%, 78% 4%, 84% 18%, 98% 26%, 94% 42%, 100% 56%, 90% 68%, 92% 84%, 76% 88%, 66% 100%, 50% 94%, 34% 100%, 24% 88%, 8% 84%, 10% 68%, 0 56%, 6% 42%, 2% 26%, 16% 18%, 22% 4%, 38% 8%); }
+.note.done { box-shadow: 0 10px 22px rgba(0, 0, 0, 0.45), 0 0 0 3px rgba(255, 210, 120, 0.8), 0 0 30px rgba(255, 210, 120, 0.4), inset 0 0 30px rgba(160, 120, 60, 0.25); }
+.note.done .seal { opacity: 1; transform: scale(1.15); }
+
 /* schmal */
 @media (max-width: 900px) {
   .m-frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); border-radius: 18px; }

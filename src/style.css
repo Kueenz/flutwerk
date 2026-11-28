@@ -237,6 +237,24 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 .fp-heal { color: #a8ffbe; font-size: 20px; }
 .fp-crit { color: #fff7b0; font-size: 36px; text-shadow: 0 0 14px rgba(255, 210, 60, 1), 0 3px 0 rgba(80, 40, 0, 0.8); animation-name: critpop; }
 @keyframes critpop { 0% { opacity: 0; transform: translate(-50%, -30%) scale(0.4) rotate(-8deg); } 18% { opacity: 1; transform: translate(-50%, -70%) scale(1.45) rotate(4deg); } 30% { transform: translate(-50%, -80%) scale(1.1) rotate(0); } 100% { opacity: 0; transform: translate(-50%, -260%) scale(1); } }
+/* Auftrags-Anzeige */
+.quests { position: absolute; left: max(16px, env(safe-area-inset-left, 0px)); top: calc(env(safe-area-inset-top, 0px) + 128px); width: 250px; display: grid; gap: 6px; pointer-events: auto; cursor: pointer;
+  padding: 10px 12px 12px; border-radius: 14px; background: var(--glass); border: 1px solid var(--brass-dim); backdrop-filter: blur(10px); }
+.quests:hover { border-color: var(--brass); }
+.q-head { display: flex; justify-content: space-between; align-items: baseline; font: 700 15px/1 'Barlow Condensed', sans-serif; color: var(--brass); }
+.q-head small { font: 600 11px/1 'Barlow Condensed', sans-serif; color: var(--paper-dim); }
+.qline { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; grid-template-rows: auto 4px; column-gap: 7px; row-gap: 4px; align-items: center; font: 600 14px/1.1 'Barlow Condensed', sans-serif; }
+.qseal { width: 12px; height: 12px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--c) 40%, #fff), var(--c)); box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.35); }
+.q-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--paper); }
+.qline b { font-variant-numeric: tabular-nums; color: var(--paper-dim); font-size: 13px; }
+.qbar { grid-column: 2 / -1; height: 4px; border-radius: 99px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.qbar i { display: block; height: 100%; background: var(--c); transition: width 0.4s; }
+.qline.done .q-t { color: #ffe9b0; }
+.qline.done b { color: #8ff0b8; }
+.qline.done { animation: qglow 1.4s ease-in-out infinite alternate; }
+@keyframes qglow { to { text-shadow: 0 0 10px rgba(255, 210, 120, 0.8); } }
+@media (max-width: 900px) { .quests { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 96px); width: 210px; } .quests .qline:not(.done) .qbar { display: none; } }
+@media (max-width: 600px) { .quests { display: none; } }
 /* Stufenaufstieg */
 .lvlup { position: absolute; left: 50%; top: 30%; transform: translate(-50%, -50%); display: grid; place-items: center; pointer-events: none; text-align: center; z-index: 15; }
 .lvlup[hidden] { display: none; }

@@ -67,7 +67,9 @@ export class Combat {
   ghostT = 90;
   night = 0;
   onGlimmer?: (n: number) => void;
-  onKill?: (kind: EnemyKind) => void;
+  onKill?: (kind: EnemyKind, e: Enemy) => void;
+  /** Ereignisse für Aufträge: Harpunentreffer, Volltreffer */
+  onEvent?: (k: 'harpoon' | 'crit') => void;
   onChange?: () => void;
 
   get gold() { return this.prog.gold; }
@@ -340,6 +342,7 @@ export class Combat {
     if (crit) {
       this.ev.number(x, y + 3, z, `${n}!`, 'crit');
       this.ev.sound('crit', 0.8);
+      this.onEvent?.('crit');
       this.ev.shake(0.12);
       for (let k = 0; k < 14; k++) {
         const a = this.R() * Math.PI * 2, sp = 4 + this.R() * 6;
@@ -358,6 +361,7 @@ export class Combat {
         u.hooked = this.stats.harpoonHold;
         if (s.rope) this.projectiles.stick(u, s.rope, this.stats.harpoonHold, i.x, i.z, new THREE.Vector3().subVectors(s.p1, s.p0));
         this.damage(u, dmg, 'harpoon', s.owner, i.x, u.aimY, i.z);
+        if (s.owner === this.player) this.onEvent?.('harpoon');
         this.ichor(u, i.x, 1, i.z, 14);
         this.ev.sound('hit');
       } else this.splash(i.x, i.z, 0.6);
@@ -432,7 +436,7 @@ export class Combat {
       trophyN: e.ghost ? 1 + (this.R() < 0.4 ? 1 : 0) : 1,
     };
     this.prog.kills[e.kind]++;
-    this.onKill?.(e.kind);
+    this.onKill?.(e.kind, e);
     this.loot.spawn(e.x, e.z, content, e.kind === 'raider' || special);
     if (e.ghost) this.ev.toast('Der Nebelfahrer zerfällt zu Nebel – er hinterlässt Nebelmarken!');
     else if (e.elite) this.ev.toast(`${e.name} besiegt – fette Beute!`);
@@ -452,6 +456,8 @@ export class Combat {
     this.splash(e.x, e.z, 1.4);
   }
 
+  /** Erfahrung von aussen (Auftragsbelohnung) */
+  grantXp(n: number) { this.addXp(n); }
   private addXp(n: number) {
     this.prog.xp += n;
     while (this.prog.xp >= this.xpNext) {

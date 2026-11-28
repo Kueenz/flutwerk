@@ -1,4 +1,5 @@
 // Spielfortschritt und Wirtschaft: Rohstoffe, Upgrades, Labor, Crew, Talente, Gilde, Bestiarium.
+import type { Quest } from './quests';
 // Alle Kampfwerte werden hier aus dem Fortschritt abgeleitet (computeStats).
 
 export type ResKey = 'schwefel' | 'kalk' | 'salz' | 'schrott' | 'algen';
@@ -128,6 +129,8 @@ export interface Progress {
   kills: Record<EnemyKind, number>;
   trophies: Record<string, number>;
   stats: { goldEarned: number; shotsFired: number; hits: number; sunk: number; crafted: number };
+  /** offene Aufträge vom Kopfgeld-Brett */
+  quests: Quest[]; questN: number; questsDone: number;
 }
 
 export function newProgress(): Progress {
@@ -143,6 +146,7 @@ export function newProgress(): Progress {
     kills: { jelly: 0, serpent: 0, raider: 0 },
     trophies: {},
     stats: { goldEarned: 0, shotsFired: 0, hits: 0, sunk: 0, crafted: 0 },
+    quests: [], questN: 0, questsDone: 0,
   };
 }
 

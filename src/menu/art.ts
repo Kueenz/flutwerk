@@ -362,6 +362,14 @@ export function bannerArt(kind: string) {
         <ellipse cx="108" cy="88" rx="10" ry="48" fill="#b89a6a" stroke="#6a5430" stroke-width="2"/><ellipse cx="264" cy="79" rx="9" ry="50" fill="#b89a6a" stroke="#6a5430" stroke-width="2"/>
         <g class="spin" style="transform-origin:310px 60px"><circle cx="310" cy="60" r="34" fill="#0c2234" stroke="#d6b26a" stroke-width="3"/><path d="M310 30 L316 60 L310 90 L304 60 Z" fill="#d6b26a"/><path d="M280 60 L310 54 L340 60 L310 66 Z" fill="#8a6a3e"/><path d="M310 30 L316 60 L304 60 Z" fill="#c94a32"/></g>
         <path d="M40 130 L70 40 L80 130" stroke="#c9a25a" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="70" cy="40" r="5" fill="#c9a25a"/>`);
+    case 'auftraege': {
+      const note = (x: number, y: number, w: number, h: number, r: number, c: string) => `<g transform="rotate(${r} ${x + w / 2} ${y})"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#efe2c0" stroke="#a88a5a" stroke-width="1.5"/>
+        <path d="M${x + 8} ${y + 16} H${x + w - 8} M${x + 8} ${y + 26} H${x + w - 14} M${x + 8} ${y + 36} H${x + w - 10}" stroke="#8a7050" stroke-width="2"/><circle cx="${x + w / 2}" cy="${y + 5}" r="4.5" fill="${c}"/><circle cx="${x + w - 14}" cy="${y + h - 12}" r="8" fill="${c}" opacity=".85"/></g>`;
+      return svg(vb, `<rect x="110" y="14" width="230" height="122" rx="6" fill="#6b4a2e" stroke="#3e2614" stroke-width="5"/>
+        <path d="M110 44 H340 M110 76 H340 M110 108 H340" stroke="#5a3b22" stroke-width="2"/>
+        ${note(124, 24, 62, 70, -5, '#c94a8a')}${note(196, 30, 62, 64, 3, '#8a2a20')}${note(268, 22, 60, 74, -2, '#2e8b88')}${note(150, 92, 54, 38, 6, '#c9932a')}
+        <path d="M60 140 V70 M50 76 H70" stroke="#c9a25a" stroke-width="4"/><circle cx="60" cy="64" r="7" fill="#ffcf7a" class="twinkle"/>`);
+    }
     default: return '';
   }
 }
