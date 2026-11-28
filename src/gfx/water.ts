@@ -43,7 +43,7 @@ uniform float uNight;
 uniform float uQuality;
 uniform vec4 uShip;
 uniform vec2 uShipDim;
-uniform vec4 uGlim[40];
+uniform vec4 uGlim[48];
 uniform vec4 uSplash[8];
 uniform vec4 uLantern;
 uniform vec4 uLighthouse;
@@ -186,7 +186,7 @@ void main(){
   // Lichtringe um Glimmer
   vec3 glimLight = vec3(0.0);
   float glimRing = 0.0;
-  for (int i = 0; i < 40; i++) {
+  for (int i = 0; i < 48; i++) {
     if (uQuality < 0.5 && i >= 0) break;
     vec4 g = uGlim[i];
     if (g.w <= 0.0) continue;

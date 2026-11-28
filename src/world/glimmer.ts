@@ -12,7 +12,10 @@ interface G {
   x: number; z: number; kind: 0 | 1;
   state: 'alive' | 'pull' | 'gone';
   respawn: number; ph: number; pull: number; fade: number;
+  /** gehört zu einem Glimmerschwarm (nur während des Ereignisses da) */
+  swarm?: boolean; life?: number;
 }
+const SWARM = 12;
 
 function crystalGeometry() {
   const R = rng(5);
@@ -46,7 +49,12 @@ export class Glimmer {
   count = 0;
   onCollect?: (kind: number, x: number, y: number, z: number) => void;
 
+  /** laufender Glimmerschwarm (für Seekarte und Hinweise) */
+  swarm: { x: number; z: number; left: number } | null = null;
+
   constructor(private hm: Heightmap, private cx: number, private cz: number, n = 34) {
+    const base = n;
+    n += SWARM;
     const geo = crystalGeometry();
     const mats = [
       new THREE.MeshStandardMaterial({ color: '#ffe3a0', emissive: '#ff9a1a', emissiveIntensity: 0.9, roughness: 0.18, metalness: 0.15, flatShading: true, vertexColors: true }),
@@ -89,11 +97,12 @@ export class Glimmer {
       this.beams.push(bm);
       this.group.add(bm);
     }
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < base; i++) {
       const g: G = { x: 0, z: 0, kind: this.R() < 0.22 ? 1 : 0, state: 'alive', respawn: 0, ph: this.R() * 10, pull: 0, fade: 1 };
       this.spawn(g, true);
       this.items.push(g);
     }
+    for (let i = 0; i < SWARM; i++) this.items.push({ x: 0, z: -9999, kind: 0, state: 'gone', respawn: Infinity, ph: this.R() * 10, pull: 0, fade: 0, swarm: true, life: 0 });
     this.glow = new Billboards(n * 2, true, 2.4);
     this.glow.mesh.renderOrder = 25;
     this.group.add(this.glow.mesh);
@@ -112,17 +121,42 @@ export class Glimmer {
     }
   }
 
+  /** Glimmerschwarm an einer Stelle auftauchen lassen (eine Minute lang) */
+  startSwarm(x: number, z: number) {
+    let n = 0;
+    for (const g of this.items) {
+      if (!g.swarm) continue;
+      for (let k = 0; k < 20; k++) {
+        const a = this.R() * Math.PI * 2, r = 2 + Math.sqrt(this.R()) * 11;
+        const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+        if (this.hm.heightAt(px, pz) > -1.5) continue;
+        g.x = px; g.z = pz; g.state = 'alive'; g.fade = 0; g.pull = 0; g.life = 60 + this.R() * 5;
+        g.kind = this.R() < 0.3 ? 1 : 0;
+        n++;
+        break;
+      }
+    }
+    this.swarm = n ? { x, z, left: 60 } : null;
+    return n;
+  }
+
   update(dt: number, t: number, shipX: number, shipZ: number, night: number, sparks: Particles) {
+    if (this.swarm && (this.swarm.left -= dt) <= 0) this.swarm = null;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0), ax = new THREE.Vector3(1, 0, 0), tilt = new THREE.Quaternion();
     const counts = [0, 0];
     let gi = 0;
     this.items.forEach((g, i) => {
-      if (g.state === 'gone') {
+      if (g.state === 'gone' && !g.swarm) {
         g.respawn -= dt;
         if (g.respawn <= 0) this.spawn(g, false, shipX, shipZ);
       }
-      if (g.state === 'alive') g.fade = Math.min(1, g.fade + dt * 0.8);
+      if (g.swarm && g.state === 'alive') {
+        // Schwarm-Glimmer verblassen, wenn die Zeit um ist
+        g.life = (g.life ?? 0) - dt;
+        if (g.life <= 0) { g.fade -= dt * 0.8; if (g.fade <= 0) { g.state = 'gone'; g.fade = 0; } }
+        else g.fade = Math.min(1, g.fade + dt * 1.5);
+      } else if (g.state === 'alive') g.fade = Math.min(1, g.fade + dt * 0.8);
       const dx = shipX - g.x, dz = shipZ - g.z;
       const dist = Math.hypot(dx, dz);
       // Magnet: nahe Glimmer treiben zum Schiff
@@ -143,7 +177,7 @@ export class Glimmer {
         scale = 1 - k * 0.8;
         if (g.pull >= 1) {
           g.state = 'gone';
-          g.respawn = 7 + this.R() * 7;
+          g.respawn = g.swarm ? Infinity : 7 + this.R() * 7;
           this.count += g.kind === 1 ? 3 : 1;
           const c = g.kind ? [0.4, 1.1, 1.3] : [1.3, 0.85, 0.35];
           for (let k2 = 0; k2 < 34; k2++) {
@@ -184,7 +218,7 @@ export class Glimmer {
       if (g.kind) this.glow.set(gi++, g.x, y + 0.4, g.z, 0.15, 0.75, 1.0, gl, 4.2);
       else this.glow.set(gi++, g.x, y + 0.4, g.z, 1.0, 0.6, 0.18, gl, 3.6);
       // Licht und Ringe auf dem Wasser (Wasser-Shader)
-      if (i < 40) U.uGlim.value[i].set(g.x, g.z, g.kind, g.state === 'alive' ? g.fade * (g.kind ? 1.1 : 0.9) : 0);
+      if (i < 48) U.uGlim.value[i].set(g.x, g.z, g.kind, g.state === 'alive' ? g.fade * (g.kind ? 1.1 : 0.9) : 0);
     });
     for (let k = 0; k < 2; k++) {
       this.meshes[k].count = counts[k];

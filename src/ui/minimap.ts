@@ -60,7 +60,8 @@ export class Minimap {
   }
 
   draw(shipX: number, shipZ: number, heading: number, yaw: number, glims: { x: number; z: number; kind: number; alive: boolean }[], target: { x: number; y: number } | null, t: number,
-    enemies: { x: number; z: number; hostile: boolean; raider: boolean; target: boolean; elite?: boolean; ghost?: boolean; boss?: boolean }[] = []) {
+    enemies: { x: number; z: number; hostile: boolean; raider: boolean; target: boolean; elite?: boolean; ghost?: boolean; boss?: boolean }[] = [],
+    swarm: { x: number; z: number } | null = null) {
     this.cx = shipX; this.cz = shipZ; this.yaw = yaw;
     const S = this.size, c = this.ctx;
     const scale = S / VIEW;
@@ -106,6 +107,18 @@ export class Minimap {
       }
       dot(e.x, e.z, e.boss ? r + 1.5 : r, e.boss ? '#ff7a4a' : e.ghost ? '#6fffe0' : e.elite ? '#ffd24a' : e.hostile ? '#ff5a3c' : e.raider ? '#c96a4a' : '#d9a090');
       if (e.target) { c.strokeStyle = '#ffd0c0'; c.lineWidth = 1.5; c.beginPath(); c.arc((e.x - shipX) * scale, (e.z - shipZ) * scale, r + 3, 0, Math.PI * 2); c.stroke(); }
+    }
+    // Glimmerschwarm: funkelnder Stern mit Puls
+    if (swarm) {
+      const sx = (swarm.x - shipX) * scale, sz = (swarm.z - shipZ) * scale;
+      const k = (t * 0.9) % 1;
+      c.strokeStyle = `rgba(255,214,110,${1 - k})`; c.lineWidth = 2;
+      c.beginPath(); c.arc(sx, sz, 6 + k * 14, 0, Math.PI * 2); c.stroke();
+      c.save(); c.translate(sx, sz); c.rotate(-yaw + t * 0.6);
+      c.fillStyle = '#fff2c0';
+      c.beginPath();
+      for (let i = 0; i < 8; i++) { const r = i % 2 ? 2.4 : 7, a = (i / 8) * Math.PI * 2; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+      c.closePath(); c.fill(); c.restore();
     }
     // Kursziel
     if (target) {

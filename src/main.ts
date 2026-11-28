@@ -499,12 +499,27 @@ async function start(saved: Saved = {}) {
   let first = true;
   const focus = new THREE.Vector3();
 
+  // Glimmerschwarm: alle paar Minuten funkelt irgendwo eine Ansammlung Glimmer
+  let swarmT = params.has('swarm') ? 0.5 : 90 + Math.random() * 60;
+  const startSwarm = () => {
+    for (let k = 0; k < 30; k++) {
+      const a = Math.random() * Math.PI * 2, r = params.has('swarm') ? 30 : 60 + Math.random() * 70;
+      const x = ship.x + Math.sin(a) * r, z = ship.z + Math.cos(a) * r;
+      if (Math.abs(x) > 290 || Math.abs(z) > 290 || hm.heightAt(x, z) > -4 || combat.safe(x, z)) continue;
+      if (glimmer.startSwarm(x, z)) {
+        toast('Ein Glimmerschwarm funkelt in der Nähe – schnell, er hält nur eine Minute! (Seekarte)');
+        soundRef?.chime(1);
+        return;
+      }
+    }
+  };
   let sailAcc = 0;
   let wasHarbor = combat.safe(ship.x, ship.z), harborT = 0;
   const announced = new Set<number>();
   $('btnLog').classList.toggle('harbor', wasHarbor);
   const simulate = (dt: number) => {
     t += dt;
+    if (!menu.isOpen && (swarmT -= dt) <= 0) { swarmT = 150 + Math.random() * 120; startSwarm(); }
     harborT += dt;
     if (harborT > 0.4) {
       harborT = 0;
@@ -597,7 +612,7 @@ async function start(saved: Saved = {}) {
     // Seekarte (jedes zweite Bild reicht) und Ton
     if ((mapTick = (mapTick + 1) % 2) === 0) {
       minimap.draw(ship.x, ship.z, ship.heading, rig.yaw, (glimmer as any).items.map((g: any) => ({ x: g.x, z: g.z, kind: g.kind, alive: g.state === 'alive' })), ship.target, t,
-        combat.enemies.filter((en) => en.alive).map((en) => ({ x: en.x, z: en.z, hostile: en.aggro, raider: en.kind === 'raider', target: en === combat.target, elite: en.elite, ghost: en.ghost, boss: en.boss })));
+        combat.enemies.filter((en) => en.alive).map((en) => ({ x: en.x, z: en.z, hostile: en.aggro, raider: en.kind === 'raider', target: en === combat.target, elite: en.elite, ghost: en.ghost, boss: en.boss })), glimmer.swarm);
     }
     sound.update(ship.speed / ship.maxSpeed, mood.night, combat.target || combat.enemies.some((en) => en.alive && en.aggro) ? 1 : 0);
 
