@@ -1,0 +1,119 @@
+// Runde Seekarte: Inseln, Untiefen, Schiff, Glimmer. Ein Klick auf die Karte setzt Kurs dorthin.
+import { Heightmap } from '../world/heightmap';
+import { WORLD, HALF } from '../config';
+import { LIGHTHOUSE, HARBOR } from '../world/layout';
+
+const VIEW = 300; // sichtbarer Ausschnitt in Metern (Durchmesser)
+
+export class Minimap {
+  private base: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private size: number;
+  onPick?: (x: number, z: number) => void;
+
+  constructor(private canvas: HTMLCanvasElement, hm: Heightmap) {
+    this.size = canvas.width;
+    this.ctx = canvas.getContext('2d')!;
+    // Grundkarte einmal vorberechnen (ganze Welt, 1 Pixel ≈ 1.25 m)
+    const n = 512;
+    this.base = document.createElement('canvas');
+    this.base.width = this.base.height = n;
+    const bctx = this.base.getContext('2d')!;
+    const img = bctx.createImageData(n, n);
+    const col = (h: number): [number, number, number] => {
+      if (h > 9) return [104, 140, 78];
+      if (h > 1.4) return [122, 170, 88];
+      if (h > 0) return [232, 212, 160];
+      if (h > -1.5) return [120, 214, 200];
+      if (h > -4) return [62, 168, 178];
+      if (h > -9) return [30, 112, 150];
+      return [18, 72, 112];
+    };
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const x = -HALF + ((i + 0.5) / n) * WORLD, z = -HALF + ((j + 0.5) / n) * WORLD;
+        const h = hm.heightAt(x, z);
+        const [r, g, b] = col(h);
+        const k = (j * n + i) * 4;
+        // feines Papierkorn
+        const grain = ((i * 7 + j * 13) % 5) - 2;
+        img.data[k] = r + grain; img.data[k + 1] = g + grain; img.data[k + 2] = b + grain; img.data[k + 3] = 255;
+      }
+    }
+    bctx.putImageData(img, 0, 0);
+    // Küstenlinien dunkel nachzeichnen
+    bctx.globalCompositeOperation = 'source-over';
+    canvas.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      const r = canvas.getBoundingClientRect();
+      const u = (e.clientX - r.left) / r.width - 0.5, v = (e.clientY - r.top) / r.height - 0.5;
+      if (Math.hypot(u, v) > 0.5) return;
+      const [dx, dz] = this.unrotate(u * VIEW, v * VIEW);
+      this.onPick?.(this.cx + dx, this.cz + dz);
+    });
+  }
+
+  private cx = 0; private cz = 0; private yaw = 0;
+  private unrotate(x: number, z: number): [number, number] {
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    return [x * c + z * s, -x * s + z * c];
+  }
+
+  draw(shipX: number, shipZ: number, heading: number, yaw: number, glims: { x: number; z: number; kind: number; alive: boolean }[], target: { x: number; y: number } | null, t: number) {
+    this.cx = shipX; this.cz = shipZ; this.yaw = yaw;
+    const S = this.size, c = this.ctx;
+    const scale = S / VIEW;
+    c.save();
+    c.clearRect(0, 0, S, S);
+    c.beginPath();
+    c.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2);
+    c.clip();
+    c.translate(S / 2, S / 2);
+    c.rotate(yaw);
+    // Weltkarte so verschieben, dass das Schiff in der Mitte liegt
+    const px = (WORLD / 512) ;
+    c.drawImage(this.base, (-HALF - shipX) * scale, (-HALF - shipZ) * scale, 512 * px * scale, 512 * px * scale);
+    // Gitter wie auf einer Seekarte
+    c.strokeStyle = 'rgba(255,255,255,0.12)';
+    c.lineWidth = 1;
+    for (let g = -HALF; g <= HALF; g += 80) {
+      c.beginPath(); c.moveTo((g - shipX) * scale, -S); c.lineTo((g - shipX) * scale, S); c.stroke();
+      c.beginPath(); c.moveTo(-S, (g - shipZ) * scale); c.lineTo(S, (g - shipZ) * scale); c.stroke();
+    }
+    // Orte
+    const dot = (x: number, z: number, r: number, fill: string) => {
+      c.beginPath(); c.arc((x - shipX) * scale, (z - shipZ) * scale, r, 0, Math.PI * 2); c.fillStyle = fill; c.fill();
+    };
+    dot(LIGHTHOUSE.x, LIGHTHOUSE.z, 3.2, '#d23a2e');
+    dot(HARBOR.x - 24, HARBOR.z, 3.2, '#3b2c1e');
+    // Glimmer
+    for (const g of glims) {
+      if (!g.alive) continue;
+      const tw = 0.7 + 0.3 * Math.sin(t * 4 + g.x);
+      dot(g.x, g.z, g.kind ? 2.6 : 2.0, g.kind ? `rgba(120,240,255,${tw})` : `rgba(255,205,90,${tw})`);
+    }
+    // Kursziel
+    if (target) {
+      c.strokeStyle = 'rgba(255,240,200,0.9)';
+      c.setLineDash([3, 3]);
+      c.beginPath(); c.moveTo(0, 0); c.lineTo((target.x - shipX) * scale, (target.y - shipZ) * scale); c.stroke();
+      c.setLineDash([]);
+      c.beginPath(); c.arc((target.x - shipX) * scale, (target.y - shipZ) * scale, 3, 0, Math.PI * 2); c.stroke();
+    }
+    // Schiff als Pfeil
+    c.rotate(-heading + Math.PI);
+    c.beginPath();
+    c.moveTo(0, -12); c.lineTo(8, 9); c.lineTo(0, 4.5); c.lineTo(-8, 9); c.closePath();
+    c.fillStyle = '#fff6dc';
+    c.strokeStyle = '#1b1408';
+    c.lineWidth = 2.5;
+    c.stroke(); c.fill();
+    c.restore();
+    // Rand-Vignette
+    const grd = c.createRadialGradient(S / 2, S / 2, S * 0.3, S / 2, S / 2, S / 2);
+    grd.addColorStop(0, 'rgba(0,0,0,0)');
+    grd.addColorStop(1, 'rgba(8,22,34,0.45)');
+    c.fillStyle = grd;
+    c.beginPath(); c.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2); c.fill();
+  }
+}

@@ -32,6 +32,11 @@
       <span class="loot-l">Glimmer</span>
     </div>
 
+    <div class="chart" title="Seekarte – klicken, um Kurs zu setzen">
+      <canvas id="minimap" width="300" height="300" aria-label="Seekarte"></canvas>
+      <span class="chart-n" aria-hidden="true">N</span>
+    </div>
+
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
     <section class="clock" aria-label="Tageszeit">
@@ -56,7 +61,13 @@
     <p class="hint"><b>Klick</b>: Kurs setzen · <b>gedrückt halten</b>: Schiff folgt der Maus · <b>WASD</b>: direkt steuern · <b>Rad</b>: Zoom · <b>Q / E</b>: drehen</p>
 
     <div class="corner">
-      <button class="btn" id="btnQuality" title="Grafikqualität">Grafik: Hoch</button>
+      <div class="corner-row">
+        <button class="btn icon" id="btnSound" aria-label="Ton aus" title="Ton an/aus (M)">
+          <svg viewBox="0 0 20 20" id="icoSound"><path d="M3 7h3l4-3v12l-4-3H3z"/><path d="M13 6.5q2.5 3.5 0 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M15.5 4.5q4 5.5 0 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <svg viewBox="0 0 20 20" id="icoMute" hidden><path d="M3 7h3l4-3v12l-4-3H3z"/><path d="M13 7l5 6M18 7l-5 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+        <button class="btn" id="btnQuality" title="Grafikqualität">Grafik: Hoch</button>
+      </div>
       <span class="fps" id="fps">– fps</span>
     </div>
   </div>

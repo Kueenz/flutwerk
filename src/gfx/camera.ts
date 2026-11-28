@@ -12,6 +12,7 @@ export class CameraRig {
   pitch = THREE.MathUtils.degToRad(54);
   readonly minDist = 42;
   readonly maxDist = 150;
+  zoomSpeed = 6;
 
   constructor(aspect: number) {
     this.camera = new THREE.PerspectiveCamera(38, aspect, 1, 1400);
@@ -28,7 +29,7 @@ export class CameraRig {
   update(dt: number, follow: THREE.Vector3, snap = false) {
     const k = snap ? 1 : 1 - Math.exp(-dt * 2.6);
     this.target.lerp(follow, k);
-    this.dist = lerp(this.dist, this.distGoal, snap ? 1 : 1 - Math.exp(-dt * 6));
+    this.dist = lerp(this.dist, this.distGoal, 1 - Math.exp(-dt * this.zoomSpeed));
     this.yaw = lerp(this.yaw, this.yawGoal, snap ? 1 : 1 - Math.exp(-dt * 6));
     const pitch = this.pitch + (this.dist - 78) * 0.0016;
     const off = new THREE.Vector3(Math.sin(this.yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(this.yaw) * Math.cos(pitch)).multiplyScalar(this.dist);

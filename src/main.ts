@@ -17,6 +17,8 @@ import { Post } from './gfx/post';
 import { CameraRig } from './gfx/camera';
 import { SHIP_SPAWN } from './world/layout';
 import { clamp } from './config';
+import { Minimap } from './ui/minimap';
+import { Sound } from './ui/sound';
 
 declare global {
   interface Window { claude?: any; __fw?: any }
@@ -156,9 +158,37 @@ async function start(saved: Saved = {}) {
     el.style.top = `${(-popV.y * 0.5 + 0.5) * innerHeight}px`;
     hud.appendChild(el);
     setTimeout(() => el.remove(), 1200);
+    sound?.chime(kind);
     if (kind === 1) toast('Blauglimmer gefunden! +3');
   };
   ship.onBlocked = () => toast('Untiefe – hier kommt das Schiff nicht weiter');
+
+  // Seekarte
+  const minimap = new Minimap($('minimap') as unknown as HTMLCanvasElement, hm);
+  minimap.onPick = (x, z) => { setCourse(new THREE.Vector3(x, 0, z), true); toast('Kurs gesetzt'); };
+
+  // Ton
+  const sound = new Sound();
+  let muted = false;
+  try { muted = localStorage.getItem('flutwerk-muted') === '1'; } catch { /* kein Speicher */ }
+  const btnSound = $('btnSound');
+  const syncSound = () => {
+    $('icoSound').toggleAttribute('hidden', muted);
+    $('icoMute').toggleAttribute('hidden', !muted);
+    btnSound.setAttribute('aria-label', muted ? 'Ton an' : 'Ton aus');
+    sound.setMuted(muted);
+  };
+  syncSound();
+  const toggleSound = () => {
+    muted = !muted;
+    try { localStorage.setItem('flutwerk-muted', muted ? '1' : '0'); } catch { /* egal */ }
+    sound.start();
+    syncSound();
+  };
+  btnSound.addEventListener('click', toggleSound);
+  const unlockAudio = () => { if (!params.has('shot')) { sound.start(); sound.setMuted(muted); } };
+  addEventListener('pointerdown', unlockAudio, { once: true });
+  addEventListener('keydown', unlockAudio, { once: true });
   const syncPlay = () => {
     $('icoPause').toggleAttribute('hidden', !dayNight.running);
     $('icoPlay').toggleAttribute('hidden', dayNight.running);
@@ -269,6 +299,7 @@ async function start(saved: Saved = {}) {
     else if (k === '-') rig.zoom(0.15);
     else if (k === 't') { dayNight.running = !dayNight.running; syncPlay(); }
     else if (k === 'h') hud.classList.toggle('hidden');
+    else if (k === 'm') toggleSound();
     else if (['1', '2', '3', '4'].includes(k)) dayNight.hour = [7.4, 12.5, 18.9, 23][Number(k) - 1];
   });
 
@@ -281,7 +312,7 @@ async function start(saved: Saved = {}) {
   await step(100, 'Leinen los!');
   let t = Number(params.get('t') ?? 0);
   let last = performance.now();
-  let fpsAcc = 0, fpsN = 0, slowTime = 0, autoDone = false;
+  let fpsAcc = 0, fpsN = 0, slowTime = 0, autoDone = false, mapTick = 0;
   let first = true;
   const focus = new THREE.Vector3();
 
@@ -354,6 +385,12 @@ async function start(saved: Saved = {}) {
     post.grade.uniforms.uTint.value.copy(mood.tint);
     post.render(dt);
 
+    // Seekarte (jedes zweite Bild reicht) und Ton
+    if ((mapTick = (mapTick + 1) % 2) === 0) {
+      minimap.draw(ship.x, ship.z, ship.heading, rig.yaw, (glimmer as any).items.map((g: any) => ({ x: g.x, z: g.z, kind: g.kind, alive: g.state === 'alive' })), ship.target, t);
+    }
+    sound.update(ship.speed / ship.maxSpeed, mood.night);
+
     // UI
     const hh = Math.floor(dayNight.hour), mm = Math.floor((dayNight.hour - hh) * 60);
     clockTime.textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
@@ -377,6 +414,12 @@ async function start(saved: Saved = {}) {
   };
   requestAnimationFrame((n) => { last = n; frame(n); });
   setTimeout(() => $('loader').classList.add('done'), 150);
+  if (!params.has('zoom') && !params.has('shot')) {
+    // Kamerafahrt: von hoch oben langsam aufs Schiff zu
+    rig.dist = 150;
+    rig.zoomSpeed = 0.9;
+    setTimeout(() => { rig.zoomSpeed = 6; }, 3500);
+  }
   setTimeout(() => toast('Klick aufs Wasser, um Kurs zu setzen'), 1200);
 }
 
