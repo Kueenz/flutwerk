@@ -1,0 +1,13 @@
+# Render-Blueprint: ein Dienst, der das Spiel ausliefert und den Mehrspieler-Server betreibt.
+# In Render: "New" → "Blueprint" → dieses Repository wählen.
+services:
+  - type: web
+    name: flutwerk
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npx tsx server/index.ts
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"

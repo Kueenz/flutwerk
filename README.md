@@ -3,7 +3,7 @@
 Browser-Schiffs-MMO (Prototyp) in einer versunkenen Welt nach der «Grossen Flut».
 Alles ist aus Code gebaut: Three.js (3D im Browser), TypeScript, Vite.
 
-**Stand:** Meilenstein 2 (poliert) – Kampf-Prototyp für eine Person.
+**Stand:** Meilenstein 3a – Mehrspieler-Grundgerüst auf dem polierten Kampf-Prototyp (Meilenstein 2).
 
 - Breitseiten-Kampf gegen Schlammaale, Leuchtquallen und Plünderer; Harpune; fünf Munitionsarten mit eigener Chemie
 - Warnzeichen vor gegnerischen Angriffen, Einschlagsmarken zum Ausweichen, Volltreffer, Rammen (Panzerbarke mit Stahlbug)
@@ -21,6 +21,26 @@ npm run dev
 ```
 
 Dann http://localhost:5173 öffnen.
+
+## Mehrspieler (Meilenstein 3a)
+
+Der Server liefert das Spiel aus und verbindet bis zu 20 Spieler pro Raum (WebSocket unter `/ws`).
+
+```bash
+npm install
+npm start
+```
+
+Dann http://localhost:2567 öffnen – für einen Test zwei Fenster nebeneinander. Unten rechts auf das Personen-Symbol klicken, Namen eingeben, «In See stechen».
+
+- Freunde im selben WLAN: `http://<IP deines Rechners>:2567`
+- Übers Internet: Das Repository enthält `render.yaml` – bei Render.com «New → Blueprint» wählen, fertig. Der kostenlose Plan schläft nach ein paar Minuten ohne Besucher ein und braucht beim ersten Aufruf rund eine Minute.
+- Im Claude-Artefakt geht kein Mehrspieler (die Seite darf keine Verbindung zu einem Spielserver aufbauen).
+- Entwickeln: `npm run server` und `npm run dev` parallel; das Spiel auf Port 5173 verbindet sich mit dem Server auf 2567.
+
+**Regeln:** PvP überall ausser im Hafen von Ankerstadt, erst ab Stufe 3 (Neulingsschutz). Der Server prüft Winkel, Reichweite und Nachladen und entscheidet jeden Treffer beim Aufschlag – ausweichen geht. Wer einen Spieler versenkt, bekommt ein Kopfgeld. Enter öffnet den Chat.
+
+**Noch nicht gemeinsam:** Gegner, Beute und Glimmer gibt es vorerst für jeden Spieler einzeln (kommt mit Meilenstein 3b). Spielstand und Fortschritt liegen weiterhin im Browser.
 
 ## Bauen
 
@@ -40,7 +60,7 @@ node scripts/to-artifact.cjs
 - Klick auf einen Gegner: Ziel erfassen – die Kanonen feuern automatisch, sobald das Ziel seitlich in einer Breitseite liegt
 - Leertaste: Harpune (nach vorne) · 1–5: Munition · R: Reparatur · Tab: nächstes Ziel · Esc: Ziel lösen
 - B (oder I): Logbuch – Kapitän & Talente, Aufträge, Laderaum, Werft, Waffenkammer, Labor, Crew, Gilde, Bestiarium, Seekarte; Zahnrad: Einstellungen
-- T: Zeit anhalten · M: Ton · N: Musik · H: Oberfläche ausblenden
+- T: Zeit anhalten · M: Ton · N: Musik · H: Oberfläche ausblenden · Enter: Chat (im Mehrspieler)
 
 ## Testhilfen
 
@@ -51,6 +71,8 @@ node scripts/to-artifact.cjs
 - `scripts/strictpow.cjs`: emuliert GPU-Verhalten (`pow` mit negativer Basis = NaN) und prüft, dass das Bild nicht schwarz wird
 - `scripts/ghost.cjs`, `scripts/boss.cjs`: Nebelfahrer, Elite-Gegner und Zwischenboss im Test
 - `scripts/menushots.cjs`: Screenshots aller Logbuch-Reiter
+- `scripts/mptest.cjs`: drei Spieler gegen den lokalen Server – sehen, Chat, PvP-Treffer, Neulingsschutz, Kopfgeld (vorher `npm run server`)
+- `scripts/playthrough.cjs`: Autopilot spielt einige Minuten (Kampf, Aufträge, Logbuch, Nacht, Geist, Schwarm, Boss)
 - `scripts/music.cjs`: rendert die Musik offline als WAV und misst die Pegel
 - URL-Parameter für Tests: `fresh`, `demo`, `ship=fregatte`, `fight=raider`, `ghost`, `elite`, `storm`, `swarm`, `menu=werft`
 
@@ -63,3 +85,6 @@ node scripts/to-artifact.cjs
 - `src/menu/` – Logbuch-Menü und Illustrationen (SVG aus Code)
 - `src/game/quests.ts` – Aufträge vom Kopfgeld-Brett
 - `src/ui/` – Seekarte, Ton, Musik, Kampf-HUD, Crew-Sprüche
+- `src/net/` – Verbindung, andere Spieler (Interpolation, Namensschilder), Mehrspieler-Oberfläche und Chat
+- `src/shared/` – Regeln und Nachrichten, die Spiel und Server gemeinsam nutzen
+- `server/` – Mehrspieler-Server (Node, WebSocket)
