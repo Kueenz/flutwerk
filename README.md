@@ -3,7 +3,15 @@
 Browser-Schiffs-MMO (Prototyp) in einer versunkenen Welt nach der «Grossen Flut».
 Alles ist aus Code gebaut: Three.js (3D im Browser), TypeScript, Vite.
 
-**Stand:** Meilenstein 2 + Logbuch – Kampf-Prototyp: Breitseiten-Kampf gegen Schlammaale, Leuchtquallen und Plünderer, Harpune, Brandkugeln, Beute, Gold, Erfahrung und Stufen.
+**Stand:** Meilenstein 2 (poliert) – Kampf-Prototyp für eine Person.
+
+- Breitseiten-Kampf gegen Schlammaale, Leuchtquallen und Plünderer; Harpune; fünf Munitionsarten mit eigener Chemie
+- Warnzeichen vor gegnerischen Angriffen, Einschlagsmarken zum Ausweichen, Volltreffer, Rammen (Panzerbarke mit Stahlbug)
+- Elite-Gegner (goldene Aura), Nebelfahrer (Geisterschiff, nachts), Zwischenboss Kapitän Rostzahn mit Verstärkung
+- Sechs Schiffsklassen mit eigenen 3D-Modellen (Floss, Kutter, Schoner, Fregatte, Panzerbarke, Irrlicht)
+- Logbuch: Kapitän & Talente, Aufträge (Kopfgeld-Brett), Laderaum mit Seltenheiten und Chemie, Werft mit 3D-Vorschau, Waffenkammer, Labor, Crew, Gilde, Bestiarium, Seekarte, Einstellungen
+- Aufträge mit Anzeige im HUD, Crew-Sprüche, Glimmerschwarm, Sturm mit Regen und Blitzen
+- Generative Musik (Lo-Fi auf See, Boom-Bap im Kampf) und Klänge – alles aus Code
 
 ## Starten
 
@@ -30,9 +38,9 @@ node scripts/to-artifact.cjs
 - WASD / Pfeiltasten: direkt steuern
 - Mausrad: Zoom · Q/E oder rechte Maustaste: Kamera drehen
 - Klick auf einen Gegner: Ziel erfassen – die Kanonen feuern automatisch, sobald das Ziel seitlich in einer Breitseite liegt
-- Leertaste: Harpune (nach vorne) · 1/2: Eisen-/Brandkugeln · R: Reparatur · Tab: nächstes Ziel · Esc: Ziel lösen
-- B (oder I): Logbuch – Kapitän & Talente, Laderaum, Werft, Waffenkammer, Labor, Crew, Gilde, Bestiarium, Seekarte
-- T: Zeit anhalten · M: Ton · H: Oberfläche ausblenden
+- Leertaste: Harpune (nach vorne) · 1–5: Munition · R: Reparatur · Tab: nächstes Ziel · Esc: Ziel lösen
+- B (oder I): Logbuch – Kapitän & Talente, Aufträge, Laderaum, Werft, Waffenkammer, Labor, Crew, Gilde, Bestiarium, Seekarte; Zahnrad: Einstellungen
+- T: Zeit anhalten · M: Ton · N: Musik · H: Oberfläche ausblenden
 
 ## Testhilfen
 
@@ -41,6 +49,10 @@ node scripts/to-artifact.cjs
 - `scripts/scenario.cjs`: Screenshots von Harpune, Beute und Untergang
 - `scripts/menutest.cjs`: klickt sich durchs Logbuch und prüft, ob Käufe die Werte ändern
 - `scripts/strictpow.cjs`: emuliert GPU-Verhalten (`pow` mit negativer Basis = NaN) und prüft, dass das Bild nicht schwarz wird
+- `scripts/ghost.cjs`, `scripts/boss.cjs`: Nebelfahrer, Elite-Gegner und Zwischenboss im Test
+- `scripts/menushots.cjs`: Screenshots aller Logbuch-Reiter
+- `scripts/music.cjs`: rendert die Musik offline als WAV und misst die Pegel
+- URL-Parameter für Tests: `fresh`, `demo`, `ship=fregatte`, `fight=raider`, `ghost`, `elite`, `storm`, `swarm`, `menu=werft`
 
 ## Aufbau
 
@@ -49,4 +61,5 @@ node scripts/to-artifact.cjs
 - `src/combat/` – Kampfsystem, Geschosse, Gegner (KI), Beute
 - `src/game/` – Fortschritt, Wirtschaft, Kosten, abgeleitete Kampfwerte, Speichern
 - `src/menu/` – Logbuch-Menü und Illustrationen (SVG aus Code)
-- `src/ui/` – Seekarte, Ton, Kampf-HUD
+- `src/game/quests.ts` – Aufträge vom Kopfgeld-Brett
+- `src/ui/` – Seekarte, Ton, Musik, Kampf-HUD, Crew-Sprüche
