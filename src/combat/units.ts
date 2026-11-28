@@ -82,6 +82,9 @@ export abstract class Enemy implements Unit {
   elite = false;
   /** Geisterschiff (seltene Nachtbegegnung) */
   ghost = false;
+  /** Zwischenboss */
+  boss = false;
+  calledHelp = false;
   noRespawn = false;
   dmgMul = 1;
   /** Warnzeichen vor einem Angriff (>0 = gleich passiert etwas) */
@@ -399,7 +402,8 @@ export class Raider extends Enemy {
   private windSide = 1;
   private fuseT = 0;
 
-  constructor(x: number, z: number, design: ShipKey = 'kutter', ghost = false) {
+  constructor(x: number, z: number, design: ShipKey = 'kutter', variant: 'normal' | 'ghost' | 'boss' = 'normal') {
+    const ghost = variant === 'ghost';
     super(x, z);
     this.ship = new Ship(x, z, Math.random() * 6, RAIDER_LOOK, design);
     this.level = 3;
@@ -422,6 +426,19 @@ export class Raider extends Enemy {
       this.broadside.range = 40;
       this.ship.maxSpeed = 15;
     }
+    if (variant === 'boss') {
+      // Kapitän Rostzahn: Anführer der Plünderer auf einer erbeuteten Fregatte
+      this.boss = true;
+      this.name = 'Kapitän Rostzahn';
+      this.level = 8;
+      this.hp = this.maxHp = 4200;
+      this.xp = 900;
+      this.gold = [450, 650];
+      this.dmgMul = 1.5;
+      this.broadside.reloadTime = 2.6;
+      this.broadside.range = 42;
+      this.ship.maxSpeed = 13;
+    }
     this.object3d.add(this.ship.group);
     this.ship.onSunk = () => { this.sunk = true; };
     this.remember();
@@ -434,6 +451,7 @@ export class Raider extends Enemy {
   revive() {
     super.revive();
     this.windup = 0;
+    this.calledHelp = false;
     this.ship.respawn(this.spawnX, this.spawnZ, Math.random() * 6);
     this.ship.onSunk = () => { this.sunk = true; };
   }

@@ -59,6 +59,7 @@ const CHEM: Record<string, [string, string]> = {
   aalzahn: ['Ca₅(PO₄)₃(OH)', 'Hydroxylapatit – derselbe Stoff wie in deinen Zähnen.'],
   quallenkern: ['Luciferin + O₂ → Licht', 'Biolumineszenz: Das Enzym Luciferase gibt die Energie als Licht ab.'],
   plundererflagge: ['Fe₂O₃', 'Rostrotes Pigment – Hämatit, eines der ältesten Farbmittel der Welt.'],
+  rostzahnsaebel: ['4 Fe + 3 O₂ + n H₂O → 2 Fe₂O₃·nH₂O', 'Rost: Eisen oxidiert in feuchter, salziger Luft – die Klinge ist mehr Rost als Stahl.'],
   nebelmarke: ['P₂H₄ + PH₃', 'Selbstentzündliche Phosphorwasserstoffe – die Chemie hinter Irrlichtern.'],
   glimmer: ['?', 'Niemand weiss genau, woraus Glimmer bestehen. Prof. Q arbeitet daran.'],
   gold: ['Au', 'Edel: reagiert kaum mit Sauerstoff, deshalb glänzt es auch nach Jahren im Meer.'],
@@ -68,6 +69,7 @@ const TROPHIES: Record<string, { name: string; desc: string }> = {
   aalzahn: { name: 'Aalzahn', desc: 'Ein gebogener Fangzahn eines Schlammaals. Sammler in Ankerstadt zahlen gut dafür – später.' },
   quallenkern: { name: 'Quallenkern', desc: 'Pulsiert noch leise. Enthält Luciferin, den Stoff, der Quallen leuchten lässt.' },
   plundererflagge: { name: 'Plündererflagge', desc: 'Schwarzes Tuch, rote Sägezähne. Beweis eines gewonnenen Gefechts.' },
+  rostzahnsaebel: { name: 'Rostzahns Säbel', desc: 'Schartig, rostig, gefürchtet. Wer ihn besitzt, hat den Schrecken der Bucht versenkt.' },
   nebelmarke: { name: 'Nebelmarke', desc: 'Kühl und leicht wie Dunst. Der Nebelfahrer lässt sie fallen, wenn er zerfällt. Zehn davon rufen das Irrlicht an deinen Steg.' },
 };
 const BEASTS = [
@@ -583,7 +585,7 @@ export class Menu {
       ]],
       ['Rohstoffe', RES_ORDER.map((r) => ({ k: r, name: RES[r].name, n: fmt(p.res[r]), icon: iconRes(r), desc: RES[r].desc, from: RES[r].from, use: uses(r), rar: r === 'algen' ? 'uncommon' : 'common' }))],
       ['Munition', AMMO_ORDER.map((a) => ({ k: `ammo-${a}`, name: AMMO_DEFS[a].name, n: a === 'iron' ? '∞' : fmt(p.ammo[a]), icon: iconAmmo(a), desc: `${AMMO_DEFS[a].desc}`, from: a === 'iron' ? 'Immer an Bord' : 'Labor, Beute', use: AMMO_DEFS[a].effect, dim: !p.research[a], rar: a === 'iron' ? 'common' : a === 'fire' ? 'uncommon' : 'rare' }))],
-      ['Trophäen', Object.entries(TROPHIES).map(([k, t]) => ({ k, name: t.name, n: fmt(p.trophies[k] ?? 0), icon: iconTrophy(k), desc: t.desc, from: k === 'nebelmarke' ? 'Nebelfahrer (nachts)' : 'Seltene Beute, Elite-Gegner', use: k === 'nebelmarke' ? '10 Stück rufen das Irrlicht' : 'Sammlung', dim: !(p.trophies[k] > 0), rar: k === 'nebelmarke' ? 'legend' : 'epic' }))],
+      ['Trophäen', Object.entries(TROPHIES).map(([k, t]) => ({ k, name: t.name, n: fmt(p.trophies[k] ?? 0), icon: iconTrophy(k), desc: t.desc, from: k === 'nebelmarke' ? 'Nebelfahrer (nachts)' : k === 'rostzahnsaebel' ? 'Kapitän Rostzahn (bei den Ruinen)' : 'Seltene Beute, Elite-Gegner', use: k === 'nebelmarke' ? '10 Stück rufen das Irrlicht' : 'Sammlung', dim: !(p.trophies[k] > 0), rar: k === 'nebelmarke' || k === 'rostzahnsaebel' ? 'legend' : 'epic' }))],
     ];
     const all = groups.flatMap(([, l]) => l);
     const sel = all.find((x) => x.k === this.sel) ?? all[0];

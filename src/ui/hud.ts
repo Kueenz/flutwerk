@@ -82,6 +82,7 @@ export class Hud {
       e.tName.textContent = t.name;
       e.tframe.classList.toggle('elite', !!(t as Enemy).elite);
       e.tframe.classList.toggle('ghost', !!(t as Enemy).ghost);
+      e.tframe.classList.toggle('boss', !!(t as Enemy).boss);
       e.tLvl.textContent = String(t.level);
       e.tHp.style.width = `${Math.max(0, t.hp / t.maxHp) * 100}%`;
       e.tHpT.textContent = `${Math.max(0, Math.ceil(t.hp))} / ${t.maxHp}`;
@@ -105,6 +106,15 @@ export class Hud {
     e.slotRep.style.setProperty('--cd', String(c.repairCd / c.repairTime));
     e.slotHarp.classList.toggle('cooling', c.harpoonCd > 0);
     e.slotRep.classList.toggle('cooling', c.repairCd > 0);
+
+    // Boss-Balken oben in der Mitte
+    const boss = c.enemies.find((x) => x.boss && x.alive && (x.aggro || x === c.target) && Math.hypot(x.x - p.x, x.z - p.z) < 140);
+    const bb = $('bossBar');
+    if (!!boss !== !bb.hidden) bb.hidden = !boss;
+    if (boss) {
+      $('bossHp').style.width = `${Math.max(0, boss.hp / boss.maxHp) * 100}%`;
+      $('bossHpT').textContent = `${Math.max(0, Math.ceil(boss.hp)).toLocaleString('de-CH')} / ${boss.maxHp.toLocaleString('de-CH')}`;
+    }
 
     // Namensschilder über Gegnern (Schilder verschwundener Gegner entfernen)
     for (const en of c.enemies) this.plate(en, c, camera);
@@ -130,6 +140,7 @@ export class Hud {
       (pl.el.querySelector('.pl-n') as HTMLElement).innerHTML = `<b>${en.level}</b> ${en.name}`;
       pl.el.classList.toggle('elite', en.elite);
       pl.el.classList.toggle('ghost', en.ghost);
+      pl.el.classList.toggle('boss', en.boss);
     }
     const p = c.player;
     const d = Math.hypot(en.x - p.x, en.z - p.z);

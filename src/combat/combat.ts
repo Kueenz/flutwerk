@@ -9,7 +9,7 @@ import { Loot, LootContent } from './loot';
 import { PlayerUnit, Enemy, Serpent, Jelly, Raider, EnemyCtx } from './units';
 import { Unit, AmmoKind, DamageKind } from './types';
 import { Progress, Stats, computeStats, AMMO_DEFS, xpNext, EnemyKind, ResKey, ShipKey } from '../game/progress';
-import { HARBOR, SHIP_SPAWN } from '../world/layout';
+import { HARBOR, SHIP_SPAWN, RUIN_CRANE } from '../world/layout';
 import { rng } from '../noise';
 
 export interface CombatEvents {
@@ -95,6 +95,14 @@ export class Combat {
       if (e instanceof Raider) { this.group.add(e.wake.mesh); e.ship.fire = fx.sparks; }
       this.rollElite(e);
     }
+    // Zwischenboss bei den Ruinen
+    {
+      const bp = this.deepNear(RUIN_CRANE.x - 30, RUIN_CRANE.z + 40);
+      const boss = new Raider(bp.x, bp.z, 'fregatte', 'boss');
+      boss.ship.fire = fx.sparks;
+      this.enemies.push(boss);
+      this.group.add(boss.object3d, boss.wake.mesh);
+    }
     ship.fire = fx.sparks;
     // Mündungsblitz
     this.flash = new THREE.PointLight('#ffb060', 0, 30, 1.6);
@@ -170,7 +178,7 @@ export class Combat {
 
   /** Zufällig zur Elite machen (nachts häufiger) */
   private rollElite(e: Enemy) {
-    if (e.ghost) return;
+    if (e.ghost || e.boss) return;
     e.setElite(this.R() < 0.08 + this.night * 0.08);
   }
 
@@ -184,7 +192,7 @@ export class Combat {
       const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
       if (Math.abs(x) < 300 && Math.abs(z) < 300 && this.hm.heightAt(x, z) < -6 && !this.safe(x, z)) { pos = { x, z }; break; }
     }
-    const g = new Raider(pos.x, pos.z, 'irrlicht', true);
+    const g = new Raider(pos.x, pos.z, 'irrlicht', 'ghost');
     g.ship.fire = this.fx.sparks;
     this.enemies.push(g);
     this.group.add(g.object3d, g.wake.mesh);
@@ -423,26 +431,28 @@ export class Combat {
   private killed(e: Enemy) {
     e.kill();
     if (this.target === e) this.target = null;
-    e.respawnT = 35 + this.R() * 20;
-    const special = e.elite || e.ghost;
+    e.respawnT = e.boss ? 300 + this.R() * 120 : 35 + this.R() * 20;
+    const special = e.elite || e.ghost || e.boss;
     // Beute
     const gold = Math.round(e.gold[0] + this.R() * (e.gold[1] - e.gold[0]));
     const fireChance = e.kind === 'raider' ? 0.7 : 0.3;
     const r = (a: number, b: number) => Math.round((a + this.R() * (b - a)) * this.stats.resMul);
     const res: Partial<Record<ResKey, number>> = e.kind === 'jelly' ? { algen: r(1, 2), salz: r(0, 1) }
       : e.kind === 'serpent' ? { kalk: r(1, 2), salz: r(0, 1) } : { schwefel: r(2, 3), schrott: r(2, 3), salz: r(0, 1) };
-    if (special) for (const k of Object.keys(res) as ResKey[]) res[k] = (res[k] ?? 0) * 2 + 1;
+    if (special) for (const k of Object.keys(res) as ResKey[]) res[k] = (res[k] ?? 0) * 2 + 1 + (e.boss ? 3 : 0);
     const content: LootContent = {
       gold: Math.round(gold * this.stats.goldMul),
       fire: this.R() < fireChance ? 3 + Math.floor(this.R() * (e.kind === 'raider' ? 9 : 4)) : 0,
       glimmer: Math.round((e.ghost ? 15 : (e.kind === 'raider' ? 4 : e.kind === 'serpent' ? 2 : 1) * (e.elite ? 3 : 1)) * this.stats.glimmerMul),
       res,
-      trophy: e.ghost ? 'nebelmarke' : this.R() < (e.elite ? 1 : 0.35) ? (e.kind === 'jelly' ? 'quallenkern' : e.kind === 'serpent' ? 'aalzahn' : 'plundererflagge') : undefined,
+      trophy: e.boss ? 'rostzahnsaebel' : e.ghost ? 'nebelmarke' : this.R() < (e.elite ? 1 : 0.35) ? (e.kind === 'jelly' ? 'quallenkern' : e.kind === 'serpent' ? 'aalzahn' : 'plundererflagge') : undefined,
       trophyN: e.ghost ? 1 + (this.R() < 0.4 ? 1 : 0) : 1,
+      tier: e.boss ? 'boss' : e.ghost ? 'ghost' : e.elite ? 'elite' : undefined,
     };
     this.prog.kills[e.kind]++;
     this.onKill?.(e.kind, e);
     this.loot.spawn(e.x, e.z, content, e.kind === 'raider' || special);
+    if (e.boss) { this.prog.stats.bosses = (this.prog.stats.bosses ?? 0) + 1; this.ev.toast('Kapitän Rostzahn ist versenkt! Die Bucht atmet auf – seine Kiste treibt im Wasser.'); this.ev.shake(0.8); }
     if (e.ghost) this.prog.stats.ghosts++;
     else if (e.elite) this.prog.stats.elites++;
     if (e.ghost) this.ev.toast('Der Nebelfahrer zerfällt zu Nebel – er hinterlässt Nebelmarken!');
@@ -612,8 +622,22 @@ export class Combat {
     };
     for (const e of [...this.enemies]) {
       e.update(dt, ctx);
+      if (e.noRespawn && !e.alive && e.deathT > 7) { this.removeEnemy(e); continue; }
+      // Boss ruft bei halbem Rumpf Verstärkung
+      if (e.boss && e.alive && !e.calledHelp && e.hp < e.maxHp * 0.5) {
+        e.calledHelp = true;
+        for (const sgn of [-1, 1]) {
+          const pos = this.deepNear(e.x + sgn * 30, e.z - sgn * 20);
+          const h = new Raider(pos.x, pos.z, 'kutter');
+          h.noRespawn = true; h.aggro = true; h.name = 'Rostzahns Maat';
+          h.ship.fire = this.fx.sparks;
+          this.enemies.push(h);
+          this.group.add(h.object3d, h.wake.mesh);
+        }
+        this.ev.toast('Rostzahn hisst die Signalflagge – zwei Maate eilen zu Hilfe!');
+        this.ev.sound('elite');
+      }
       if (e.ghost) {
-        if (!e.alive && e.deathT > 7) { this.removeEnemy(e); continue; }
         if (e.alive && night < 0.15 && !e.aggro) { this.removeEnemy(e); this.ev.toast('Der Morgen vertreibt den Nebelfahrer'); continue; }
       }
       if (!e.alive && !e.noRespawn) {
@@ -712,10 +736,10 @@ export class Combat {
         this.group.add(m);
         return m;
       };
-      r = { warn: mk(this.ringGeo, '#ff4a2a'), aura: mk(this.auraGeo, e.ghost ? '#6fffe0' : '#ffd24a') };
+      r = { warn: mk(this.ringGeo, '#ff4a2a'), aura: mk(this.auraGeo, e.ghost ? '#6fffe0' : e.boss ? '#ff7a4a' : '#ffd24a') };
       this.rings.set(e.id, r);
     }
-    const base = e.kind === 'raider' ? 8.5 : e.radius * 1.6 + 1;
+    const base = e.kind === 'raider' ? (e instanceof Raider ? e.ship.halfL * 1.25 : 8.5) : e.radius * 1.6 + 1;
     r.warn.visible = e.alive && e.warn > 0;
     if (r.warn.visible) {
       const k = (t * 3) % 1;
@@ -723,7 +747,7 @@ export class Combat {
       r.warn.scale.setScalar(base * (1.25 - k * 0.3));
       (r.warn.material as THREE.MeshBasicMaterial).opacity = 0.45 + 0.5 * (1 - k);
     }
-    r.aura.visible = e.alive && (e.elite || e.ghost);
+    r.aura.visible = e.alive && (e.elite || e.ghost || e.boss);
     if (r.aura.visible) {
       r.aura.position.set(e.x, 0.36, e.z);
       r.aura.scale.setScalar(base * 1.1);

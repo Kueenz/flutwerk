@@ -73,6 +73,10 @@ export function iconTrophy(k: string) {
     <path d="M18 10 Q46 14 48 40 Q48 54 40 58 Q36 40 28 30 Q22 22 18 10 Z" fill="url(#${g})" stroke="#a89878" stroke-width="1.5"/><path d="M14 8 Q22 6 26 12" stroke="#6b4a2e" stroke-width="3" fill="none"/>`);
   if (k === 'quallenkern') return svg('0 0 64 64', `<defs><radialGradient id="${g}"><stop offset="0" stop-color="#fff"/><stop offset=".4" stop-color="#ff8ad0"/><stop offset="1" stop-color="#ff8ad0" stop-opacity="0"/></radialGradient></defs>
     <circle cx="32" cy="32" r="28" fill="url(#${g})"/><circle cx="32" cy="32" r="11" fill="#ffd0ee" stroke="#ff6ac0" stroke-width="2"/><path d="M26 30 q6 -6 12 0" stroke="#fff" stroke-width="2" fill="none"/>`);
+  if (k === 'rostzahnsaebel') return svg('0 0 64 64', `<defs><linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8e0d8"/><stop offset=".5" stop-color="#a8705a"/><stop offset="1" stop-color="#6a3a24"/></linearGradient></defs>
+    <path d="M14 50 Q22 30 46 8 Q50 6 52 9 Q30 34 22 54 Z" fill="url(#${g})" stroke="#4a2a1a" stroke-width="1.5"/>
+    <path d="M26 40 l3 2 M32 32 l3 2 M38 24 l3 2" stroke="#7a3a1a" stroke-width="2"/>
+    <path d="M10 46 L22 56" stroke="#c9a25a" stroke-width="5" stroke-linecap="round"/><path d="M8 58 L16 50" stroke="#5a3a24" stroke-width="5" stroke-linecap="round"/><circle cx="7" cy="59" r="3" fill="#c9a25a"/>`);
   if (k === 'nebelmarke') return svg('0 0 64 64', `<defs><radialGradient id="${g}"><stop offset="0" stop-color="#e8fff8"/><stop offset=".5" stop-color="#6fffe0"/><stop offset="1" stop-color="#1a8a7a"/></radialGradient><radialGradient id="${g}h"><stop offset="0" stop-color="#6fffe0" stop-opacity=".5"/><stop offset="1" stop-color="#6fffe0" stop-opacity="0"/></radialGradient></defs>
     <circle cx="32" cy="32" r="30" fill="url(#${g}h)"/><path d="M32 6 L54 32 L32 58 L10 32 Z" fill="url(#${g})" stroke="#bffff0" stroke-width="2"/>
     <path d="M22 30 q5 -6 10 0 t10 0 M22 38 q5 -6 10 0 t10 0" stroke="#0e4a44" stroke-width="2.5" fill="none" stroke-linecap="round"/>`);

@@ -317,6 +317,9 @@ details p { font-size: 14px; color: var(--paper); }
 .btn-log svg { width: 22px; height: 22px; fill: none; stroke: #1b1408; stroke-width: 1.8; }
 .btn-log .dotn { min-width: 20px; height: 20px; border-radius: 99px; background: #c94a32; color: #fff; display: grid; place-items: center; font-size: 12px; padding: 0 5px; }
 .btn-log .dotn[hidden] { display: none; }
+.btn-log.harbor { animation: logh 1.8s ease-in-out infinite; }
+.btn-log.harbor::before { content: '⚓'; font-size: 15px; margin-right: -2px; }
+@keyframes logh { 50% { box-shadow: 0 3px 0 #6b5020, 0 0 0 4px rgba(255, 220, 140, 0.35), 0 8px 26px rgba(214, 178, 106, 0.55); } }
 
 
 /* ============================================================ Politur */

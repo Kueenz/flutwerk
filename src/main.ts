@@ -495,8 +495,21 @@ async function start(saved: Saved = {}) {
   const focus = new THREE.Vector3();
 
   let sailAcc = 0;
+  let wasHarbor = combat.safe(ship.x, ship.z), harborT = 0;
+  $('btnLog').classList.toggle('harbor', wasHarbor);
   const simulate = (dt: number) => {
     t += dt;
+    harborT += dt;
+    if (harborT > 0.4) {
+      harborT = 0;
+      const inH = ship.alive && combat.safe(ship.x, ship.z);
+      if (inH !== wasHarbor) {
+        wasHarbor = inH;
+        $('btnLog').classList.toggle('harbor', inH);
+        if (inH) toast('Willkommen in Ankerstadt – Werft, Labor und Kneipe sind offen (B)');
+        syncNames();
+      }
+    }
     if (ship.alive && !menu.isOpen) { sailAcc += ship.speed * dt; if (sailAcc >= 20) { onQuest?.('sail', Math.floor(sailAcc)); sailAcc -= Math.floor(sailAcc); } }
     U.uTime.value = t;
     U.uCloudTime.value = t;
@@ -572,7 +585,7 @@ async function start(saved: Saved = {}) {
     // Seekarte (jedes zweite Bild reicht) und Ton
     if ((mapTick = (mapTick + 1) % 2) === 0) {
       minimap.draw(ship.x, ship.z, ship.heading, rig.yaw, (glimmer as any).items.map((g: any) => ({ x: g.x, z: g.z, kind: g.kind, alive: g.state === 'alive' })), ship.target, t,
-        combat.enemies.filter((en) => en.alive).map((en) => ({ x: en.x, z: en.z, hostile: en.aggro, raider: en.kind === 'raider', target: en === combat.target, elite: en.elite, ghost: en.ghost })));
+        combat.enemies.filter((en) => en.alive).map((en) => ({ x: en.x, z: en.z, hostile: en.aggro, raider: en.kind === 'raider', target: en === combat.target, elite: en.elite, ghost: en.ghost, boss: en.boss })));
     }
     sound.update(ship.speed / ship.maxSpeed, mood.night, combat.target || combat.enemies.some((en) => en.alive && en.aggro) ? 1 : 0);
 
