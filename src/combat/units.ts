@@ -91,6 +91,12 @@ export abstract class Enemy implements Unit {
   warn = 0;
   /** Trefferblitz (Sekunden) */
   flashT = 0;
+  /** Mehrspieler: vom Server gesteuert (keine eigene KI) */
+  puppet = false;
+  foeId = 0;
+  /** Server-Flags: Aal schnappt zu, Plünderer feuert an Steuerbord */
+  netLunge = false;
+  netSide = 1;
   hitFlash() { this.flashT = 0.16; }
   protected base = { hp: 100, xp: 40, gold: [10, 20] as [number, number], level: 1, name: '' };
   x: number; z: number;
@@ -116,6 +122,8 @@ export abstract class Enemy implements Unit {
   hitTest(x: number, z: number, pad: number) { return Math.hypot(x - this.x, z - this.z) <= this.radius + pad; }
   kill() { this.alive = false; this.deathT = 0; this.aggro = false; this.burning = 0; this.hooked = 0; this.corroded = 0; this.chilled = 0; }
   revive() { this.alive = true; this.hp = this.maxHp; this.x = this.spawnX; this.z = this.spawnZ; this.deathT = 0; this.warn = 0; this.object3d.visible = true; }
+  /** Mehrspieler: an der vom Server gemeldeten Stelle wieder auftauchen */
+  netRevive(x: number, z: number, h: number) { this.revive(); this.x = x; this.z = z; this.heading = h; }
   /** Grundwerte merken (einmal nach dem Aufbau) */
   protected remember() { this.base = { hp: this.maxHp, xp: this.xp, gold: [...this.gold] as [number, number], level: this.level, name: this.name }; }
   /** Elite an- oder abschalten: mehr Leben, mehr Schaden, mehr Beute */
@@ -226,6 +234,7 @@ export class Serpent extends Enemy {
     this.windup = 0;
     this.pts.forEach((p, i) => p.set(this.x, 0, this.z - i * 1.15));
   }
+  netRevive(x: number, z: number, h: number) { super.netRevive(x, z, h); this.pts.forEach((p, i) => p.set(x - Math.sin(h) * i * 1.15, 0, z - Math.cos(h) * i * 1.15)); }
   private size = 1;
   private windup = 0;
   protected applySize(k: number) { this.size = k; this.segs.forEach((s) => s.scale.setScalar(k)); this.radius = 2.4 * k; }
@@ -245,6 +254,11 @@ export class Serpent extends Enemy {
     this.biteCd -= dt;
     this.hooked = Math.max(0, this.hooked - dt);
     this.lunge = Math.max(0, this.lunge - dt);
+    if (this.puppet) {
+      // Position kommt vom Server; nur Aufbäumen und Zuschnappen darstellen
+      this.windup = this.warn > 0 ? 0.3 : 0;
+      if (this.netLunge && this.lunge <= 0) this.lunge = 0.5;
+    } else {
     const d = this.sense(ctx, 34, 95);
     if (this.aggro) {
       const p = ctx.player;
@@ -274,6 +288,7 @@ export class Serpent extends Enemy {
       if (this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + dt * 15);
     }
     void d;
+    }
     // Körper folgt dem Kopf wie eine Kette
     this.pts[0].set(this.x, 0, this.z);
     for (let i = 1; i < this.pts.length; i++) {
@@ -354,6 +369,7 @@ export class Jelly extends Enemy {
     this.object3d.scale.setScalar(this.size);
     this.hooked = Math.max(0, this.hooked - dt);
     this.shotCd -= dt;
+    if (!this.puppet) {
     const d = this.sense(ctx, 30, 70);
     const p = ctx.player;
     if (this.aggro) {
@@ -375,6 +391,7 @@ export class Jelly extends Enemy {
       this.ph += dt * 0.15;
       this.steer(dt, this.spawnX + Math.cos(this.ph) * 10, this.spawnZ + Math.sin(this.ph * 1.3) * 10, 2, 0.8, ctx);
       if (this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + dt * 12);
+    }
     }
     // Pulsieren
     const pulse = Math.sin(t * 2.4 + this.ph);
@@ -455,13 +472,23 @@ export class Raider extends Enemy {
     this.ship.respawn(this.spawnX, this.spawnZ, Math.random() * 6);
     this.ship.onSunk = () => { this.sunk = true; };
   }
+  netRevive(x: number, z: number, h: number) { super.netRevive(x, z, h); this.ship.respawn(x, z, h); }
 
   update(dt: number, ctx: EnemyCtx) {
     const s = this.ship;
     this.broadside.update(dt);
     this.hooked = Math.max(0, this.hooked - dt);
     s.burning = this.burning;
-    if (this.alive) {
+    s.puppet = this.puppet;
+    if (this.puppet) {
+      // Position vom Server: aufs Schiff übertragen; Lunten glimmen, wenn gleich gefeuert wird
+      s.x = this.x; s.z = this.z; s.heading = this.heading; s.speed = Math.hypot(this.vx, this.vz);
+      s.maxSpeed = Math.max(12.5, s.speed);
+      if (this.alive && this.warn > 0 && (this.fuseT += dt) > 0.05) {
+        this.fuseT = 0;
+        for (const m of s.muzzles(this.netSide)) ctx.sparks.emit({ x: m.x, y: m.y + 0.2, z: m.z, vy: 1.5, vx: (Math.random() - 0.5), vz: (Math.random() - 0.5), max: 0.35, s0: 0.9, s1: 0.2, r: 3, g: 1.2, b: 0.3, a: 1, fadeIn: 0.02 });
+      }
+    } else if (this.alive) {
       const d = this.sense(ctx, 46, 110);
       const p = ctx.player;
       s.holding = true;
@@ -510,7 +537,7 @@ export class Raider extends Enemy {
     s.hp = this.hp;
     s.maxHp = this.maxHp;
     s.update(dt, ctx.t, ctx.hm, ctx.lamps, ctx.smoke, ctx.spray);
-    this.x = s.x; this.z = s.z; this.vx = s.velX; this.vz = s.velZ; this.heading = s.heading;
+    if (!this.puppet) { this.x = s.x; this.z = s.z; this.vx = s.velX; this.vz = s.velZ; this.heading = s.heading; }
     this.wake.update(dt, s.x, s.z, s.heading, this.alive ? s.speed / s.maxSpeed : 0, s.sternOffset);
     if (!this.alive) {
       this.deathT += dt;

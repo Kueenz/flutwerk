@@ -1,7 +1,7 @@
 // Nachrichten zwischen Spiel und Server (JSON über WebSocket).
 import type { ShipKind, ShotAmmo } from './rules';
 
-export const PROTO = 1;
+export const PROTO = 2;
 export const MAX_PLAYERS = 20;
 export const SNAP_HZ = 12;
 export const STATE_HZ = 12;
@@ -25,8 +25,9 @@ export type ClientMsg =
   | { t: 'hello'; v: number; info: PlayerInfo }
   | { t: 'info'; info: PlayerInfo }
   | ({ t: 'st' } & PlayerState)
-  | { t: 'fire'; side: number; target: number; ammo: ShotAmmo; dmg: number; range: number; reload: number }
-  | { t: 'harpoon'; target: number; dmg: number; hold: number }
+  /** target = Spieler-ID, foe = Gegner-ID (eins von beiden) */
+  | { t: 'fire'; side: number; target?: number; foe?: number; ammo: ShotAmmo; dmg: number; range: number; reload: number; burn?: number; beast?: number }
+  | { t: 'harpoon'; target?: number; foe?: number; dmg: number; hold: number }
   | { t: 'sunk'; by: number | null }
   | { t: 'chat'; text: string }
   | { t: 'ping'; c: number };
@@ -39,9 +40,14 @@ export type ServerMsg =
   | { t: 'join'; id: number; info: PlayerInfo }
   | { t: 'leave'; id: number }
   | { t: 'info'; id: number; info: PlayerInfo }
-  | { t: 'snap'; time: number; p: [number, number, number, number, number, number, number, number][] }
-  | { t: 'shot'; from: number; kind: 'ball' | 'fire' | 'harpoon'; ammo: ShotAmmo; p0: [number, number, number]; p1: [number, number, number]; dur: number; delay: number; target: number }
-  | { t: 'hit'; from: number; to: number; dmg: number; ammo: ShotAmmo | 'harpoon'; x: number; z: number; hold?: number }
+  /** e: Gegner [id, Art, x, z, Kurs, Fahrt, hp, maxHp, Flags, Stufe, Schiffsbauplan] · hour: Tageszeit · storm: 0..1 */
+  | { t: 'snap'; time: number; p: [number, number, number, number, number, number, number, number][]; e?: number[][]; hour?: number; storm?: number }
+  /** from < 0: ein Gegner (−ID) */
+  | { t: 'shot'; from: number; kind: 'ball' | 'fire' | 'harpoon' | 'spit'; ammo: ShotAmmo; p0: [number, number, number]; p1: [number, number, number]; dur: number; delay: number; target: number }
+  | { t: 'hit'; from: number; to: number; dmg: number; ammo: ShotAmmo | 'harpoon' | 'spit' | 'bite'; x: number; z: number; hold?: number }
+  | { t: 'ehit'; id: number; from: number; dmg: number; crit: boolean; x: number; z: number }
+  | { t: 'ekill'; id: number; kind: FoeKind; level: number; xp: number; gold: [number, number]; elite: boolean; ghost: boolean; boss: boolean; escort: boolean; x: number; z: number; by: number[]; killer: number }
+  | { t: 'event'; text: string }
   | { t: 'sunk'; id: number; by: number | null; bounty: { gold: number; xp: number } | null }
   | { t: 'chat'; from: number; name: string; text: string }
   | { t: 'sys'; text: string }
@@ -50,3 +56,10 @@ export type ServerMsg =
 
 /** Kopfgeld für das Versenken eines Spielers dieser Stufe */
 export const bounty = (level: number) => ({ gold: 80 + level * 25, xp: 60 + level * 30 });
+
+// --- Gegner in der gemeinsamen Welt ------------------------------------------
+export type FoeKind = 'jelly' | 'serpent' | 'raider';
+export const FOE_CODE: Record<FoeKind, number> = { jelly: 0, serpent: 1, raider: 2 };
+export const FOE_KIND: FoeKind[] = ['jelly', 'serpent', 'raider'];
+export const DESIGN_LIST: ShipKind[] = ['floss', 'kutter', 'schoner', 'fregatte', 'panzerbarke', 'irrlicht'];
+export const FoeFlag = { alive: 1, elite: 2, ghost: 4, boss: 8, warn: 16, lunge: 32, burn: 64, escort: 128, starboard: 256 } as const;

@@ -25,6 +25,22 @@ async function main() {
   }
   console.log('sehen andere:', (await Promise.all([A, B, C].map(count))).join(', '), '(erwartet 2, 2, 2)');
 
+  // ruhigen Platz fern aller Gegner suchen (seit Meilenstein 3b greifen die gemeinsamen Gegner wirklich an)
+  await A.waitForTimeout(1500);
+  const spot = await A.evaluate(() => {
+    const f = window.__fw, foes = f.combat.enemies;
+    let best = null, bd = 0;
+    for (let x = -260; x <= 260; x += 10) for (let z = -260; z <= 260; z += 10) {
+      if (f.combat.safe(x, z) || f.combat.hm.heightAt(x, z) > -6 || f.combat.hm.heightAt(x + 20, z) > -6 || f.combat.hm.heightAt(x, z - 30) > -6) continue;
+      const d = Math.min(...foes.map((e) => Math.min(Math.hypot(e.x - x, e.z - z), Math.hypot(e.spawnX - x, e.spawnZ - z))));
+      if (d > bd) { bd = d; best = [x, z]; }
+    }
+    return { at: best, abstand: Math.round(bd) };
+  });
+  console.log('ruhiger Platz:', JSON.stringify(spot));
+  const go = (p, dx, dz) => p.evaluate(([x, z]) => { const f = window.__fw; f.ship.x = x; f.ship.z = z; f.ship.heading = 0; f.ship.speed = 0; f.ship.target = null; f.ship.hp = f.ship.maxHp; f.step(0.1); }, [spot.at[0] + dx, spot.at[1] + dz]);
+  await go(A, 0, 0); await go(B, 20, 0); await go(C, 0, -30);
+
   // Chat
   await A.evaluate(() => window.__fw.net.send({ t: 'chat', text: 'Ahoi <b>zusammen</b>!' }));
   await B.waitForTimeout(1500);

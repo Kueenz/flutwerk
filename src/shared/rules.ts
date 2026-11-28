@@ -37,7 +37,8 @@ export function broadsideAim(sx: number, sz: number, heading: number, tx: number
   const { lx, lz } = toLocal(sx, sz, heading, tx, tz);
   const d = Math.hypot(lx, lz) || 1;
   const side = lx >= 0 ? 1 : -1;
-  return { side, inArc: Math.abs(lx) / d >= ARC_SIN, inRange: d <= range, dist: d };
+  // wie im Spiel: höchstens ~41° von der Querachse (|lz|/d <= 0.66)
+  return { side, inArc: Math.abs(lz) / d <= ARC_SIN, inRange: d <= range, dist: d, lz: Math.abs(lz) / d };
 }
 
 /** Punkt im Rumpf (Ellipse) eines Schiffs? */

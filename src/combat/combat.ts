@@ -264,12 +264,12 @@ export class Combat {
     const tip = ship.bowTip();
     let tx = tip.x + ship.forwardX * 30, tz = tip.z + ship.forwardZ * 30;
     const t = this.target;
-    if (t && t.alive && (t as { netId?: number }).netId) {
+    if (t && t.alive && ((t as { netId?: number }).netId || (t as Enemy).foeId)) {
       // anderer Spieler: der Server wirft die Harpune
       const { lx, lz } = ship.toLocal(t.x, t.z);
       const d = Math.hypot(lx, lz);
       if (lz > 0 && Math.abs(lx) / d < 0.5 && d < 36) {
-        const why = this.netBlock?.(t);
+        const why = (t as Enemy).foeId ? null : this.netBlock?.(t);
         if (why) { this.harpoonCd = 0; this.ev.toast(why); return; }
         this.onNetHarpoon?.(t);
         this.ev.sound('harpoon');
@@ -370,11 +370,11 @@ export class Combat {
   }
 
   /** Mehrspieler: Geschoss eines Spielers darstellen (Treffer meldet der Server separat) */
-  netShot(kind: 'ball' | 'fire' | 'harpoon', ammo: string, p0: number[], p1: number[], dur: number, delay: number, rope?: () => THREE.Vector3) {
+  netShot(kind: 'ball' | 'fire' | 'harpoon' | 'spit', ammo: string, p0: number[], p1: number[], dur: number, delay: number, rope?: () => THREE.Vector3, foe = false) {
     const dist = Math.hypot(p1[0] - p0[0], p1[2] - p0[2]);
     this.projectiles.fire({
-      kind, faction: 'rival', owner: this.player, p0: new THREE.Vector3(p0[0], p0[1], p0[2]), p1: new THREE.Vector3(p1[0], p1[1], p1[2]),
-      arc: kind === 'harpoon' ? 0.6 : 1.4 + dist * 0.07, dur, dmg: 0, burn: 0, dmgKind: kind === 'harpoon' ? 'harpoon' : 'ball', tint: ammo, visual: true, delay, rope,
+      kind, faction: foe ? 'enemy' : 'rival', owner: this.player, p0: new THREE.Vector3(p0[0], p0[1], p0[2]), p1: new THREE.Vector3(p1[0], p1[1], p1[2]),
+      arc: kind === 'harpoon' ? 0.6 : kind === 'spit' ? 3.5 : 1.4 + dist * 0.07, dur, dmg: 0, burn: 0, dmgKind: kind === 'harpoon' ? 'harpoon' : kind === 'spit' ? 'spit' : 'ball', tint: ammo, visual: true, delay, rope,
     });
   }
 
@@ -382,14 +382,53 @@ export class Combat {
   pvpHit(from: number, dmg: number, ammo: string, x: number, z: number, hold?: number) {
     const p = this.player;
     if (!p.alive) return;
-    this.lastPvp = { id: from, at: this.time };
+    if (from > 0) this.lastPvp = { id: from, at: this.time };
     const kind = (ammo === 'harpoon' ? 'harpoon' : ammo === 'iron' ? 'ball' : ammo) as DamageKind;
     this.damage(p, dmg, kind, null, x, p.aimY, z);
     if (ammo === 'fire') p.burning = Math.max(p.burning, 5);
     if (ammo === 'acid') p.corroded = 6;
     if (ammo === 'frost' || ammo === 'harpoon') p.chilled = Math.max(p.chilled, ammo === 'harpoon' ? (hold ?? 3) : 3);
-    this.splinters(x, 1.4, z);
-    this.ev.sound('hit');
+    if (ammo === 'bite') { this.splash(x, z, 0.8); this.ev.sound('bite'); }
+    else if (ammo === 'spit') this.ev.sound('hit', 0.7);
+    else { this.splinters(x, 1.4, z); this.ev.sound('hit'); }
+  }
+
+  /** Mehrspieler: Treffer an einem Gegner der gemeinsamen Welt zeigen */
+  foeHit(e: Enemy, dmg: number, crit: boolean, mine: boolean, x: number, z: number) {
+    e.hitFlash();
+    if (e.isCreature) this.ichor(e, x, e.aimY + 0.5, z, 10);
+    else this.splinters(x, e.aimY + 0.6, z);
+    if (!mine) return;
+    this.prog.stats.hits++;
+    if (crit) {
+      this.ev.number(x, e.aimY + 3, z, `${dmg}!`, 'crit');
+      this.ev.sound('crit', 0.8);
+      this.onEvent?.('crit');
+      this.prog.stats.crits = (this.prog.stats.crits ?? 0) + 1;
+    } else this.ev.number(x, e.aimY + 2.5, z, `-${dmg}`, 'dmg');
+    this.ev.sound('hit', 0.7);
+  }
+
+  /** Mehrspieler: Gegner kommen vom Server – lokale Gegner beiseitelegen bzw. zurückholen */
+  private offline: Enemy[] | null = null;
+  get netMode() { return this.offline !== null; }
+  setNetFoes(list: Enemy[] | null) {
+    if (list && !this.offline) {
+      this.offline = [...this.enemies];
+      for (const e of this.offline) { this.group.remove(e.object3d); if (e instanceof Raider) this.group.remove(e.wake.mesh); const r = this.rings.get(e.id); if (r) { r.warn.visible = r.aura.visible = false; } }
+      this.enemies.length = 0;
+      this.target = null;
+    }
+    if (list) {
+      // Liste der Marionetten übernehmen (Objekte gehören dem Netz-Verwalter)
+      for (const e of [...this.enemies]) if (!list.includes(e)) this.removeEnemy(e);
+      for (const e of list) if (!this.enemies.includes(e)) { this.enemies.push(e); this.group.add(e.object3d); if (e instanceof Raider) this.group.add(e.wake.mesh); }
+    } else if (this.offline) {
+      for (const e of [...this.enemies]) this.removeEnemy(e);
+      for (const e of this.offline) { this.enemies.push(e); this.group.add(e.object3d); if (e instanceof Raider) this.group.add(e.wake.mesh); }
+      this.offline = null;
+      this.target = null;
+    }
   }
 
   /** Mehrspieler: Treffer an einem anderen Spieler zeigen */
@@ -511,6 +550,26 @@ export class Combat {
     e.kill();
     if (this.target === e) this.target = null;
     e.respawnT = e.boss ? 300 + this.R() * 120 : 35 + this.R() * 20;
+    this.reward(e, true);
+  }
+
+  /** Mehrspieler: der Server meldet einen besiegten Gegner – Beute nur für Beteiligte */
+  netKill(e: Enemy, mine: boolean) {
+    if (e.alive) e.kill();
+    if (this.target === e) this.target = null;
+    this.reward(e, mine);
+  }
+
+  /** Effekt für alle; Beute, Erfahrung und Zähler nur, wenn ich beteiligt war */
+  private reward(e: Enemy, mine: boolean) {
+    if (!mine) {
+      for (let k = 0; k < 30; k++) {
+        const a = this.R() * Math.PI * 2, sp = 3 + this.R() * 8;
+        this.fx.sparks.emit({ x: e.x, y: 1, z: e.z, vx: Math.cos(a) * sp, vy: 3 + this.R() * 7, vz: Math.sin(a) * sp, grav: 9, drag: 1.2, max: 0.8, s0: 0.9, s1: 0.1, r: 3, g: 1.8, b: 0.6, a: 1, fadeIn: 0.01 });
+      }
+      this.splash(e.x, e.z, 1.4);
+      return;
+    }
     const special = e.elite || e.ghost || e.boss;
     // Beute
     const gold = Math.round(e.gold[0] + this.R() * (e.gold[1] - e.gold[0]));
@@ -622,7 +681,7 @@ export class Combat {
     this.time += dt;
     this.night = night;
     // Nebelfahrer: nachts gelegentlich, bei Tag verschwindet er
-    if (night > 0.6) {
+    if (night > 0.6 && !this.netMode) {
       this.ghostT -= dt;
       if (this.ghostT <= 0) { this.ghostT = 150 + this.R() * 120; this.spawnGhost(); }
     }
@@ -654,7 +713,7 @@ export class Combat {
 
     // Feuer an Bord und an Gegnern
     for (const u of [p as Unit, ...this.enemies]) {
-      if (!u.alive || u.burning <= 0) continue;
+      if (!u.alive || u.burning <= 0 || (u as Enemy).puppet) continue;
       if (u !== p) u.burning -= dt;
       const acc = (this.burnTick.get(u.id) ?? 0) + dt;
       if (acc >= 1) {
@@ -672,7 +731,9 @@ export class Combat {
     if (p.alive && this.target) {
       const aim = p.broadside.aim(p.ship, this.target.x, this.target.z);
       if (aim.inArc && aim.inRange && p.broadside.ready(aim.side)) {
-        if ((this.target as { netId?: number }).netId) {
+        if ((this.target as Enemy).foeId) {
+          p.broadside.fired(aim.side); this.netVolley(aim.side); this.onNetFire?.(aim.side, this.target);
+        } else if ((this.target as { netId?: number }).netId) {
           // anderer Spieler: nur feuern, wenn PvP erlaubt ist; über Treffer entscheidet der Server
           const why = this.netBlock?.(this.target);
           if (why) { if (this.time > this.denyT) { this.denyT = this.time + 6; this.ev.toast(why); } }
@@ -708,6 +769,7 @@ export class Combat {
     };
     for (const e of [...this.enemies]) {
       e.update(dt, ctx);
+      if (e.puppet) { this.updateRings(e, t); continue; }
       if (e.noRespawn && !e.alive && e.deathT > 7) { this.removeEnemy(e); continue; }
       // Boss ruft bei halbem Rumpf Verstärkung
       if (e.boss && e.alive && !e.calledHelp && e.hp < e.maxHp * 0.5) {
@@ -735,10 +797,11 @@ export class Combat {
     }
 
     // Zusammenstösse: Schiffe gleiten nicht durcheinander, schnelle Treffer rammen
-    if (p.alive) this.collide(dt);
+    if (p.alive && !this.netMode) this.collide(dt);
 
     // Geschosse
-    this.projectiles.update(dt, [p, ...this.enemies], (i) => this.onImpact(i));
+    // Marionetten (Mehrspieler) werden nur vom Server getroffen
+    this.projectiles.update(dt, [p, ...this.enemies.filter((e) => !e.puppet)], (i) => this.onImpact(i));
     this.loot.update(dt, t, p.x, p.z, p.alive, this.fx.sparks);
 
     // Zielring und Feuerfächer

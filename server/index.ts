@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { PROTO, MAX_PLAYERS, SNAP_HZ, PlayerInfo, PlayerState, ClientMsg, ServerMsg, bounty } from '../src/shared/protocol';
 import { ShipKind, SHIP_DIMS, CANNONS, inSafe, PVP_MIN_LEVEL, broadsideAim, hullHit, lead, toLocal, BALL_SPEED, HARPOON_SPEED, ARC_SIN } from '../src/shared/rules';
+import { World, Foe, Sailor } from './world';
 
 const PORT = Number(process.env.PORT || 2567);
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -31,7 +32,25 @@ const now = () => Date.now();
 class Room {
   players = new Map<number, Player>();
   private pending: Pending[] = [];
-  constructor(readonly no: number) {}
+  readonly world: World;
+  constructor(readonly no: number) {
+    // gemeinsame Welt: Gegner, Uhr, Wetter
+    this.world = new World({
+      shot: (from, kind, p0, p1, dur, delay, target) => this.broadcast({ t: 'shot', from, kind, ammo: 'iron', p0, p1, dur, delay, target }),
+      hitPlayer: (from, to, dmg, ammo, x, z) => this.broadcast({ t: 'hit', from, to, dmg, ammo, x, z }),
+      hitFoe: (id, from, dmg, crit, x, z) => this.broadcast({ t: 'ehit', id, from, dmg, crit, x: +x.toFixed(2), z: +z.toFixed(2) }),
+      killFoe: (f, by, killer) => this.broadcast({ t: 'ekill', id: f.id, kind: f.kind, level: f.level, xp: f.xp, gold: f.gold, elite: f.elite, ghost: f.ghost, boss: f.boss, escort: f.escort, x: f.x, z: f.z, by, killer }),
+      say: (text) => { this.broadcast({ t: 'event', text }); this.broadcast({ t: 'sys', text }); },
+    });
+  }
+  /** Spieler, wie die Welt sie sieht */
+  sailors(): Sailor[] {
+    const t = now();
+    return [...this.players.values()].map((p) => {
+      const age = Math.min(0.3, (t - p.lastSt) / 1000);
+      return { id: p.id, x: p.st.x + p.vx * age, z: p.st.z + p.vz * age, h: p.st.h, vx: p.vx, vz: p.vz, alive: p.st.alive, level: p.info.level, ship: (SHIPS.has(p.info.ship) ? p.info.ship : 'kutter') as ShipKind };
+    });
+  }
 
   get full() { return this.players.size >= MAX_PLAYERS; }
 
@@ -116,8 +135,64 @@ class Room {
     }
   }
 
+  /** Breitseite auf einen Gegner der gemeinsamen Welt */
+  private fireFoe(p: Player, m: Extract<ClientMsg, { t: 'fire' }>) {
+    const f = this.world.foes.find((x) => x.id === m.foe);
+    if (!f || !f.alive || !p.st.alive) return;
+    const side = m.side === -1 ? -1 : 1;
+    const range = clampN(m.range, 20, 70, 40);
+    const reload = clampN(m.reload, 1.4, 6, 3);
+    const t = now();
+    if (t < p.reload[side]) return;
+    const aim = broadsideAim(p.st.x, p.st.z, p.st.h, f.x, f.z, range + 8);
+    if (aim.side !== side || aim.lz > ARC_SIN + 0.15 || !aim.inRange) return;
+    p.reload[side] = t + reload * 850;
+    const kind = (SHIPS.has(p.info.ship) ? p.info.ship : 'kutter') as ShipKind;
+    const guns = CANNONS[kind];
+    const per = clampN(m.dmg, 1, 400, 34) * clampN(m.beast, 1, 1.05, 1) * 3 / guns.length;
+    const ammo = ['iron', 'fire', 'acid', 'lime', 'frost'].includes(m.ammo) ? m.ammo : 'iron';
+    const burn = clampN(m.burn, 0, 10, 6);
+    const dims = SHIP_DIMS[kind];
+    const s = Math.sin(p.st.h), c = Math.cos(p.st.h);
+    guns.forEach((cz, i) => {
+      const lx = side * (dims.hb + 0.6), lz = cz;
+      const mx = p.st.x + lx * c + lz * s, mz = p.st.z - lx * s + lz * c;
+      const vx = Math.sin(f.h) * f.speed, vz = Math.cos(f.h) * f.speed;
+      const a = lead(mx, mz, f.x, f.z, vx, vz, BALL_SPEED);
+      const dist = Math.hypot(a.x - mx, a.z - mz);
+      const spread = (0.5 + dist * 0.022) * Math.sqrt(Math.random()), ang = Math.random() * Math.PI * 2;
+      const ix = a.x + Math.cos(ang) * spread, iz = a.z + Math.sin(ang) * spread;
+      const dur = Math.max(0.25, dist / BALL_SPEED), delay = i * 0.07;
+      this.broadcast({ t: 'shot', from: p.id, kind: ammo === 'fire' ? 'fire' : 'ball', ammo, p0: [mx, 1.05, mz], p1: [ix, f.kind === 'raider' ? 1.3 : 0.8, iz], dur, delay, target: -f.id });
+      const dmg = per * (0.9 + Math.random() * 0.2);
+      this.pending.push({ at: t + (delay + dur) * 1000, fn: () => { if (this.world.hits(f, ix, iz, 0.45)) this.world.damage(f, p.id, dmg, ammo, ix, iz, burn); } });
+    });
+  }
+
+  private harpoonFoe(p: Player, m: Extract<ClientMsg, { t: 'harpoon' }>) {
+    const f = this.world.foes.find((x) => x.id === m.foe);
+    if (!f || !f.alive || !p.st.alive) return;
+    const t = now();
+    if (t < p.harpoonAt) return;
+    const { lx, lz } = toLocal(p.st.x, p.st.z, p.st.h, f.x, f.z);
+    const d = Math.hypot(lx, lz);
+    if (lz <= 0 || Math.abs(lx) / (d || 1) > 0.55 || d > 40) return;
+    p.harpoonAt = t + 2400;
+    const kind = (SHIPS.has(p.info.ship) ? p.info.ship : 'kutter') as ShipKind;
+    const tipZ = SHIP_DIMS[kind].hl + 2.5;
+    const sx = p.st.x + Math.sin(p.st.h) * tipZ, sz = p.st.z + Math.cos(p.st.h) * tipZ;
+    const a = lead(sx, sz, f.x, f.z, Math.sin(f.h) * f.speed, Math.cos(f.h) * f.speed, HARPOON_SPEED);
+    const dur = Math.hypot(a.x - sx, a.z - sz) / HARPOON_SPEED;
+    this.broadcast({ t: 'shot', from: p.id, kind: 'harpoon', ammo: 'iron', p0: [sx, 2.2, sz], p1: [a.x, 0.8, a.z], dur, delay: 0, target: -f.id });
+    // Harpune: Wesen 120, Schiffe 55 (der Spieler schickt den Wert für Wesen; Schiffe nehmen weniger)
+    const base = clampN(m.dmg, 10, 600, 120) * (f.kind === 'raider' ? 55 / 120 : 1);
+    const hold = clampN(m.hold, 1, 6, 3);
+    this.pending.push({ at: t + dur * 1000, fn: () => { if (this.world.hits(f, a.x, a.z, 0.9)) this.world.damage(f, p.id, base, 'harpoon', a.x, a.z, 0, hold); } });
+  }
+
   private fire(p: Player, m: Extract<ClientMsg, { t: 'fire' }>) {
-    const b = this.players.get(m.target);
+    if (typeof m.foe === 'number') { this.fireFoe(p, m); return; }
+    const b = this.players.get(m.target ?? -1);
     if (!b || b === p) return;
     const block = this.pvpBlock(p, b);
     if (block) { this.send(p, { t: 'deny', reason: block }); return; }
@@ -127,7 +202,7 @@ class Room {
     const t = now();
     if (t < p.reload[side]) return;
     const aim = broadsideAim(p.st.x, p.st.z, p.st.h, b.st.x, b.st.z, range + 6);
-    if (aim.side !== side || Math.abs(toLocal(p.st.x, p.st.z, p.st.h, b.st.x, b.st.z).lx) / (aim.dist || 1) < ARC_SIN - 0.12 || !aim.inRange) return;
+    if (aim.side !== side || aim.lz > ARC_SIN + 0.15 || !aim.inRange) return;
     p.reload[side] = t + reload * 850;
     const kind = (SHIPS.has(p.info.ship) ? p.info.ship : 'kutter') as ShipKind;
     const guns = CANNONS[kind];
@@ -161,7 +236,8 @@ class Room {
   }
 
   private harpoon(p: Player, m: Extract<ClientMsg, { t: 'harpoon' }>) {
-    const b = this.players.get(m.target);
+    if (typeof m.foe === 'number') { this.harpoonFoe(p, m); return; }
+    const b = this.players.get(m.target ?? -1);
     if (!b || b === p) return;
     const block = this.pvpBlock(p, b);
     if (block) { this.send(p, { t: 'deny', reason: block }); return; }
@@ -189,6 +265,12 @@ class Room {
     } });
   }
 
+  /** Welt weiterrechnen (auch ohne Spieler läuft die Uhr) */
+  step(dt: number) {
+    this.world.tick(dt);
+    this.world.update(dt, this.sailors());
+  }
+
   tick() {
     const t = now();
     const due = this.pending.filter((q) => q.at <= t);
@@ -198,7 +280,8 @@ class Room {
 
   snapshot() {
     if (!this.players.size) return;
-    this.broadcast({ t: 'snap', time: now(), p: [...this.players.values()].map((p) => [p.id, +p.st.x.toFixed(2), +p.st.z.toFixed(2), +p.st.h.toFixed(3), +p.st.s.toFixed(2), Math.round(p.st.hp), Math.round(p.st.mhp), p.st.alive ? 1 : 0]) });
+    this.broadcast({ t: 'snap', time: now(), p: [...this.players.values()].map((p) => [p.id, +p.st.x.toFixed(2), +p.st.z.toFixed(2), +p.st.h.toFixed(3), +p.st.s.toFixed(2), Math.round(p.st.hp), Math.round(p.st.mhp), p.st.alive ? 1 : 0]),
+      e: this.world.snap(), hour: +this.world.hour.toFixed(3), storm: +this.world.storm.toFixed(3) });
   }
 }
 
@@ -254,6 +337,12 @@ wss.on('connection', (ws) => {
 });
 
 setInterval(() => { for (const r of rooms) r.tick(); }, 25);
+let lastStep = now();
+setInterval(() => {
+  const t = now(), dt = Math.min(0.1, (t - lastStep) / 1000);
+  lastStep = t;
+  for (const r of rooms) r.step(dt);
+}, 50);
 setInterval(() => { for (const r of rooms) r.snapshot(); }, 1000 / SNAP_HZ);
 
 http.listen(PORT, () => log(`Flutwerk-Server läuft auf Port ${PORT} (Spiel: http://localhost:${PORT}/, WebSocket: /ws)`));

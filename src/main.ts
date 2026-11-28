@@ -28,6 +28,8 @@ import { checkAchievements } from './game/achievements';
 import { Net } from './net/net';
 import { Remotes } from './net/remotes';
 import { MpUi } from './net/mpui';
+import { NetFoes } from './net/foes';
+import type { Enemy } from './combat/units';
 import type { PlayerInfo } from './shared/protocol';
 import { inSafe, PVP_MIN_LEVEL } from './shared/rules';
 import { AMMO_DEFS } from './game/progress';
@@ -326,6 +328,9 @@ async function start(saved: Saved = {}) {
   const remotes = new Remotes(net, { smoke, spray, sparks });
   scene.add(remotes.group);
   const mp = new MpUi(net);
+  const foes = new NetFoes(net, { sparks });
+  // Uhr und Wetter der gemeinsamen Welt (vom Server)
+  const world = { hour: -1, storm: 0, at: 0 };
   let netName = '';
   const myInfo = (): PlayerInfo => ({ name: netName || mp.name || 'Kapitän', ship: prog.ship === 'floss' ? 'kutter' : prog.ship, sail: prog.sail, level: prog.level, tag: guildTag() ?? null, armor: combat.stats.armor });
   let infoKey = '';
@@ -335,7 +340,7 @@ async function start(saved: Saved = {}) {
   net.onStatus = (st, why) => {
     mp.status(st, why);
     if (st === 'online') toast(`Mehrspieler: online in Raum ${net.room} – ${net.remotes.size + 1} Kapitäne auf See`);
-    if (st !== 'online') remotes.clear();
+    if (st !== 'online') { remotes.clear(); foes.clear(); combat.setNetFoes(null); if (world.hour >= 0) { world.hour = -1; dayNight.running = true; stormNext = 240 + Math.random() * 240; } }
   };
   combat.extraTargets = () => remotes.list();
   combat.netBlock = (u) => {
@@ -344,20 +349,47 @@ async function start(saved: Saved = {}) {
     if (inSafe(ship.x, ship.z) || inSafe(u.x, u.z)) return 'Im Hafen von Ankerstadt wird nicht geschossen';
     return null;
   };
-  combat.onNetFire = (side, u) => net.send({ t: 'fire', side, target: (u as unknown as { netId: number }).netId, ammo: combat.ammo, dmg: AMMO_DEFS[combat.ammo].dmg * combat.stats.dmgMul, range: combat.stats.range, reload: combat.stats.reload });
-  combat.onNetHarpoon = (u) => net.send({ t: 'harpoon', target: (u as unknown as { netId: number }).netId, dmg: 55 * combat.stats.harpoonMul, hold: combat.stats.harpoonHold });
+  const myState = () => ({ x: ship.x, z: ship.z, h: ship.heading, s: ship.speed, hp: ship.hp, mhp: ship.maxHp, alive: ship.alive });
+  combat.onNetFire = (side, u) => {
+    net.flush(myState());
+    const foe = (u as Enemy).foeId;
+    const base = { side, ammo: combat.ammo, dmg: AMMO_DEFS[combat.ammo].dmg * combat.stats.dmgMul, range: combat.stats.range, reload: combat.stats.reload };
+    if (foe) net.send({ t: 'fire', ...base, foe, burn: combat.stats.burnTime, beast: combat.stats.beast[(u as Enemy).kind] ?? 1 });
+    else net.send({ t: 'fire', ...base, target: (u as unknown as { netId: number }).netId });
+  };
+  combat.onNetHarpoon = (u) => {
+    net.flush(myState());
+    const foe = (u as Enemy).foeId;
+    if (foe) net.send({ t: 'harpoon', foe, dmg: 120 * combat.stats.harpoonMul * (combat.stats.beast[(u as Enemy).kind] ?? 1), hold: combat.stats.harpoonHold });
+    else net.send({ t: 'harpoon', target: (u as unknown as { netId: number }).netId, dmg: 55 * combat.stats.harpoonMul, hold: combat.stats.harpoonHold });
+  };
   net.onMsg = (m) => {
     switch (m.t) {
+      case 'snap':
+        if (m.e) { foes.apply(m.e, m.time); if (!combat.netMode || foes.changed) { foes.changed = false; combat.setNetFoes(foes.list()); } }
+        if (typeof m.hour === 'number') { world.hour = m.hour; world.storm = m.storm ?? 0; world.at = performance.now(); }
+        break;
       case 'shot': {
+        const foeShot = m.from < 0;
         const src = m.from === net.myId ? ship : remotes.byNet(m.from)?.ship;
-        combat.netShot(m.kind, m.ammo, m.p0, m.p1, m.dur, m.delay, m.kind === 'harpoon' && src ? () => src.bowTip() : undefined);
-        if (m.from !== net.myId && m.delay === 0) soundRef?.sfx(m.kind === 'harpoon' ? 'harpoon' : 'cannon', Math.max(0.1, 1 - Math.hypot(m.p0[0] - ship.x, m.p0[2] - ship.z) / 120));
+        combat.netShot(m.kind, m.ammo, m.p0, m.p1, m.dur, m.delay, m.kind === 'harpoon' && src ? () => src.bowTip() : undefined, foeShot);
+        const vol = Math.max(0.1, 1 - Math.hypot(m.p0[0] - ship.x, m.p0[2] - ship.z) / 120);
+        if (m.from !== net.myId && (m.delay === 0 || (foeShot && m.delay <= 0.06))) soundRef?.sfx(m.kind === 'harpoon' ? 'harpoon' : m.kind === 'spit' ? 'spit' : 'cannon', vol);
         break;
       }
       case 'hit':
         if (m.to === net.myId) combat.pvpHit(m.from, m.dmg, m.ammo, m.x, m.z, m.hold);
         else { const u = remotes.byNet(m.to); if (u) combat.remoteHit(u, m.dmg, m.from === net.myId, m.x, m.z); }
         break;
+      case 'ehit': { const e = foes.get(m.id); if (e) combat.foeHit(e, m.dmg, m.crit, m.from === net.myId, m.x, m.z); break; }
+      case 'ekill': {
+        const e = foes.get(m.id);
+        if (!e) break;
+        Object.assign(e, { x: m.x, z: m.z, xp: m.xp, gold: m.gold, level: m.level, elite: m.elite, ghost: m.ghost, boss: m.boss });
+        combat.netKill(e, m.by.includes(net.myId));
+        break;
+      }
+      case 'event': toast(m.text); break;
       case 'sunk': {
         const who = m.id === net.myId ? 'Du' : net.remotes.get(m.id)?.info.name ?? '?';
         const by = m.by === net.myId ? 'dir' : m.by ? net.remotes.get(m.by)?.info.name : null;
@@ -636,6 +668,14 @@ async function start(saved: Saved = {}) {
     U.uTime.value = t;
     U.uCloudTime.value = t;
 
+    // Mehrspieler: Uhr und Wetter kommen vom Server
+    if (net.online && world.hour >= 0) {
+      dayNight.running = false;
+      dayNight.hour = (world.hour + (performance.now() - world.at) / 60000) % 24;
+      stormLeft = 0; stormNext = 1e9;
+      storm += Math.sign(world.storm - storm) * Math.min(Math.abs(world.storm - storm), dt / 3);
+    }
+    if (net.online) foes.update(dt);
     // Wetter
     if (stormLeft > 0) stormLeft -= dt;
     else if ((stormNext -= dt) <= 0) {
@@ -643,7 +683,7 @@ async function start(saved: Saved = {}) {
       toast('Der Himmel verdunkelt sich – ein Sturm zieht auf! Elite-Gegner wagen sich hervor.');
     }
     const stormGoal = stormLeft > 0 ? 1 : 0;
-    storm += Math.sign(stormGoal - storm) * Math.min(Math.abs(stormGoal - storm), dt / 14);
+    if (!(net.online && world.hour >= 0)) storm += Math.sign(stormGoal - storm) * Math.min(Math.abs(stormGoal - storm), dt / 14);
     SEA.amp = 1 + storm * 1.15;
     U.uWaveAmp.value = SEA.amp;
     dayNight.storm = storm;
@@ -690,7 +730,7 @@ async function start(saved: Saved = {}) {
         const lp = combat.lastPvp;
         net.send({ t: 'sunk', by: lp && combat.pvpRecent() ? lp.id : null });
       }
-      net.update(dt, { x: ship.x, z: ship.z, h: ship.heading, s: ship.speed, hp: ship.hp, mhp: ship.maxHp, alive: ship.alive });
+      net.update(dt, myState());
     }
     wasAliveNet = ship.alive;
     U.uShip.value.set(ship.x, ship.z, ship.heading, ship.speed / ship.maxSpeed);

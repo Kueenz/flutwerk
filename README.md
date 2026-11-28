@@ -3,7 +3,7 @@
 Browser-Schiffs-MMO (Prototyp) in einer versunkenen Welt nach der «Grossen Flut».
 Alles ist aus Code gebaut: Three.js (3D im Browser), TypeScript, Vite.
 
-**Stand:** Meilenstein 3a – Mehrspieler-Grundgerüst auf dem polierten Kampf-Prototyp (Meilenstein 2).
+**Stand:** Meilenstein 3b – gemeinsame Welt im Mehrspieler: Gegner, Tageszeit und Wetter laufen auf dem Server.
 
 - Breitseiten-Kampf gegen Schlammaale, Leuchtquallen und Plünderer; Harpune; fünf Munitionsarten mit eigener Chemie
 - Warnzeichen vor gegnerischen Angriffen, Einschlagsmarken zum Ausweichen, Volltreffer, Rammen (Panzerbarke mit Stahlbug)
@@ -22,7 +22,7 @@ npm run dev
 
 Dann http://localhost:5173 öffnen.
 
-## Mehrspieler (Meilenstein 3a)
+## Mehrspieler (Meilenstein 3)
 
 Der Server liefert das Spiel aus und verbindet bis zu 20 Spieler pro Raum (WebSocket unter `/ws`).
 
@@ -40,7 +40,9 @@ Dann http://localhost:2567 öffnen – für einen Test zwei Fenster nebeneinande
 
 **Regeln:** PvP überall ausser im Hafen von Ankerstadt, erst ab Stufe 3 (Neulingsschutz). Der Server prüft Winkel, Reichweite und Nachladen und entscheidet jeden Treffer beim Aufschlag – ausweichen geht. Wer einen Spieler versenkt, bekommt ein Kopfgeld. Enter öffnet den Chat.
 
-**Noch nicht gemeinsam:** Gegner, Beute und Glimmer gibt es vorerst für jeden Spieler einzeln (kommt mit Meilenstein 3b). Spielstand und Fortschritt liegen weiterhin im Browser.
+**Gemeinsame Welt (3b):** Gegner, Elite-Gegner, Nebelfahrer, Kapitän Rostzahn samt Maaten, Tageszeit und Sturm rechnet der Server – alle sehen dieselben Gegner und jagen sie gemeinsam. Wer innerhalb der letzten 30 Sekunden Schaden gemacht hat, bekommt beim Sieg seine eigene Beute und Erfahrung. Gegner greifen den nächsten Spieler an; ihre Treffer entscheidet ebenfalls der Server.
+
+**Noch lokal:** Glimmer, Glimmerschwarm, Aufträge und der ganze Spielstand liegen im eigenen Browser (der Server prüft den Fortschritt nicht – für Tests unter Freunden reicht das).
 
 ## Bauen
 
@@ -72,6 +74,8 @@ node scripts/to-artifact.cjs
 - `scripts/ghost.cjs`, `scripts/boss.cjs`: Nebelfahrer, Elite-Gegner und Zwischenboss im Test
 - `scripts/menushots.cjs`: Screenshots aller Logbuch-Reiter
 - `scripts/mptest.cjs`: drei Spieler gegen den lokalen Server – sehen, Chat, PvP-Treffer, Neulingsschutz, Kopfgeld (vorher `npm run server`)
+- `scripts/coop.cjs`: zwei Spieler jagen gemeinsam einen Server-Gegner – gleiche Position, Treffer, Beute für beide, Uhr synchron
+- `scripts/wsprobe.mjs`: kurzer Verbindungstest (Gegner, Uhr, Sturm aus den Schnappschüssen)
 - `scripts/playthrough.cjs`: Autopilot spielt einige Minuten (Kampf, Aufträge, Logbuch, Nacht, Geist, Schwarm, Boss)
 - `scripts/music.cjs`: rendert die Musik offline als WAV und misst die Pegel
 - URL-Parameter für Tests: `fresh`, `demo`, `ship=fregatte`, `fight=raider`, `ghost`, `elite`, `storm`, `swarm`, `menu=werft`
@@ -87,4 +91,4 @@ node scripts/to-artifact.cjs
 - `src/ui/` – Seekarte, Ton, Musik, Kampf-HUD, Crew-Sprüche
 - `src/net/` – Verbindung, andere Spieler (Interpolation, Namensschilder), Mehrspieler-Oberfläche und Chat
 - `src/shared/` – Regeln und Nachrichten, die Spiel und Server gemeinsam nutzen
-- `server/` – Mehrspieler-Server (Node, WebSocket)
+- `server/` – Mehrspieler-Server (Node, WebSocket) und gemeinsame Welt (`server/world.ts`: Gegner-KI, Uhr, Wetter)

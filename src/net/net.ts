@@ -121,6 +121,9 @@ export class Net {
     else this.offset = o > this.offset ? this.offset + (o - this.offset) * 0.05 : this.offset + (o - this.offset) * 0.3;
   }
 
+  /** Zustand sofort senden (z. B. direkt vor einem Schuss, damit der Server die aktuelle Lage prüft) */
+  flush(st: PlayerState) { if (this.online) { this.stateT = 0; this.send({ t: 'st', ...st }); } }
+
   /** eigenen Zustand regelmässig senden */
   update(dt: number, st: PlayerState) {
     if (!this.online) return;
