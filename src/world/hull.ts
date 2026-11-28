@@ -122,12 +122,16 @@ export function deckTexture() {
   return t;
 }
 
-export function sailTexture(emblem: boolean, seed = 5) {
+export interface SailLook { top: string; bottom: string; stripe: string; patch: string[]; emblem: 'flutwerk' | 'raider' }
+export const SAIL_PLAYER: SailLook = { top: '#f4ead2', bottom: '#e3d4b2', stripe: 'rgba(42,138,135,0.75)', patch: ['#d8c39a', '#cdb7a0'], emblem: 'flutwerk' };
+export const SAIL_RAIDER: SailLook = { top: '#c47a58', bottom: '#8f4c38', stripe: 'rgba(30,22,20,0.8)', patch: ['#7a4a3a', '#a0704a'], emblem: 'raider' };
+
+export function sailTexture(emblem: boolean, seed = 5, look: SailLook = SAIL_PLAYER) {
   const R = rng(seed);
   return canvasTexture(256, 256, (ctx) => {
     const g = ctx.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, '#f4ead2');
-    g.addColorStop(1, '#e3d4b2');
+    g.addColorStop(0, look.top);
+    g.addColorStop(1, look.bottom);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 256, 256);
     ctx.fillStyle = 'rgba(150,120,80,0.25)';
@@ -135,14 +139,26 @@ export function sailTexture(emblem: boolean, seed = 5) {
     // Flicken
     for (let k = 0; k < 2; k++) {
       const x = 20 + R() * 180, y = 30 + R() * 170, w = 30 + R() * 26, h = 26 + R() * 24;
-      ctx.fillStyle = k === 0 ? '#d8c39a' : '#cdb7a0';
+      ctx.fillStyle = look.patch[k % 2];
       ctx.fillRect(x, y, w, h);
       ctx.strokeStyle = 'rgba(110,80,50,0.6)';
       ctx.setLineDash([3, 3]);
       ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
       ctx.setLineDash([]);
     }
-    if (emblem) {
+    if (emblem && look.emblem === 'raider') {
+      // Plünderer: schwarzes Sägeblatt
+      ctx.fillStyle = '#1e1614';
+      ctx.beginPath();
+      for (let k = 0; k <= 24; k++) {
+        const a = (k / 24) * Math.PI * 2, r = k % 2 ? 50 : 62;
+        const x = 128 + Math.cos(a) * r, y = 122 + Math.sin(a) * r;
+        if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.fill();
+      ctx.fillStyle = '#c94a32';
+      ctx.beginPath(); ctx.arc(128, 122, 20, 0, Math.PI * 2); ctx.fill();
+    } else if (emblem) {
       ctx.fillStyle = '#2a8a87';
       ctx.beginPath();
       ctx.arc(128, 122, 58, 0, Math.PI * 2);
@@ -174,7 +190,7 @@ export function sailTexture(emblem: boolean, seed = 5) {
     ctx.lineWidth = 6;
     ctx.strokeRect(3, 3, 250, 250);
     if (!emblem) {
-      ctx.fillStyle = 'rgba(42,138,135,0.75)';
+      ctx.fillStyle = look.stripe;
       ctx.fillRect(0, 196, 256, 16);
     }
     ctx.fillStyle = 'rgba(120,90,60,0.12)';
@@ -182,8 +198,17 @@ export function sailTexture(emblem: boolean, seed = 5) {
   }, false);
 }
 
-export function flagTexture() {
+export function flagTexture(kind: 'flutwerk' | 'raider' = 'flutwerk') {
   return canvasTexture(64, 40, (ctx) => {
+    if (kind === 'raider') {
+      ctx.fillStyle = '#1e1614';
+      ctx.fillRect(0, 0, 64, 40);
+      ctx.fillStyle = '#c94a32';
+      ctx.beginPath();
+      for (let x = 0; x <= 64; x += 8) { ctx.lineTo(x, 16); ctx.lineTo(x + 4, 24); }
+      ctx.lineTo(64, 40); ctx.lineTo(0, 40); ctx.fill();
+      return;
+    }
     ctx.fillStyle = '#2a8a87';
     ctx.fillRect(0, 0, 64, 40);
     ctx.fillStyle = '#f4ead2';

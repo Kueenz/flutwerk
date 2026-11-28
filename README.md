@@ -3,7 +3,7 @@
 Browser-Schiffs-MMO (Prototyp) in einer versunkenen Welt nach der «Grossen Flut».
 Alles ist aus Code gebaut: Three.js (3D im Browser), TypeScript, Vite.
 
-**Stand:** Meilenstein 1 – Grafik-Prototyp (Bucht, Wasser-Shader, Tag/Nacht, Schiff per Klick, Glimmer).
+**Stand:** Meilenstein 2 – Kampf-Prototyp: Breitseiten-Kampf gegen Schlammaale, Leuchtquallen und Plünderer, Harpune, Brandkugeln, Beute, Gold, Erfahrung und Stufen.
 
 ## Starten
 
@@ -29,15 +29,20 @@ node scripts/to-artifact.cjs
 - Gedrückt halten und ziehen: Schiff folgt der Maus
 - WASD / Pfeiltasten: direkt steuern
 - Mausrad: Zoom · Q/E oder rechte Maustaste: Kamera drehen
-- T: Zeit anhalten · 1–4: Tageszeit · M: Ton · H: Oberfläche ausblenden
+- Klick auf einen Gegner: Ziel erfassen – die Kanonen feuern automatisch, sobald das Ziel seitlich in einer Breitseite liegt
+- Leertaste: Harpune (nach vorne) · 1/2: Eisen-/Brandkugeln · R: Reparatur · Tab: nächstes Ziel · Esc: Ziel lösen
+- T: Zeit anhalten · M: Ton · H: Oberfläche ausblenden
 
 ## Testhilfen
 
 - `scripts/shot.cjs`: Screenshots per Playwright (URL-Parameter `hour`, `zoom`, `x`, `z`, `tx`, `tz`, `warp`, `ui=0`, `paused=1`)
+- `scripts/fight.cjs`: simuliert Gefechte gegen alle drei Gegnertypen und gibt das Ergebnis aus
+- `scripts/scenario.cjs`: Screenshots von Harpune, Beute und Untergang
 - `scripts/strictpow.cjs`: emuliert GPU-Verhalten (`pow` mit negativer Basis = NaN) und prüft, dass das Bild nicht schwarz wird
 
 ## Aufbau
 
 - `src/gfx/` – Wasser, Kielwasser, Wellen, Partikel, Tag/Nacht, Nachbearbeitung, Kamera
 - `src/world/` – Höhenkarte, Gelände, Vegetation, Hafenstadt, Wahrzeichen, Schiff, Glimmer, Leben
-- `src/ui/` – Seekarte, Ton
+- `src/combat/` – Kampfsystem, Geschosse, Gegner (KI), Beute
+- `src/ui/` – Seekarte, Ton, Kampf-HUD

@@ -1,0 +1,509 @@
+// Kampfsystem: Zielerfassung, Breitseiten, Harpune, Schaden, Beute, Erfahrung, Untergang.
+import * as THREE from 'three';
+import { Ship } from '../world/ship';
+import { Heightmap } from '../world/heightmap';
+import { Particles } from '../gfx/particles';
+import { U } from '../gfx/uniforms';
+import { Projectiles, Impact, leadAim } from './projectiles';
+import { Loot, LootContent } from './loot';
+import { PlayerUnit, Enemy, Serpent, Jelly, Raider, EnemyCtx } from './units';
+import { Unit, AmmoKind, AMMO, DamageKind } from './types';
+import { HARBOR, SHIP_SPAWN } from '../world/layout';
+import { rng } from '../noise';
+
+export interface CombatEvents {
+  number: (x: number, y: number, z: number, text: string, kind: 'dmg' | 'hurt' | 'gold' | 'xp' | 'heal' | 'info') => void;
+  shake: (amount: number) => void;
+  sound: (name: 'cannon' | 'splash' | 'hit' | 'harpoon' | 'bite' | 'spit' | 'kill' | 'level' | 'repair' | 'sink', vol?: number) => void;
+  toast: (text: string) => void;
+  died: () => void;
+  respawned: () => void;
+  levelUp: (level: number) => void;
+}
+
+interface Pending { at: number; fn: () => void }
+
+const SAFE = { x: HARBOR.x - 8, z: HARBOR.z, r: 58 };
+const SPAWNS: { kind: 'serpent' | 'jelly' | 'raider'; x: number; z: number }[] = [
+  { kind: 'jelly', x: 20, z: -20 },
+  { kind: 'jelly', x: 60, z: 40 },
+  { kind: 'jelly', x: -20, z: -105 },
+  { kind: 'jelly', x: 120, z: 20 },
+  { kind: 'serpent', x: 30, z: 75 },
+  { kind: 'serpent', x: 85, z: -20 },
+  { kind: 'serpent', x: -70, z: -100 },
+  { kind: 'raider', x: 110, z: -70 },
+  { kind: 'raider', x: 150, z: 100 },
+];
+
+export class Combat {
+  readonly group = new THREE.Group();
+  readonly player: PlayerUnit;
+  readonly enemies: Enemy[] = [];
+  readonly projectiles: Projectiles;
+  readonly loot = new Loot();
+  target: Unit | null = null;
+  ammo: AmmoKind = 'iron';
+  fireAmmo = 12;
+  gold = 0;
+  xp = 0;
+  dmgMul = 1;
+  harpoonCd = 0;
+  readonly harpoonTime = 6;
+  repairCd = 0;
+  readonly repairTime = 25;
+  repairing = 0;
+  private pending: Pending[] = [];
+  private time = 0;
+  private flash: THREE.PointLight;
+  private ring: THREE.Mesh;
+  private ringMat: THREE.MeshBasicMaterial;
+  private arcs: THREE.Group;
+  private arcMats: THREE.ShaderMaterial[] = [];
+  private splashI = 0;
+  private burnTick = new Map<number, number>();
+  private R = rng(4242);
+  onGlimmer?: (n: number) => void;
+
+  constructor(ship: Ship, private hm: Heightmap, private fx: { sparks: Particles; smoke: Particles; spray: Particles; debris: Particles }, private ev: CombatEvents) {
+    this.player = new PlayerUnit(ship);
+    this.projectiles = new Projectiles(fx.smoke, fx.sparks);
+    this.group.add(this.projectiles.group, this.loot.group);
+    this.loot.onPickup = (c, x, y, z) => this.pickup(c, x, y, z);
+    // Gegner an tiefen Stellen verteilen
+    for (const s of SPAWNS) {
+      const p = this.deepNear(s.x, s.z);
+      const e = s.kind === 'serpent' ? new Serpent(p.x, p.z) : s.kind === 'jelly' ? new Jelly(p.x, p.z) : new Raider(p.x, p.z);
+      this.enemies.push(e);
+      this.group.add(e.object3d);
+      if (e instanceof Raider) { this.group.add(e.wake.mesh); e.ship.fire = fx.sparks; }
+    }
+    ship.fire = fx.sparks;
+    // Mündungsblitz
+    this.flash = new THREE.PointLight('#ffb060', 0, 30, 1.6);
+    this.group.add(this.flash);
+    // Zielring
+    this.ringMat = new THREE.MeshBasicMaterial({ color: '#ff6a4a', transparent: true, opacity: 0.85, depthWrite: false });
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.14, 12, 1, 0.18, Math.PI / 2 - 0.36), this.ringMat);
+    for (let k = 1; k < 4; k++) this.ring.add(new THREE.Mesh(new THREE.RingGeometry(1.0, 1.14, 12, 1, k * (Math.PI / 2) + 0.18, Math.PI / 2 - 0.36), this.ringMat));
+    this.ring.rotation.x = -Math.PI / 2;
+    this.ring.renderOrder = 41;
+    this.ring.visible = false;
+    this.group.add(this.ring);
+    // Feuerbereiche der Breitseiten (Fächer auf dem Wasser)
+    this.arcs = new THREE.Group();
+    for (const side of [1, -1]) {
+      const g = new THREE.RingGeometry(6.5, this.player.broadside.range, 32, 4, side > 0 ? -0.72 : Math.PI - 0.72, 1.44);
+      g.rotateX(-Math.PI / 2);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uColor: { value: new THREE.Color('#7fffd4') }, uA: { value: 0.1 }, uR: { value: this.player.broadside.range } },
+        vertexShader: /* glsl */ `varying float vR; void main(){ vR = length(position.xz); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: /* glsl */ `
+          uniform vec3 uColor; uniform float uA; uniform float uR; varying float vR;
+          void main(){
+            float edge = smoothstep(uR - 0.9, uR - 0.2, vR) * (1.0 - smoothstep(uR - 0.2, uR, vR));
+            float body = (1.0 - smoothstep(6.0, uR * 0.55, vR)) * 0.22;
+            gl_FragColor = vec4(uColor, (body + edge * 1.6) * uA);
+            #include <colorspace_fragment>
+          }`,
+        transparent: true, depthWrite: false,
+      });
+      this.arcMats.push(mat);
+      const m = new THREE.Mesh(g, mat);
+      m.renderOrder = 6;
+      this.arcs.add(m);
+    }
+    this.arcs.visible = false;
+    this.group.add(this.arcs);
+  }
+
+  get xpNext() { return Math.round(100 * Math.pow(this.player.level, 1.5)); }
+  safe(x: number, z: number) { return Math.hypot(x - SAFE.x, z - SAFE.z) < SAFE.r; }
+
+  private deepNear(x: number, z: number) {
+    for (let r = 0; r < 60; r += 3) {
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2;
+        const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+        if (this.hm.heightAt(px, pz) < -6 && !this.safe(px, pz)) return { x: px, z: pz };
+      }
+    }
+    return { x, z };
+  }
+
+  // --- Spieleraktionen ---------------------------------------------------
+  lock(u: Unit | null) {
+    this.target = u && u.alive ? u : null;
+  }
+
+  /** Nächstes Ziel in Reichweite durchschalten (Tab) */
+  cycleTarget() {
+    const p = this.player;
+    const list = this.enemies.filter((e) => e.alive && Math.hypot(e.x - p.x, e.z - p.z) < 90)
+      .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+    if (!list.length) { this.target = null; return; }
+    const i = this.target ? list.indexOf(this.target as Enemy) : -1;
+    this.target = list[(i + 1) % list.length];
+  }
+
+  selectAmmo(a: AmmoKind) {
+    if (a === 'fire' && this.fireAmmo <= 0) { this.ev.toast('Keine Brandkugeln – Plünderer und Monster lassen welche fallen'); return; }
+    this.ammo = a;
+  }
+
+  harpoon() {
+    const p = this.player, ship = p.ship;
+    if (!p.alive || this.harpoonCd > 0) return;
+    this.harpoonCd = this.harpoonTime;
+    const tip = ship.bowTip();
+    let tx = tip.x + ship.forwardX * 30, tz = tip.z + ship.forwardZ * 30;
+    const t = this.target;
+    if (t && t.alive) {
+      const { lx, lz } = ship.toLocal(t.x, t.z);
+      const d = Math.hypot(lx, lz);
+      if (lz > 0 && Math.abs(lx) / d < 0.5 && d < 36) {
+        const a = leadAim(tip.x, tip.z, t, 70);
+        tx = a.x; tz = a.z;
+      }
+    }
+    const dist = Math.hypot(tx - tip.x, tz - tip.z);
+    this.projectiles.fire({
+      kind: 'harpoon', faction: 'player', owner: p, p0: tip, p1: new THREE.Vector3(tx, 0.8, tz), arc: 0.6, dur: dist / 70,
+      dmg: 0, burn: 0, dmgKind: 'harpoon', rope: () => ship.bowTip(),
+    });
+    this.ev.sound('harpoon');
+  }
+
+  repair() {
+    const p = this.player;
+    if (!p.alive || this.repairCd > 0) return;
+    if (p.hp >= p.maxHp) { this.ev.toast('Das Schiff ist unbeschädigt'); return; }
+    this.repairCd = this.repairTime;
+    this.repairing = 5;
+    p.ship.burning = 0;
+    this.ev.sound('repair');
+    this.ev.toast('Reparatur läuft …');
+  }
+
+  // --- Feuern ------------------------------------------------------------
+  private fireBroadside(ship: Ship, side: number, target: Unit, owner: Unit, isPlayer: boolean) {
+    const kind: AmmoKind = isPlayer ? this.ammo : 'iron';
+    if (isPlayer && kind === 'fire') {
+      this.fireAmmo--;
+      if (this.fireAmmo <= 0) { this.fireAmmo = 0; this.ammo = 'iron'; this.ev.toast('Brandkugeln verbraucht – zurück zu Eisen'); }
+    }
+    const muzzles = ship.muzzles(side);
+    const out = new THREE.Vector3(Math.cos(ship.heading) * side, 0, -Math.sin(ship.heading) * side);
+    muzzles.forEach((m, i) => {
+      this.pending.push({ at: this.time + i * 0.07 + (isPlayer ? 0 : 0.05), fn: () => {
+        if (!owner.alive) return;
+        const mp = ship.muzzles(side)[i];
+        const a = leadAim(mp.x, mp.z, target, 46);
+        const dist = Math.hypot(a.x - mp.x, a.z - mp.z);
+        const spread = (isPlayer ? 0.5 + dist * 0.022 : 0.8 + dist * 0.036) * Math.sqrt(this.R());
+        const ang = this.R() * Math.PI * 2;
+        const ix = a.x + Math.cos(ang) * spread, iz = a.z + Math.sin(ang) * spread;
+        const base = isPlayer ? AMMO[kind].dmg * this.dmgMul : 26;
+        this.projectiles.fire({
+          kind: kind === 'fire' ? 'fire' : 'ball', faction: owner.faction, owner, p0: mp, p1: new THREE.Vector3(ix, target.aimY, iz),
+          arc: 1.4 + dist * 0.07, dur: Math.max(0.25, dist / 46), dmg: Math.round(base * (0.9 + this.R() * 0.2)), burn: isPlayer ? AMMO[kind].burn : 0,
+          dmgKind: kind === 'fire' ? 'fire' : 'ball',
+        });
+        // Mündungsfeuer und Pulverdampf
+        this.fx.sparks.emit({ x: mp.x, y: mp.y, z: mp.z, vx: out.x * 6, vz: out.z * 6, max: 0.14, s0: 3.2, s1: 1.2, r: 3, g: 1.8, b: 0.6, a: 1, fadeIn: 0.01 });
+        for (let k = 0; k < 5; k++) {
+          const sp = 3 + this.R() * 4;
+          this.fx.smoke.emit({ x: mp.x, y: mp.y, z: mp.z, vx: out.x * sp + (this.R() - 0.5) * 1.5 + ship.velX * 0.5, vy: 0.6 + this.R(), vz: out.z * sp + (this.R() - 0.5) * 1.5 + ship.velZ * 0.5,
+            drag: 1.6, max: 1.8 + this.R(), s0: 1.0, s1: 3.8, r: 0.86, g: 0.85, b: 0.82, a: 0.5, fadeIn: 0.03 });
+        }
+        this.flash.position.copy(mp);
+        this.flash.intensity = 70;
+        if (i === 0) {
+          ship.kick(-side);
+          this.ev.sound('cannon', isPlayer ? 1 : this.volumeAt(mp.x, mp.z));
+          if (isPlayer) this.ev.shake(0.12);
+        }
+      } });
+    });
+  }
+
+  private volumeAt(x: number, z: number) {
+    const d = Math.hypot(x - this.player.x, z - this.player.z);
+    return Math.max(0, 1 - d / 120);
+  }
+
+  // --- Schaden -----------------------------------------------------------
+  private damage(u: Unit, n: number, kind: DamageKind, from: Unit | null, x: number, y: number, z: number) {
+    if (!u.alive) return;
+    n = Math.max(1, Math.round(n));
+    if (u === this.player) {
+      const died = this.player.ship.damage(n);
+      this.ev.number(x, y + 2.5, z, `-${n}`, 'hurt');
+      this.ev.shake(Math.min(0.7, 0.15 + n / 90));
+      if (died) this.playerDied();
+      return;
+    }
+    const e = u as Enemy;
+    e.hp -= n;
+    if (from === this.player && !this.safe(this.player.x, this.player.z)) e.aggro = true;
+    this.ev.number(x, y + 2.5, z, `-${n}`, 'dmg');
+    if (e.hp <= 0) this.killed(e);
+  }
+
+  private onImpact(i: Impact) {
+    const s = i.shot;
+    if (s.kind === 'harpoon') {
+      if (i.hit) {
+        const u = i.hit;
+        const dmg = (u.isCreature ? 120 : 55) * this.dmgMul;
+        u.hooked = 3;
+        if (s.rope) this.projectiles.stick(u, s.rope, 3, i.x, i.z, new THREE.Vector3().subVectors(s.p1, s.p0));
+        this.damage(u, dmg, 'harpoon', s.owner, i.x, u.aimY, i.z);
+        this.ichor(u, i.x, 1, i.z, 14);
+        this.ev.sound('hit');
+      } else this.splash(i.x, i.z, 0.6);
+      return;
+    }
+    if (i.hit) {
+      const u = i.hit;
+      this.damage(u, s.dmg, s.dmgKind, s.owner, i.x, u.aimY, i.z);
+      if (s.burn > 0) u.burning = Math.max(u.burning, 6);
+      if (u.isCreature) this.ichor(u, i.x, u.aimY + 0.5, i.z, 12);
+      else this.splinters(i.x, u.aimY + 0.6, i.z);
+      this.fx.sparks.emit({ x: i.x, y: u.aimY + 0.8, z: i.z, max: 0.18, s0: 2.6, s1: 0.6, r: 3, g: 1.6, b: 0.5, a: 1, fadeIn: 0.01 });
+      this.ev.sound('hit', u === this.player ? 1 : 0.7 * this.volumeAt(i.x, i.z) + 0.3);
+    } else {
+      this.splash(i.x, i.z, s.kind === 'spit' ? 0.7 : 1);
+      this.ev.sound('splash', this.volumeAt(i.x, i.z) * 0.8);
+    }
+  }
+
+  private splash(x: number, z: number, k: number) {
+    for (let n = 0; n < 16 * k; n++) {
+      const a = this.R() * Math.PI * 2, sp = this.R() * 1.6;
+      this.fx.spray.emit({ x: x + Math.cos(a) * 0.3, y: 0.2, z: z + Math.sin(a) * 0.3, vx: Math.cos(a) * sp, vy: 4 + this.R() * 5 * k, vz: Math.sin(a) * sp,
+        grav: 11, drag: 0.6, max: 1.1, s0: 0.5, s1: 1.2, r: 1, g: 1, b: 1, a: 0.85, fadeIn: 0.02 });
+    }
+    // Wellenring im Wasser-Shader
+    U.uSplash.value[this.splashI].set(x, z, U.uTime.value, k);
+    this.splashI = (this.splashI + 1) % U.uSplash.value.length;
+  }
+
+  private splinters(x: number, y: number, z: number) {
+    for (let n = 0; n < 12; n++) {
+      const a = this.R() * Math.PI * 2, sp = 2 + this.R() * 5;
+      const c = 0.35 + this.R() * 0.2;
+      this.fx.debris.emit({ x, y, z, vx: Math.cos(a) * sp, vy: 3 + this.R() * 5, vz: Math.sin(a) * sp, grav: 14, drag: 0.4,
+        max: 0.9 + this.R() * 0.5, s0: 0.45, s1: 0.3, r: c * 1.3, g: c * 0.85, b: c * 0.5, a: 1, fadeIn: 0.01 });
+    }
+    for (let n = 0; n < 3; n++) this.fx.smoke.emit({ x, y, z, vy: 1.4, vx: (this.R() - 0.5), vz: (this.R() - 0.5), drag: 1, max: 1.6, s0: 1.2, s1: 3.4, r: 0.4, g: 0.38, b: 0.36, a: 0.45, fadeIn: 0.05 });
+  }
+
+  private ichor(u: Unit, x: number, y: number, z: number, n: number) {
+    const e = u as Enemy;
+    const col = e.kind === 'jelly' ? [2.2, 0.8, 1.8] : [0.9, 2.2, 0.6];
+    for (let k = 0; k < n; k++) {
+      const a = this.R() * Math.PI * 2, sp = 1.5 + this.R() * 4;
+      this.fx.sparks.emit({ x, y, z, vx: Math.cos(a) * sp, vy: 2 + this.R() * 4, vz: Math.sin(a) * sp, grav: 9, drag: 0.8,
+        max: 0.6 + this.R() * 0.4, s0: 0.7, s1: 0.2, r: col[0], g: col[1], b: col[2], a: 1, fadeIn: 0.01 });
+    }
+  }
+
+  private killed(e: Enemy) {
+    e.kill();
+    if (this.target === e) this.target = null;
+    e.respawnT = 35 + this.R() * 20;
+    // Beute
+    const gold = Math.round(e.gold[0] + this.R() * (e.gold[1] - e.gold[0]));
+    const fireChance = e.kind === 'raider' ? 0.7 : 0.3;
+    const content: LootContent = {
+      gold,
+      fire: this.R() < fireChance ? 3 + Math.floor(this.R() * (e.kind === 'raider' ? 9 : 4)) : 0,
+      glimmer: e.kind === 'raider' ? 4 : e.kind === 'serpent' ? 2 : 1,
+    };
+    this.loot.spawn(e.x, e.z, content, e.kind === 'raider');
+    // Erfahrung
+    const diff = Math.max(0.4, 1 + (e.level - this.player.level) * 0.2);
+    const xp = Math.round(e.xp * diff);
+    this.addXp(xp);
+    this.ev.number(e.x, 4, e.z, `+${xp} EP`, 'xp');
+    this.ev.sound('kill', this.volumeAt(e.x, e.z));
+    // Effekt
+    for (let k = 0; k < 40; k++) {
+      const a = this.R() * Math.PI * 2, sp = 3 + this.R() * 8;
+      this.fx.sparks.emit({ x: e.x, y: 1, z: e.z, vx: Math.cos(a) * sp, vy: 3 + this.R() * 7, vz: Math.sin(a) * sp, grav: 9, drag: 1.2,
+        max: 0.8 + this.R() * 0.6, s0: 0.9, s1: 0.1, r: 3, g: 1.8, b: 0.6, a: 1, fadeIn: 0.01 });
+    }
+    this.splash(e.x, e.z, 1.4);
+  }
+
+  private addXp(n: number) {
+    this.xp += n;
+    while (this.xp >= this.xpNext) {
+      this.xp -= this.xpNext;
+      const p = this.player;
+      p.level++;
+      p.ship.maxHp = Math.round(p.ship.maxHp * 1.08);
+      p.ship.hp = p.ship.maxHp;
+      this.dmgMul *= 1.08;
+      this.ev.levelUp(p.level);
+      this.ev.sound('level');
+      for (let k = 0; k < 60; k++) {
+        const a = (k / 60) * Math.PI * 2;
+        this.fx.sparks.emit({ x: p.x + Math.cos(a) * 5, y: 1, z: p.z + Math.sin(a) * 5, vx: Math.cos(a) * 3, vy: 4 + this.R() * 3, vz: Math.sin(a) * 3,
+          grav: 3, drag: 1, max: 1.3, s0: 0.9, s1: 0.1, r: 3, g: 2.4, b: 0.9, a: 1, fadeIn: 0.02 });
+      }
+    }
+  }
+
+  private pickup(c: LootContent, x: number, y: number, z: number) {
+    this.gold += c.gold;
+    this.ev.number(x, y + 1.5, z, `+${c.gold} Gold`, 'gold');
+    if (c.fire > 0) { this.fireAmmo += c.fire; setTimeout(() => this.ev.number(x, y + 1.5, z, `+${c.fire} Brandkugeln`, 'info'), 250); }
+    if (c.glimmer > 0) this.onGlimmer?.(c.glimmer);
+    this.ev.sound('level', 0.35);
+  }
+
+  private playerDied() {
+    this.target = null;
+    this.ev.died();
+    this.ev.sound('sink');
+    for (const e of this.enemies) e.aggro = false;
+    const lost = Math.floor(this.gold * 0.25);
+    this.gold -= lost;
+    this.player.ship.onSunk = () => {
+      this.player.ship.respawn(SHIP_SPAWN.x - 8, SHIP_SPAWN.z, SHIP_SPAWN.heading);
+      this.ev.respawned();
+      if (lost > 0) this.ev.toast(`${lost} Gold sind mit dem Schiff versunken`);
+    };
+  }
+
+  // --- Jedes Bild -------------------------------------------------------
+  update(dt: number, t: number, lamps: number, night: number) {
+    this.time += dt;
+    const p = this.player;
+    p.broadside.update(dt);
+    this.harpoonCd = Math.max(0, this.harpoonCd - dt);
+    this.repairCd = Math.max(0, this.repairCd - dt);
+    p.hooked = 0;
+    // geplante Schüsse (gestaffelte Breitseite)
+    const now = this.time;
+    const due = this.pending.filter((q) => q.at <= now);
+    this.pending = this.pending.filter((q) => q.at > now);
+    for (const q of due) q.fn();
+    this.flash.intensity *= Math.exp(-dt * 22);
+
+    // Reparatur und Hafen
+    if (p.alive && this.repairing > 0) {
+      this.repairing -= dt;
+      p.ship.hp = Math.min(p.ship.maxHp, p.ship.hp + p.ship.maxHp * 0.07 * dt);
+      if (this.R() < dt * 12) {
+        const a = this.R() * Math.PI * 2;
+        this.fx.sparks.emit({ x: p.x + Math.cos(a) * 2, y: 1.5, z: p.z + Math.sin(a) * 4, vy: 2, max: 0.8, s0: 0.6, s1: 0.1, r: 0.8, g: 2.4, b: 1.2, a: 1, fadeIn: 0.05 });
+      }
+    }
+    if (p.alive && this.safe(p.x, p.z) && p.hp < p.maxHp) p.ship.hp = Math.min(p.maxHp, p.ship.hp + p.maxHp * 0.05 * dt);
+
+    // Feuer an Bord und an Gegnern
+    for (const u of [p as Unit, ...this.enemies]) {
+      if (!u.alive || u.burning <= 0) continue;
+      if (u !== p) u.burning -= dt;
+      const acc = (this.burnTick.get(u.id) ?? 0) + dt;
+      if (acc >= 1) {
+        this.burnTick.set(u.id, 0);
+        this.damage(u, 6, 'burn', null, u.x, u.aimY, u.z);
+      } else this.burnTick.set(u.id, acc);
+      if (u !== p && (u as Enemy).kind !== 'raider' && this.R() < dt * 20) {
+        this.fx.sparks.emit({ x: u.x + (this.R() - 0.5) * 2, y: u.aimY + 0.5, z: u.z + (this.R() - 0.5) * 2, vy: 3, max: 0.5, s0: 1, s1: 0.2, r: 2.6, g: 1, b: 0.25, a: 1, fadeIn: 0.05 });
+      }
+    }
+
+    // Automatisches Feuern, sobald das Ziel in einer Breitseite liegt
+    const tgt = this.target;
+    if (tgt && !tgt.alive) this.target = null;
+    if (p.alive && this.target) {
+      const aim = p.broadside.aim(p.ship, this.target.x, this.target.z);
+      if (aim.inArc && aim.inRange && p.broadside.ready(aim.side)) {
+        p.broadside.fired(aim.side);
+        this.fireBroadside(p.ship, aim.side, this.target, p, true);
+      }
+    }
+
+    // Gegner
+    const ctx: EnemyCtx = {
+      player: p, hm: this.hm, t, night, lamps, safe: (x, z) => this.safe(x, z),
+      spray: this.fx.spray, smoke: this.fx.smoke, sparks: this.fx.sparks,
+      bite: (from, dmg) => {
+        this.damage(p, dmg, 'bite', from, p.x, 1, p.z);
+        this.splinters(from.x, 1.2, from.z);
+        this.splash(from.x, from.z, 0.8);
+        this.ev.sound('bite');
+      },
+      spit: (from, tx, tz) => {
+        const sy = 1.6;
+        const a = leadAim(from.x, from.z, p, 19);
+        const d = Math.hypot(a.x - from.x, a.z - from.z);
+        const sp = (1.0 + d * 0.03) * Math.sqrt(this.R()), ang = this.R() * Math.PI * 2;
+        void tx; void tz;
+        this.projectiles.fire({ kind: 'spit', faction: 'enemy', owner: from, p0: new THREE.Vector3(from.x, sy, from.z),
+          p1: new THREE.Vector3(a.x + Math.cos(ang) * sp, p.aimY, a.z + Math.sin(ang) * sp), arc: 3.5, dur: d / 19, dmg: 26, burn: 0, dmgKind: 'spit' });
+        this.ev.sound('spit', this.volumeAt(from.x, from.z));
+      },
+      broadside: (from, side) => this.fireBroadside(from.ship, side, p, from, false),
+    };
+    for (const e of this.enemies) {
+      e.update(dt, ctx);
+      if (!e.alive) {
+        e.respawnT -= dt;
+        // nur wiederkommen, wenn der Spieler nicht direkt daneben ist
+        if (e.respawnT <= 0 && Math.hypot(p.x - e.spawnX, p.z - e.spawnZ) > 60) e.revive();
+      }
+    }
+
+    // Geschosse
+    this.projectiles.update(dt, [p, ...this.enemies], (i) => this.onImpact(i));
+    this.loot.update(dt, t, p.x, p.z, p.alive, this.fx.sparks);
+
+    // Zielring und Feuerfächer
+    const tg = this.target;
+    this.ring.visible = !!tg;
+    if (tg) {
+      const r = (tg as Enemy).kind === 'raider' ? 7.5 : tg.radius * 1.5 + 0.8;
+      this.ring.position.set(tg.x, 0.35, tg.z);
+      this.ring.scale.setScalar(r);
+      this.ring.rotation.z = t * 0.8;
+      this.ringMat.opacity = 0.7 + 0.2 * Math.sin(t * 5);
+    }
+    this.arcs.visible = !!tg && p.alive;
+    if (this.arcs.visible) {
+      this.arcs.position.set(p.x, 0.32, p.z);
+      this.arcs.rotation.y = p.ship.heading;
+      const aim = tg ? p.broadside.aim(p.ship, tg.x, tg.z) : null;
+      [1, -1].forEach((side, k) => {
+        const m = this.arcMats[k];
+        const ready = p.broadside.ready(side);
+        const active = !!aim && aim.side === side && aim.inArc && aim.inRange;
+        m.uniforms.uColor.value.set(ready ? (active ? '#9dffcf' : '#7fe8d8') : '#ffb35c');
+        m.uniforms.uA.value = active ? 0.32 : ready ? 0.12 : 0.1;
+      });
+    }
+  }
+
+  /** Gegner unter einem Bildschirmpunkt finden */
+  pick(cx: number, cy: number, camera: THREE.Camera, w: number, h: number) {
+    let best: Enemy | null = null, bestD = Infinity;
+    const v = new THREE.Vector3();
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      v.set(e.x, e.aimY, e.z).project(camera);
+      if (v.z > 1) continue;
+      const sx = (v.x * 0.5 + 0.5) * w, sy = (-v.y * 0.5 + 0.5) * h;
+      // Bildschirmradius grob aus Abstand schätzen
+      const camD = camera.position.distanceTo(new THREE.Vector3(e.x, 0, e.z));
+      const rPx = Math.max(28, ((e.kind === 'raider' ? 6 : e.radius + 1.5) / camD) * h * 1.4);
+      const d = Math.hypot(sx - cx, sy - cy);
+      if (d < rPx && d < bestD) { bestD = d; best = e; }
+    }
+    return best;
+  }
+}

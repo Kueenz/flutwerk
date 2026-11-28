@@ -5,6 +5,7 @@ export class Sound {
   private sea!: GainNode;
   private wind!: GainNode;
   private lfo!: OscillatorNode;
+  private noiseBuf!: AudioBuffer;
   muted = false;
 
   start() {
@@ -28,6 +29,7 @@ export class Sound {
       last = (last + 0.02 * w) / 1.02;
       d[i] = last * 3.5;
     }
+    this.noiseBuf = buf;
     const noise = () => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.start(0, Math.random() * 4); return s; };
 
     // Meer: tiefes Rauschen, das langsam an- und abschwillt
@@ -82,5 +84,62 @@ export class Sound {
       o.start(t0);
       o.stop(t0 + 0.75);
     });
+  }
+
+  /** kurzer Rauschstoss durch einen Filter */
+  private burst(t0: number, dur: number, type: BiquadFilterType, f0: number, f1: number, gain: number) {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.setValueAtTime(f0, t0);
+    f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(gain, t0 + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t0, Math.random() * 3);
+    src.stop(t0 + dur + 0.05);
+  }
+
+  private tone(t0: number, dur: number, f0: number, f1: number, gain: number, type: OscillatorType = 'sine') {
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t0);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(gain, t0 + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    o.connect(g).connect(this.master);
+    o.start(t0);
+    o.stop(t0 + dur + 0.05);
+  }
+
+  sfx(name: string, vol = 1) {
+    if (!this.ctx || this.muted || vol <= 0.02) return;
+    const t = this.ctx.currentTime;
+    const v = Math.min(1, vol);
+    switch (name) {
+      case 'cannon':
+        for (let k = 0; k < 3; k++) {
+          const t0 = t + k * 0.07;
+          this.burst(t0, 0.7, 'lowpass', 1800, 90, 0.55 * v);
+          this.tone(t0, 0.35, 120, 38, 0.5 * v);
+        }
+        break;
+      case 'splash': this.burst(t, 0.6, 'bandpass', 1400, 300, 0.25 * v); break;
+      case 'hit': this.burst(t, 0.25, 'lowpass', 900, 120, 0.45 * v); this.tone(t, 0.18, 180, 70, 0.3 * v, 'triangle'); break;
+      case 'harpoon': this.burst(t, 0.35, 'bandpass', 600, 3000, 0.25 * v); this.tone(t + 0.05, 0.2, 400, 900, 0.06 * v, 'sawtooth'); break;
+      case 'bite': this.burst(t, 0.18, 'highpass', 2500, 800, 0.35 * v); this.tone(t, 0.4, 90, 50, 0.35 * v, 'sawtooth'); break;
+      case 'spit': this.tone(t, 0.35, 900, 220, 0.12 * v, 'sine'); this.burst(t, 0.2, 'bandpass', 2000, 900, 0.1 * v); break;
+      case 'kill': [523.3, 659.3, 784].forEach((f, i) => this.tone(t + i * 0.08, 0.6, f, f, 0.12 * v, 'triangle')); break;
+      case 'level': [523.3, 659.3, 784, 1046.5].forEach((f, i) => this.tone(t + i * 0.09, 0.8, f, f, 0.14 * v, 'triangle')); break;
+      case 'repair': for (let k = 0; k < 4; k++) this.tone(t + k * 0.14, 0.08, 1800, 1500, 0.08 * v, 'square'); break;
+      case 'sink': this.tone(t, 2.5, 160, 40, 0.3 * v, 'sawtooth'); this.burst(t, 2.5, 'lowpass', 800, 60, 0.3 * v); break;
+    }
   }
 }

@@ -43,6 +43,7 @@ uniform float uNight;
 uniform float uQuality;
 uniform vec4 uShip;
 uniform vec4 uGlim[40];
+uniform vec4 uSplash[8];
 uniform vec4 uLantern;
 uniform vec4 uLighthouse;
 varying vec3 vWorld;
@@ -199,7 +200,20 @@ void main(){
     glimRing += exp(-rd * rd * 5.0) * (1.0 - ph) * g.w;
   }
 
-  float amt = clamp(max(max(shoreAmt, obAmt), max(capAmt, streakAmt)) + hullAmt + glimRing * 0.35, 0.0, 1.0);
+  // Einschläge: Schaumring, der sich ausbreitet
+  float splashAmt = 0.0;
+  for (int i = 0; i < 8; i++) {
+    vec4 sp = uSplash[i];
+    float age = t - sp.z;
+    if (age < 0.0 || age > 2.5) continue;
+    vec2 sd2 = p - sp.xy;
+    float r = length(sd2);
+    float rr = age * 5.5;
+    float ringD = r - rr;
+    splashAmt += exp(-ringD * ringD * 2.5) * (1.0 - age / 2.5) * sp.w * 0.7;
+    splashAmt += (1.0 - smoothstep(0.0, 0.8 + age, r)) * (1.0 - smoothstep(0.0, 0.9, age)) * sp.w * 0.8;
+  }
+  float amt = clamp(max(max(shoreAmt, obAmt), max(capAmt, streakAmt)) + hullAmt + glimRing * 0.35 + splashAmt * 0.6, 0.0, 1.0);
   vec3 foamDay = (uAmbient + uSunColor * cloud * (0.55 + 0.45 * ndl)) / PI;
   vec3 foamCol = mix(foamDay, foamDay * 0.5 + uBio * 0.85, uNight);
   if (amt > 0.01) {

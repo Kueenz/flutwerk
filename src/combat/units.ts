@@ -1,0 +1,403 @@
+// Kampfeinheiten: Spielerschiff, Schlammaal, Leuchtqualle, Plünderer.
+import * as THREE from 'three';
+import { Unit, newId } from './types';
+import { Ship, RAIDER_LOOK } from '../world/ship';
+import { Heightmap } from '../world/heightmap';
+import { Particles } from '../gfx/particles';
+import { Wake } from '../gfx/wake';
+import { waveHeight } from '../gfx/waves';
+import { flatMat } from '../gfx/materials';
+import { merge, paint, place, ico } from '../gfx/geo';
+import { clamp } from '../config';
+
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+/** Nachladezustand der beiden Breitseiten */
+export class Broadside {
+  reload = { port: 0, star: 0 };
+  constructor(public reloadTime: number, public range: number, public arcSin = 0.66) {}
+  /** Liegt das Ziel in einer Breitseite? side +1 = Backbord (lokal +x), -1 = Steuerbord */
+  aim(ship: Ship, tx: number, tz: number) {
+    const { lx, lz } = ship.toLocal(tx, tz);
+    const dist = Math.hypot(lx, lz);
+    const side = lx >= 0 ? 1 : -1;
+    const inArc = dist > 0.1 && Math.abs(lz) / dist <= this.arcSin;
+    return { side, inArc, inRange: dist <= this.range, dist };
+  }
+  ready(side: number) { return (side > 0 ? this.reload.port : this.reload.star) <= 0; }
+  fired(side: number) { if (side > 0) this.reload.port = this.reloadTime; else this.reload.star = this.reloadTime; }
+  progress(side: number) { return 1 - clamp((side > 0 ? this.reload.port : this.reload.star) / this.reloadTime, 0, 1); }
+  update(dt: number) { this.reload.port = Math.max(0, this.reload.port - dt); this.reload.star = Math.max(0, this.reload.star - dt); }
+}
+
+/** Spielerschiff als Kampfeinheit */
+export class PlayerUnit implements Unit {
+  readonly id = newId();
+  readonly name = 'Flutwerk';
+  readonly faction = 'player' as const;
+  level = 1;
+  radius = 4;
+  aimY = 1.3;
+  isCreature = false;
+  hooked = 0;
+  readonly broadside = new Broadside(3.0, 40);
+  constructor(readonly ship: Ship) {}
+  get x() { return this.ship.x; } set x(v) { this.ship.x = v; }
+  get z() { return this.ship.z; } set z(v) { this.ship.z = v; }
+  get vx() { return this.ship.velX; } set vx(_v) { /* aus Kurs und Fahrt */ }
+  get vz() { return this.ship.velZ; } set vz(_v) { /* aus Kurs und Fahrt */ }
+  get hp() { return this.ship.hp; } set hp(v) { this.ship.hp = v; }
+  get maxHp() { return this.ship.maxHp; } set maxHp(v) { this.ship.maxHp = v; }
+  get alive() { return this.ship.alive; } set alive(v) { this.ship.alive = v; }
+  get burning() { return this.ship.burning; } set burning(v) { this.ship.burning = v; }
+  get object3d() { return this.ship.group; }
+  hitTest(x: number, z: number, pad: number) { return this.ship.hitTest(x, z, pad); }
+}
+
+export interface EnemyCtx {
+  player: PlayerUnit;
+  hm: Heightmap;
+  t: number;
+  night: number;
+  safe: (x: number, z: number) => boolean;
+  spray: Particles;
+  smoke: Particles;
+  sparks: Particles;
+  bite: (from: Enemy, dmg: number) => void;
+  spit: (from: Enemy, tx: number, tz: number) => void;
+  broadside: (from: Raider, side: number) => void;
+  lamps: number;
+}
+
+export abstract class Enemy implements Unit {
+  readonly id = newId();
+  readonly faction = 'enemy' as const;
+  abstract readonly name: string;
+  abstract readonly kind: 'serpent' | 'jelly' | 'raider';
+  level = 1;
+  x: number; z: number;
+  vx = 0; vz = 0;
+  hp = 100; maxHp = 100;
+  alive = true;
+  radius = 2.5;
+  aimY = 0.6;
+  isCreature = true;
+  burning = 0;
+  hooked = 0;
+  heading = Math.random() * Math.PI * 2;
+  aggro = false;
+  deathT = 0;
+  respawnT = 0;
+  xp = 40;
+  gold: [number, number] = [10, 20];
+  readonly object3d = new THREE.Group();
+  constructor(readonly spawnX: number, readonly spawnZ: number) { this.x = spawnX; this.z = spawnZ; }
+  abstract update(dt: number, ctx: EnemyCtx): void;
+  hitTest(x: number, z: number, pad: number) { return Math.hypot(x - this.x, z - this.z) <= this.radius + pad; }
+  kill() { this.alive = false; this.deathT = 0; this.aggro = false; this.burning = 0; this.hooked = 0; }
+  revive() { this.alive = true; this.hp = this.maxHp; this.x = this.spawnX; this.z = this.spawnZ; this.deathT = 0; this.object3d.visible = true; }
+
+  /** Wahrnehmung: greift an, wenn der Spieler nahe und nicht im Hafen ist */
+  protected sense(ctx: EnemyCtx, range: number, leash: number) {
+    const p = ctx.player;
+    const d = Math.hypot(p.x - this.x, p.z - this.z);
+    const home = Math.hypot(this.x - this.spawnX, this.z - this.spawnZ);
+    if (!this.aggro) { if (p.alive && d < range && !ctx.safe(p.x, p.z)) this.aggro = true; }
+    else if (!p.alive || ctx.safe(p.x, p.z) || d > range * 2.2 || home > leash) this.aggro = false;
+    return d;
+  }
+
+  /** Lenken mit begrenzter Wenderate; weicht Land aus */
+  protected steer(dt: number, tx: number, tz: number, speed: number, turn: number, ctx: EnemyCtx) {
+    const want = Math.atan2(tx - this.x, tz - this.z);
+    this.heading += clamp(wrap(want - this.heading) * 2.5, -turn, turn) * dt;
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    if (ctx.hm.heightAt(this.x + fx * 5, this.z + fz * 5) > -1.4) { this.heading += turn * dt * 1.5; speed *= 0.4; }
+    if (this.hooked > 0) speed *= 0.4;
+    this.vx = Math.sin(this.heading) * speed;
+    this.vz = Math.cos(this.heading) * speed;
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Schlammaal: lange Seeschlange, die mit Buckeln durchs Wasser zieht und zubeisst
+export class Serpent extends Enemy {
+  readonly name = 'Schlammaal';
+  readonly kind = 'serpent' as const;
+  private segs: THREE.Object3D[] = [];
+  private pts: THREE.Vector3[] = [];
+  private biteCd = 0;
+  private lunge = 0;
+  private dash = 0;
+  private dashCd = 2;
+  private wander = Math.random() * 6;
+  private eyes: THREE.MeshStandardMaterial;
+
+  constructor(x: number, z: number) {
+    super(x, z);
+    this.level = 2;
+    this.hp = this.maxHp = 420;
+    this.radius = 2.4;
+    this.xp = 60;
+    this.gold = [25, 45];
+    const mat = flatMat();
+    const N = 14;
+    for (let i = 0; i < N; i++) {
+      const r = i === 0 ? 1.0 : 0.95 - (i / N) * 0.6;
+      const parts: THREE.BufferGeometry[] = [];
+      if (i === 0) {
+        parts.push(place(paint(new THREE.SphereGeometry(1, 8, 6), '#4c7356', 0.08), { s: [0.85, 0.65, 1.45] }));
+        parts.push(place(paint(new THREE.ConeGeometry(0.55, 1.1, 6), '#3f6148', 0.08), { z: 1.6, y: -0.05, rx: Math.PI / 2, s: [1, 1, 0.6] }));
+        for (const sgn of [-1, 1]) {
+          for (let k = 0; k < 3; k++) parts.push(place(paint(new THREE.ConeGeometry(0.07, 0.3, 4), '#f2ead8', 0), { x: sgn * 0.32, y: -0.25, z: 1.2 + k * 0.28, rx: Math.PI }));
+          parts.push(place(paint(new THREE.ConeGeometry(0.16, 0.6, 5), '#d9752f', 0), { x: sgn * 0.6, y: 0.35, z: -0.4, rz: -sgn * 0.9, rx: -0.4 }));
+        }
+      } else {
+        parts.push(place(paint(new THREE.SphereGeometry(1, 8, 6), i % 2 ? '#4c7356' : '#557d5e', 0.08), { s: [r, r * 0.8, r * 1.35] }));
+        if (i % 2 === 1 && i < N - 2) parts.push(place(paint(new THREE.ConeGeometry(r * 0.35, r * 1.2, 5), '#d9752f', 0.05), { y: r * 0.85, rx: -0.5 }));
+      }
+      const seg = new THREE.Mesh(merge(parts), mat);
+      seg.castShadow = true;
+      this.object3d.add(seg);
+      this.segs.push(seg);
+      this.pts.push(new THREE.Vector3(x, 0, z - i * 1.15));
+    }
+    // leuchtende Augen
+    this.eyes = new THREE.MeshStandardMaterial({ color: '#ffe680', emissive: '#ffcc33', emissiveIntensity: 1.5 });
+    for (const sgn of [-1, 1]) {
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), this.eyes);
+      e.position.set(sgn * 0.42, 0.32, 0.75);
+      this.segs[0].add(e);
+    }
+  }
+
+  hitTest(x: number, z: number, pad: number) {
+    for (let i = 0; i < this.pts.length; i += 2) {
+      const r = i === 0 ? 1.3 : 1.15 - (i / this.pts.length) * 0.6;
+      if (Math.hypot(x - this.pts[i].x, z - this.pts[i].z) <= r + pad) return true;
+    }
+    return false;
+  }
+
+  revive() {
+    super.revive();
+    this.pts.forEach((p, i) => p.set(this.x, 0, this.z - i * 1.15));
+  }
+
+  update(dt: number, ctx: EnemyCtx) {
+    const t = ctx.t;
+    this.eyes.emissiveIntensity = 1.2 + ctx.lamps * 2;
+    if (!this.alive) {
+      this.deathT += dt;
+      this.segs.forEach((s, i) => { s.position.y -= dt * (1.2 + i * 0.05); s.rotation.z += dt * 0.6; });
+      if (this.deathT > 3.5) this.object3d.visible = false;
+      return;
+    }
+    this.biteCd -= dt;
+    this.hooked = Math.max(0, this.hooked - dt);
+    this.lunge = Math.max(0, this.lunge - dt);
+    const d = this.sense(ctx, 34, 95);
+    if (this.aggro) {
+      const p = ctx.player;
+      // Sprint: auf kurze Distanz schiesst der Aal vor
+      this.dashCd -= dt;
+      if (this.dashCd <= 0 && d < 16 && d > 5) { this.dash = 1.1; this.dashCd = 4.5 + Math.random() * 2; }
+      this.dash = Math.max(0, this.dash - dt);
+      this.steer(dt, p.x + p.vx * 0.4, p.z + p.vz * 0.4, this.dash > 0 ? 21 : 10.5, this.dash > 0 ? 2.6 : 1.9, ctx);
+      if (this.dash > 0 && Math.random() < dt * 30) ctx.spray.emit({ x: this.x, y: 0.3, z: this.z, vy: 2.5, vx: (Math.random() - 0.5) * 3, vz: (Math.random() - 0.5) * 3, grav: 8, max: 0.6, s0: 0.5, s1: 1.1, r: 1, g: 1, b: 1, a: 0.8, fadeIn: 0.03 });
+      if (this.biteCd <= 0 && p.alive && p.hitTest(this.x, this.z, 2.4)) {
+        this.biteCd = 1.8;
+        this.lunge = 0.5;
+        ctx.bite(this, 45);
+      }
+    } else {
+      // gemächlich im Kreis um den Heimatort schwimmen
+      this.wander += dt * 0.22;
+      const home = Math.hypot(this.x - this.spawnX, this.z - this.spawnZ);
+      const tx = this.spawnX + Math.cos(this.wander) * 16, tz = this.spawnZ + Math.sin(this.wander) * 16;
+      this.steer(dt, tx, tz, home > 40 ? 9 : 5.5, 1.4, ctx);
+      if (this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + dt * 15);
+    }
+    void d;
+    // Körper folgt dem Kopf wie eine Kette
+    this.pts[0].set(this.x, 0, this.z);
+    for (let i = 1; i < this.pts.length; i++) {
+      const a = this.pts[i - 1], b = this.pts[i];
+      const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
+      b.x = a.x + (dx / l) * 1.15;
+      b.z = a.z + (dz / l) * 1.15;
+    }
+    for (let i = 0; i < this.segs.length; i++) {
+      const p = this.pts[i], s = this.segs[i];
+      const prev = i === 0 ? new THREE.Vector3(p.x + Math.sin(this.heading), 0, p.z + Math.cos(this.heading)) : this.pts[i - 1];
+      const hump = Math.sin(t * 3.2 - i * 0.75) * 0.55 - 0.3;
+      const lift = i === 0 ? 0.35 + this.lunge * 2.2 : i < 3 ? this.lunge * (3 - i) * 0.5 : 0;
+      s.position.set(p.x, waveHeight(p.x, p.z, t) + hump + lift, p.z);
+      s.rotation.set(i === 0 ? -this.lunge * 1.2 : Math.cos(t * 3.2 - i * 0.75) * 0.35, Math.atan2(prev.x - p.x, prev.z - p.z), 0);
+      // Gischt, wo der Körper die Oberfläche durchbricht
+      if (Math.random() < dt * 1.2 && hump > 0.05) {
+        ctx.spray.emit({ x: p.x, y: 0.2, z: p.z, vy: 1.2, vx: (Math.random() - 0.5), vz: (Math.random() - 0.5), grav: 5, max: 0.6, s0: 0.4, s1: 0.9, r: 1, g: 1, b: 1, a: 0.6, fadeIn: 0.05 });
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Leuchtqualle: treibt an der Oberfläche, hält Abstand und spuckt Nesselkugeln
+export class Jelly extends Enemy {
+  readonly name = 'Leuchtqualle';
+  readonly kind = 'jelly' as const;
+  private bell: THREE.Mesh;
+  private core: THREE.Mesh;
+  private bellMat: THREE.MeshStandardMaterial;
+  private shotCd = 1 + Math.random() * 2;
+  private ph = Math.random() * 10;
+
+  constructor(x: number, z: number) {
+    super(x, z);
+    this.level = 1;
+    this.hp = this.maxHp = 260;
+    this.radius = 2.4;
+    this.xp = 40;
+    this.gold = [15, 30];
+    this.aimY = 0.8;
+    this.bellMat = new THREE.MeshStandardMaterial({ color: '#f3a6d6', emissive: '#ff5ab8', emissiveIntensity: 0.35, transparent: true, opacity: 0.72, roughness: 0.2, flatShading: true });
+    this.bell = new THREE.Mesh(new THREE.SphereGeometry(2.1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), this.bellMat);
+    this.bell.scale.y = 0.75;
+    this.object3d.add(this.bell);
+    this.core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.85, 1), new THREE.MeshStandardMaterial({ color: '#ffe0f4', emissive: '#ff86d0', emissiveIntensity: 1.6, flatShading: true }));
+    this.core.position.y = 0.55;
+    this.object3d.add(this.core);
+    // Fransen am Rand
+    const frills: THREE.BufferGeometry[] = [];
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      frills.push(place(paint(new THREE.ConeGeometry(0.22, 0.9, 4), k % 2 ? '#e88ac4' : '#f6b8de', 0), { x: Math.cos(a) * 1.95, y: -0.15, z: Math.sin(a) * 1.95, rx: Math.PI, rz: Math.cos(a) * 0.4, ry: -a }));
+    }
+    frills.push(ico(0.35, '#ffd0ee', { y: 1.45 }, 0, 0));
+    const fr = new THREE.Mesh(merge(frills), flatMat({ emissive: '#ff6ac0', emissiveIntensity: 0.3 }));
+    this.object3d.add(fr);
+  }
+
+  update(dt: number, ctx: EnemyCtx) {
+    const t = ctx.t;
+    this.bellMat.emissiveIntensity = 0.35 + ctx.lamps * 1.4;
+    if (!this.alive) {
+      this.deathT += dt;
+      const k = Math.max(0, 1 - this.deathT / 1.6);
+      this.object3d.scale.set(1 + (1 - k) * 0.4, k, 1 + (1 - k) * 0.4);
+      this.object3d.position.y -= dt * 0.8;
+      if (this.deathT > 2) this.object3d.visible = false;
+      return;
+    }
+    this.object3d.scale.setScalar(1);
+    this.hooked = Math.max(0, this.hooked - dt);
+    this.shotCd -= dt;
+    const d = this.sense(ctx, 30, 70);
+    const p = ctx.player;
+    if (this.aggro) {
+      // Abstand halten: zu nah → weg, zu weit → hin, sonst seitlich treiben
+      const ax = p.x - this.x, az = p.z - this.z, l = Math.hypot(ax, az) || 1;
+      let tx: number, tz: number;
+      if (d < 16) { tx = this.x - (ax / l) * 10; tz = this.z - (az / l) * 10; }
+      else if (d > 26) { tx = p.x; tz = p.z; }
+      else { tx = this.x - (az / l) * 10; tz = this.z + (ax / l) * 10; }
+      this.steer(dt, tx, tz, 4.8, 1.5, ctx);
+      if (this.shotCd <= 0 && d < 32 && p.alive) {
+        this.shotCd = 2.6 + Math.random() * 0.8;
+        ctx.spit(this, p.x, p.z);
+      }
+    } else {
+      this.ph += dt * 0.15;
+      this.steer(dt, this.spawnX + Math.cos(this.ph) * 10, this.spawnZ + Math.sin(this.ph * 1.3) * 10, 2, 0.8, ctx);
+      if (this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + dt * 12);
+    }
+    // Pulsieren
+    const pulse = Math.sin(t * 2.4 + this.ph);
+    this.bell.scale.set(1 + pulse * 0.08, 0.75 - pulse * 0.08, 1 + pulse * 0.08);
+    this.core.rotation.y += dt * 0.8;
+    this.object3d.position.set(this.x, waveHeight(this.x, this.z, t) - 0.3, this.z);
+    this.object3d.rotation.y = this.heading;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Plünderer: Schrottschiff mit roten Segeln, umkreist dich und feuert Breitseiten
+export class Raider extends Enemy {
+  readonly name = 'Plünderer';
+  readonly kind = 'raider' as const;
+  readonly ship: Ship;
+  readonly wake = new Wake(60);
+  readonly broadside = new Broadside(3.8, 36);
+  private patrol = Math.random() * 6;
+  private sunk = false;
+
+  constructor(x: number, z: number) {
+    super(x, z);
+    this.ship = new Ship(x, z, Math.random() * 6, RAIDER_LOOK);
+    this.level = 3;
+    this.isCreature = false;
+    this.radius = 4;
+    this.aimY = 1.3;
+    this.xp = 120;
+    this.gold = [60, 100];
+    this.hp = this.maxHp = this.ship.maxHp;
+    this.object3d.add(this.ship.group);
+    this.ship.onSunk = () => { this.sunk = true; };
+  }
+
+  hitTest(x: number, z: number, pad: number) { return this.ship.hitTest(x, z, pad); }
+  kill() { super.kill(); this.ship.damage(this.ship.hp + 1); this.sunk = false; this.ship.onSunk = () => { this.sunk = true; }; }
+  revive() {
+    super.revive();
+    this.ship.respawn(this.spawnX, this.spawnZ, Math.random() * 6);
+    this.ship.onSunk = () => { this.sunk = true; };
+  }
+
+  update(dt: number, ctx: EnemyCtx) {
+    const s = this.ship;
+    this.broadside.update(dt);
+    this.hooked = Math.max(0, this.hooked - dt);
+    s.burning = this.burning;
+    if (this.alive) {
+      const d = this.sense(ctx, 46, 110);
+      const p = ctx.player;
+      s.holding = true;
+      if (this.aggro) {
+        // Gefechtskurs: anfahren, dann quer zum Gegner halten (Breitseite zeigen)
+        const ax = p.x - s.x, az = p.z - s.z, l = Math.hypot(ax, az) || 1;
+        let dx: number, dz: number;
+        if (d > 30) { dx = ax / l; dz = az / l; }
+        else {
+          // senkrecht zur Verbindungslinie – die Richtung, die näher am aktuellen Kurs liegt
+          let px = -az / l, pz = ax / l;
+          if (px * s.forwardX + pz * s.forwardZ < 0) { px = -px; pz = -pz; }
+          const corr = d < 18 ? -0.6 : d > 26 ? 0.5 : 0;
+          dx = px + (ax / l) * corr; dz = pz + (az / l) * corr;
+        }
+        s.setTarget(s.x + dx * 25, s.z + dz * 25);
+        const aim = this.broadside.aim(s, p.x, p.z);
+        if (p.alive && aim.inArc && aim.inRange && this.broadside.ready(aim.side)) {
+          this.broadside.fired(aim.side);
+          ctx.broadside(this, aim.side);
+        }
+      } else {
+        this.patrol += dt * 0.05;
+        s.setTarget(this.spawnX + Math.cos(this.patrol) * 40, this.spawnZ + Math.sin(this.patrol) * 40);
+        s.holding = false;
+        if (this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + dt * 20);
+      }
+      if (this.hooked > 0) s.speed = Math.min(s.speed, s.maxSpeed * 0.45);
+    }
+    s.hp = this.hp;
+    s.update(dt, ctx.t, ctx.hm, ctx.lamps, ctx.smoke, ctx.spray);
+    this.x = s.x; this.z = s.z; this.vx = s.velX; this.vz = s.velZ; this.heading = s.heading;
+    this.wake.update(dt, s.x, s.z, s.heading, this.alive ? s.speed / s.maxSpeed : 0, s.sternOffset);
+    if (!this.alive) {
+      this.deathT += dt;
+      if (this.sunk) this.object3d.visible = false;
+    }
+  }
+}

@@ -59,7 +59,8 @@ export class Minimap {
     return [x * c + z * s, -x * s + z * c];
   }
 
-  draw(shipX: number, shipZ: number, heading: number, yaw: number, glims: { x: number; z: number; kind: number; alive: boolean }[], target: { x: number; y: number } | null, t: number) {
+  draw(shipX: number, shipZ: number, heading: number, yaw: number, glims: { x: number; z: number; kind: number; alive: boolean }[], target: { x: number; y: number } | null, t: number,
+    enemies: { x: number; z: number; hostile: boolean; raider: boolean; target: boolean }[] = []) {
     this.cx = shipX; this.cz = shipZ; this.yaw = yaw;
     const S = this.size, c = this.ctx;
     const scale = S / VIEW;
@@ -91,6 +92,13 @@ export class Minimap {
       if (!g.alive) continue;
       const tw = 0.7 + 0.3 * Math.sin(t * 4 + g.x);
       dot(g.x, g.z, g.kind ? 2.6 : 2.0, g.kind ? `rgba(120,240,255,${tw})` : `rgba(255,205,90,${tw})`);
+    }
+    // Gegner
+    for (const e of enemies) {
+      const r = e.raider ? 3.6 : 2.6;
+      dot(e.x, e.z, r + 1.2, 'rgba(20,10,8,0.6)');
+      dot(e.x, e.z, r, e.hostile ? '#ff5a3c' : e.raider ? '#c96a4a' : '#d9a090');
+      if (e.target) { c.strokeStyle = '#ffd0c0'; c.lineWidth = 1.5; c.beginPath(); c.arc((e.x - shipX) * scale, (e.z - shipZ) * scale, r + 3, 0, Math.PI * 2); c.stroke(); }
     }
     // Kursziel
     if (target) {

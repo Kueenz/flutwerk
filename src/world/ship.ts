@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { box, cyl, beam, merge, paint, place, canvasTexture } from '../gfx/geo';
 import { flatMat, addWorldFX } from '../gfx/materials';
-import { hullGeometry, hullTexture, deckTexture, sailTexture, flagTexture, widthProfile, sheerAt, HullShape } from './hull';
+import { hullGeometry, hullTexture, deckTexture, sailTexture, flagTexture, widthProfile, sheerAt, HullShape, SailLook, SAIL_PLAYER, SAIL_RAIDER } from './hull';
 import { Heightmap } from './heightmap';
 import { waveHeight, depthDamp } from '../gfx/waves';
 import { Particles } from '../gfx/particles';
@@ -14,12 +14,31 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 interface Sail { mesh: THREE.Mesh; base: Float32Array; weight: Float32Array; z: number }
 
+// Aussehen und Grundwerte eines Schiffstyps
+export interface ShipLook {
+  name: string; stripe: string; cabinWall: string; cabinRoof: string;
+  sail: SailLook; flag: 'flutwerk' | 'raider'; light: boolean; maxSpeed: number; hp: number;
+}
+export const PLAYER_LOOK: ShipLook = { name: 'FLUTWERK', stripe: '#2e8b88', cabinWall: '#ead9b8', cabinRoof: '#2f7d7a', sail: SAIL_PLAYER, flag: 'flutwerk', light: true, maxSpeed: 17, hp: 1000 };
+export const RAIDER_LOOK: ShipLook = { name: 'ROSTZAHN', stripe: '#8a2a20', cabinWall: '#5a4a40', cabinRoof: '#3a2a24', sail: SAIL_RAIDER, flag: 'raider', light: false, maxSpeed: 12.5, hp: 700 };
+
+// Kanonen-Positionen entlang des Rumpfs (lokal, z)
+export const CANNON_Z = [-1.3, 0.9, 2.7];
+
 export class Ship {
   readonly group = new THREE.Group();
   readonly body = new THREE.Group();
   x: number; z: number; heading: number;
   speed = 0;
-  readonly maxSpeed = 17;
+  maxSpeed = 17;
+  hp = 1000;
+  maxHp = 1000;
+  alive = true;
+  sinkT = 0;
+  onSunk?: () => void;
+  private kickRoll = 0;
+  private dmgSmokeT = 0;
+  burning = 0;
   holding = false;
   manual: { throttle: number; turn: number } | null = null;
   target: THREE.Vector2 | null = null;
@@ -28,7 +47,7 @@ export class Ship {
   private flag!: { mesh: THREE.Mesh; base: Float32Array };
   private pitch = 0; private roll = 0; private y = 0;
   private turnVel = 0;
-  private lanternLight: THREE.PointLight;
+  private lanternLight: THREE.PointLight | null = null;
   private lanternCore: THREE.MeshBasicMaterial;
   private windowMat: THREE.MeshStandardMaterial;
   private sternMat!: THREE.MeshStandardMaterial;
@@ -38,14 +57,16 @@ export class Ship {
   onArrive?: () => void;
   onBlocked?: () => void;
 
-  constructor(x: number, z: number, heading: number) {
+  constructor(x: number, z: number, heading: number, readonly look: ShipLook = PLAYER_LOOK) {
     this.x = x; this.z = z; this.heading = heading;
+    this.maxSpeed = look.maxSpeed;
+    this.hp = this.maxHp = look.hp;
     this.group.add(this.body);
 
     // Rumpf
     const hull = new THREE.Mesh(
       hullGeometry(SHAPE),
-      addWorldFX(new THREE.MeshStandardMaterial({ map: hullTexture(), vertexColors: true, roughness: 0.75, side: THREE.DoubleSide })),
+      addWorldFX(new THREE.MeshStandardMaterial({ map: hullTexture(look.stripe, look === PLAYER_LOOK ? 3 : 9), vertexColors: true, roughness: 0.75, side: THREE.DoubleSide })),
     );
     hull.castShadow = true; hull.receiveShadow = true;
     this.body.add(hull);
@@ -92,8 +113,8 @@ export class Ship {
     const parts: THREE.BufferGeometry[] = [];
     const wood = '#6b4a2e', dark = '#3e2a1a', iron = '#2b2e33', brass = '#c9a25a';
     // Kajüte
-    parts.push(box(2.6, 1.55, 3.0, '#ead9b8', { y: DECK_Y + 0.77, z: -4.1 }, 0.03));
-    parts.push(box(3.1, 0.2, 3.45, '#2f7d7a', { y: DECK_Y + 1.64, z: -4.1 }, 0.04));
+    parts.push(box(2.6, 1.55, 3.0, look.cabinWall, { y: DECK_Y + 0.77, z: -4.1 }, 0.03));
+    parts.push(box(3.1, 0.2, 3.45, look.cabinRoof, { y: DECK_Y + 1.64, z: -4.1 }, 0.04));
     parts.push(box(0.7, 1.1, 0.08, dark, { y: DECK_Y + 0.6, z: -2.57 }));
     parts.push(cyl(0.16, 0.18, 1.2, 8, '#8b4a2b', { x: this.chimney.x, y: DECK_Y + 2.15, z: this.chimney.z }));
     parts.push(cyl(0.24, 0.2, 0.18, 8, iron, { x: this.chimney.x, y: DECK_Y + 2.8, z: this.chimney.z }));
@@ -208,7 +229,7 @@ export class Ship {
         ctx.fillStyle = '#3a2516'; ctx.fillRect(0, 0, 256, 96);
         ctx.fillStyle = '#c9a25a'; ctx.fillRect(0, 0, 256, 5); ctx.fillRect(0, 91, 256, 5);
         for (let k = 0; k < 3; k++) { ctx.fillStyle = '#c9a25a'; ctx.fillRect(40 + k * 64, 12, 48, 36); ctx.fillStyle = '#2a1c10'; ctx.fillRect(44 + k * 64, 16, 40, 28); }
-        ctx.fillStyle = '#e8c878'; ctx.font = 'bold 26px serif'; ctx.textAlign = 'center'; ctx.fillText('FLUTWERK', 128, 82);
+        ctx.fillStyle = '#e8c878'; ctx.font = 'bold 26px serif'; ctx.textAlign = 'center'; ctx.fillText(look.name, 128, 82);
       }, false);
       const sternGlow = canvasTexture(256, 96, (ctx) => {
         ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 256, 96);
@@ -238,13 +259,15 @@ export class Ship {
     const core = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), this.lanternCore);
     core.position.copy(this.lanternPos);
     this.body.add(core);
-    this.lanternLight = new THREE.PointLight('#ffb35c', 0, 22, 1.6);
-    this.lanternLight.position.copy(this.lanternPos);
-    this.body.add(this.lanternLight);
+    if (look.light) {
+      this.lanternLight = new THREE.PointLight('#ffb35c', 0, 22, 1.6);
+      this.lanternLight.position.copy(this.lanternPos);
+      this.body.add(this.lanternLight);
+    }
 
     // Segel
-    const sailMat = addWorldFX(new THREE.MeshStandardMaterial({ map: sailTexture(false), side: THREE.DoubleSide, roughness: 0.92 }));
-    const emblemMat = addWorldFX(new THREE.MeshStandardMaterial({ map: sailTexture(true), side: THREE.DoubleSide, roughness: 0.92 }));
+    const sailMat = addWorldFX(new THREE.MeshStandardMaterial({ map: sailTexture(false, 5, look.sail), side: THREE.DoubleSide, roughness: 0.92 }));
+    const emblemMat = addWorldFX(new THREE.MeshStandardMaterial({ map: sailTexture(true, 5, look.sail), side: THREE.DoubleSide, roughness: 0.92 }));
     this.addSail(0.55, 4.3, 5.1, 1.95, 5.5, emblemMat);
     this.addSail(0.55, 7.8, 4.0, 4.55, 5.0, sailMat);
     this.addSail(3.75, 3.9, 4.1, 1.95, 4.5, sailMat);
@@ -262,7 +285,7 @@ export class Ship {
     const fg = new THREE.PlaneGeometry(1.4, 0.8, 8, 3);
     fg.translate(0.7, 0, 0);
     fg.rotateY(Math.PI / 2);
-    const flag = new THREE.Mesh(fg, new THREE.MeshStandardMaterial({ map: flagTexture(), side: THREE.DoubleSide, roughness: 0.8 }));
+    const flag = new THREE.Mesh(fg, new THREE.MeshStandardMaterial({ map: flagTexture(look.flag), side: THREE.DoubleSide, roughness: 0.8 }));
     flag.position.set(0, 10.35, 0.4);
     this.body.add(flag);
     this.flag = { mesh: flag, base: (fg.attributes.position.array as Float32Array).slice() };
@@ -311,7 +334,9 @@ export class Ship {
     const prevHeading = this.heading;
     let desired = 0;
     const turnRate = 1.55 * (0.45 + 0.55 * Math.min(1, (this.speed / this.maxSpeed) * 1.5));
-    if (this.manual && (this.manual.throttle !== 0 || this.manual.turn !== 0)) {
+    if (!this.alive) {
+      this.target = null;
+    } else if (this.manual && (this.manual.throttle !== 0 || this.manual.turn !== 0)) {
       // Tastatursteuerung (WASD / Pfeile)
       this.target = null;
       this.heading += this.manual.turn * turnRate * dt;
@@ -361,9 +386,25 @@ export class Ship {
     this.y = lerp(this.y, (hB + hS + hP + hN) / 4, k);
     this.pitch = lerp(this.pitch, -Math.atan2(hB - hS, 10) - this.speed * 0.004, k);
     this.roll = lerp(this.roll, Math.atan2(hP - hN, 4) - this.turnVel * this.speed * 0.02, k);
-    this.group.position.set(this.x, this.y - 0.08, this.z);
+    this.kickRoll *= Math.exp(-dt * 5);
+    let sinkY = 0, sinkRoll = 0, sinkPitch = 0;
+    if (!this.alive) {
+      // Untergang: Schlagseite, dann langsam abtauchen
+      this.sinkT += dt;
+      sinkRoll = Math.min(1, this.sinkT / 2.5) * 0.55;
+      sinkPitch = Math.min(1, this.sinkT / 3) * -0.18;
+      sinkY = -Math.max(0, this.sinkT - 0.8) * 1.6;
+      if (this.sinkT > 0.3 && Math.random() < dt * 25) {
+        const a = Math.random() * Math.PI * 2;
+        spray.emit({ x: this.x + Math.cos(a) * 3, y: 0.2, z: this.z + Math.sin(a) * 3, vy: 1.5 + Math.random() * 2, vx: Math.cos(a), vz: Math.sin(a),
+          grav: 4, drag: 1, max: 0.9, s0: 0.5, s1: 1.4, r: 0.95, g: 1, b: 1, a: 0.7, fadeIn: 0.05 });
+      }
+      if (this.sinkT > 5 && this.onSunk) { const cb = this.onSunk; this.onSunk = undefined; cb(); }
+    }
+    this.group.position.set(this.x, this.y - 0.08 + sinkY, this.z);
     this.group.rotation.y = this.heading;
-    this.body.rotation.set(this.pitch, 0, this.roll);
+    this.body.rotation.set(this.pitch + sinkPitch, 0, this.roll + this.kickRoll + sinkRoll);
+    this.group.visible = this.sinkT < 9;
 
     // Segel blähen sich mit der Fahrt
     const sf = this.speed / this.maxSpeed;
@@ -391,10 +432,28 @@ export class Ship {
     }
 
     // Licht
-    this.lanternLight.intensity = lamps * 14;
+    if (this.lanternLight) this.lanternLight.intensity = lamps * 14;
     this.lanternCore.color.setRGB(1, 0.75, 0.42).multiplyScalar(0.6 + lamps * 5);
     this.windowMat.emissiveIntensity = lamps * 2.4;
     this.sternMat.emissiveIntensity = lamps * 2.0;
+
+    // Beschädigt: dunkler Rauch aus dem Deck; brennend: Flammen
+    this.dmgSmokeT += dt;
+    if (this.alive && (this.hp < this.maxHp * 0.45 || this.burning > 0) && this.dmgSmokeT > 0.09) {
+      this.dmgSmokeT = 0;
+      const p = this.body.localToWorld(new THREE.Vector3((Math.random() - 0.5) * 2, 1.0, (Math.random() - 0.5) * 6));
+      const g = 0.18 + Math.random() * 0.1;
+      smoke.emit({ x: p.x, y: p.y, z: p.z, vx: Math.sin(this.heading) * this.speed * 0.5, vy: 2.2, vz: Math.cos(this.heading) * this.speed * 0.5,
+        drag: 0.7, max: 2.6, s0: 1.2, s1: 4.5, r: g, g, b: g, a: 0.38, fadeIn: 0.2 });
+    }
+    if (this.burning > 0) {
+      this.burning -= dt;
+      for (let k = 0; k < 2; k++) {
+        const p = this.body.localToWorld(new THREE.Vector3((Math.random() - 0.5) * 2.4, 0.9, (Math.random() - 0.5) * 7));
+        this.fire?.emit({ x: p.x, y: p.y, z: p.z, vy: 2.5 + Math.random() * 2, vx: Math.sin(this.heading) * this.speed * 0.6, vz: Math.cos(this.heading) * this.speed * 0.6,
+          max: 0.5 + Math.random() * 0.3, s0: 1.0, s1: 0.2, r: 2.6, g: 1.0, b: 0.25, a: 1, fadeIn: 0.05, drag: 0.5 });
+      }
+    }
 
     // Rauch aus dem Kamin
     this.smokeT += dt;
@@ -422,6 +481,62 @@ export class Ship {
   }
 
   lanternWorld() { return this.body.localToWorld(this.lanternPos.clone()); }
+
+  /** Partikelsystem für Flammen (additiv), von aussen gesetzt */
+  fire?: Particles;
+
+  /** Weltpunkt → lokale Schiffskoordinaten (x quer, z längs, +z = Bug, +x = Backbord) */
+  toLocal(x: number, z: number) {
+    const dx = x - this.x, dz = z - this.z;
+    const s = Math.sin(this.heading), c = Math.cos(this.heading);
+    return { lx: dx * c - dz * s, lz: dx * s + dz * c };
+  }
+
+  /** Liegt der Punkt im Rumpf (mit Spielraum)? */
+  hitTest(x: number, z: number, pad = 0.6) {
+    const { lx, lz } = this.toLocal(x, z);
+    return (lx / (2.2 + pad)) ** 2 + ((lz - 0.2) / (6.3 + pad)) ** 2 <= 1;
+  }
+
+  /** Mündungen einer Breitseite in Weltkoordinaten (side +1 = Backbord/lokal +x, -1 = Steuerbord) */
+  muzzles(side: number) {
+    return CANNON_Z.map((cz) => {
+      const t = (cz + SHAPE.L / 2) / SHAPE.L;
+      const w = (SHAPE.B / 2) * widthProfile(t);
+      return this.body.localToWorld(new THREE.Vector3(side * (w + 0.6), DECK_Y + 0.5, cz));
+    });
+  }
+
+  bowTip() { return this.body.localToWorld(new THREE.Vector3(0, 2.2, 8.8)); }
+
+  /** Rückstoss beim Feuern: Schiff krängt kurz zur anderen Seite */
+  kick(side: number) { this.kickRoll += side * 0.07; }
+
+  get forwardX() { return Math.sin(this.heading); }
+  get forwardZ() { return Math.cos(this.heading); }
+  get velX() { return Math.sin(this.heading) * this.speed; }
+  get velZ() { return Math.cos(this.heading) * this.speed; }
+
+  /** Schaden nehmen; gibt true zurück, wenn das Schiff dadurch sinkt */
+  damage(n: number) {
+    if (!this.alive) return false;
+    this.hp = Math.max(0, this.hp - n);
+    if (this.hp <= 0) {
+      this.alive = false;
+      this.sinkT = 0;
+      this.burning = 0;
+      return true;
+    }
+    return false;
+  }
+
+  /** Wieder flott machen (nach dem Untergang) */
+  respawn(x: number, z: number, heading: number) {
+    this.x = x; this.z = z; this.heading = heading;
+    this.speed = 0; this.target = null;
+    this.hp = this.maxHp; this.alive = true; this.sinkT = 0; this.burning = 0;
+    this.group.visible = true;
+  }
 }
 
 // Kleines Boot für Hafen und Verkehr

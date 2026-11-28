@@ -1,6 +1,7 @@
 // Emuliert echtes GPU-Verhalten: pow() mit negativer Basis ergibt NaN. Zählt danach fast schwarze Pixel.
 const { chromium } = require('playwright');
 const name = process.argv[2] || 'strict';
+const extra = process.argv[3] || '';
 (async () => {
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const p = await b.newPage({ viewport: { width: 960, height: 540 } });
@@ -22,7 +23,7 @@ vec4 strictPow(vec4 a, vec4 b){ return vec4(strictPow(a.x, b.x), strictPow(a.y, 
   });
   p.on('console', (m) => { if (/error|ERROR/.test(m.type() + m.text())) console.log('[c]', m.text().slice(0, 300)); });
   p.on('pageerror', (e) => console.log('[pe]', e.message));
-  await p.goto('http://localhost:5173/?shot=1&hour=15&paused=1&tx=60&tz=-20&warp=3&ui=0&nearglim=0&zoom=45');
+  await p.goto('http://localhost:5173/?shot=1&hour=15&paused=1&tx=60&tz=-20&warp=3&ui=0&nearglim=0&zoom=45' + extra);
   await p.waitForFunction(() => window.__fw && window.__fw.ready, null, { timeout: 120000 });
   await p.waitForTimeout(3000);
   await p.screenshot({ path: `shots/${name}.png` });

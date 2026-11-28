@@ -22,15 +22,57 @@
       </svg>
       <div>
         <h1>Flutwerk</h1>
-        <p>Prototyp · Meilenstein 1: Grafik</p>
+        <p>Prototyp · Meilenstein 2: Kampf</p>
       </div>
     </header>
 
-    <div class="loot" id="loot" title="Eingesammelte Glimmer">
-      <span class="gem" aria-hidden="true"></span>
-      <span class="loot-n" id="lootN">0</span>
-      <span class="loot-l">Glimmer</span>
+    <div class="purse">
+      <div class="loot" id="loot" title="Eingesammelte Glimmer">
+        <span class="gem" aria-hidden="true"></span>
+        <span class="loot-n" id="lootN">0</span>
+        <span class="loot-l">Glimmer</span>
+      </div>
+      <div class="loot gold" title="Gold">
+        <span class="coin" aria-hidden="true"></span>
+        <span class="loot-n" id="goldN">0</span>
+        <span class="loot-l">Gold</span>
+      </div>
     </div>
+
+    <button class="chip" id="clockChip" title="Tageszeit einstellen">
+      <span class="clock-icon sun" id="clockIconChip" aria-hidden="true"></span>
+      <span id="clockTimeChip">16:48</span>
+    </button>
+
+    <div class="topbar">
+    <section class="status" aria-label="Dein Schiff">
+      <div class="st-row"><span class="lvl" id="lvl" title="Stufe">1</span><span class="st-name">Flutwerk</span><span class="st-hp" id="hpT">1000 / 1000</span></div>
+      <div class="bar hp"><i id="hpBar"></i></div>
+      <div class="bar xp" title="Erfahrung"><i id="xpBar"></i></div>
+      </section>
+
+      <section class="tframe" id="tframe" aria-label="Ziel" hidden>
+      <div class="st-row"><span class="lvl enemy" id="tLvl">1</span><span class="st-name" id="tName">–</span><span class="st-hp" id="tHpT"></span></div>
+      <div class="bar ehp"><i id="tHp"></i></div>
+      </section>
+
+    </div>
+
+    <div id="plates"></div>
+
+    <div class="dead" id="dead" hidden>
+      <p class="dead-t">Gesunken!</p>
+      <p class="dead-s">Die Werft von Ankerstadt hebt dein Schiff wieder …</p>
+    </div>
+
+    <nav class="hotbar" aria-label="Waffen">
+      <div class="side" id="sidePort" title="Breitseite Backbord (links)"><span class="side-l">Backbord</span><span class="reload"><i id="relPort"></i></span></div>
+      <button class="slot" id="slotIron" title="Eisenkugeln (1)"><span class="ico ball"></span><b>1</b><span class="cnt">∞</span></button>
+      <button class="slot" id="slotFire" title="Brandkugeln (2): Schaden über Zeit"><span class="ico fireball"></span><b>2</b><span class="cnt" id="fireN">12</span></button>
+      <button class="slot" id="slotHarp" title="Harpune (Leertaste): nach vorne, hält Gegner fest"><svg class="ico" viewBox="0 0 24 24"><path d="M3 21 L17 7" stroke="#d8c49a" stroke-width="2.2" stroke-linecap="round"/><path d="M21 3 L13.5 6.5 L17.5 10.5 Z" fill="#c9d2d8"/><path d="M14 10 l-3 0 M14 10 l0 3" stroke="#c9d2d8" stroke-width="1.6"/></svg><b>Leer</b><span class="cd"></span></button>
+      <button class="slot" id="slotRep" title="Reparatur (R)"><svg class="ico" viewBox="0 0 24 24"><path d="M14.5 4a5 5 0 0 0-4.6 6.9L3.5 17.3a1.8 1.8 0 0 0 2.5 2.5l6.4-6.4A5 5 0 0 0 19.4 9l-3 3-2.6-.6-.6-2.6 3-3A5 5 0 0 0 14.5 4z" fill="#d8c49a"/></svg><b>R</b><span class="cd"></span></button>
+      <div class="side" id="sideStar" title="Breitseite Steuerbord (rechts)"><span class="side-l">Steuerbord</span><span class="reload"><i id="relStar"></i></span></div>
+    </nav>
 
     <div class="chart" title="Seekarte – klicken, um Kurs zu setzen">
       <canvas id="minimap" width="300" height="300" aria-label="Seekarte"></canvas>
@@ -39,7 +81,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-    <section class="clock" aria-label="Tageszeit">
+    <section class="clock" id="clockPanel" aria-label="Tageszeit" hidden>
       <div class="clock-top">
         <span class="clock-icon" id="clockIcon" aria-hidden="true"></span>
         <span class="clock-time" id="clockTime">16:48</span>
@@ -58,7 +100,7 @@
       </div>
     </section>
 
-    <p class="hint"><b>Klick</b>: Kurs setzen · <b>gedrückt halten</b>: Schiff folgt der Maus · <b>WASD</b>: direkt steuern · <b>Rad</b>: Zoom · <b>Q / E</b>: drehen</p>
+    <p class="hint"><b>Klick aufs Wasser</b>: Kurs · <b>halten</b>: folgen · <b>Klick auf Gegner</b>: Ziel – die Kanonen feuern, sobald es seitlich liegt · <b>Leertaste</b>: Harpune · <b>1/2</b>: Munition · <b>Tab</b>: nächstes Ziel</p>
 
     <div class="corner">
       <div class="corner-row">
@@ -80,7 +122,7 @@
     </svg>
     <p class="loader-title">Flutwerk</p>
     <p class="loader-sub" id="loaderSub">Die Flut weicht …</p>
-    <div class="bar"><span id="loaderBar"></span></div>
+    <div class="load-bar"><span id="loaderBar"></span></div>
   </div>
 </div>
 <script type="module" src="/src/main.ts"></script>

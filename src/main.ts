@@ -19,6 +19,8 @@ import { SHIP_SPAWN } from './world/layout';
 import { clamp } from './config';
 import { Minimap } from './ui/minimap';
 import { Sound } from './ui/sound';
+import { Combat } from './combat/combat';
+import { Hud } from './ui/hud';
 
 declare global {
   interface Window { claude?: any; __fw?: any }
@@ -29,7 +31,7 @@ const params = new URLSearchParams(location.search);
 const num = (k: string) => (params.has(k) ? Number(params.get(k)) : undefined);
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
-interface Saved { hour?: number; glimmer?: number; x?: number; z?: number; heading?: number }
+interface Saved { hour?: number; glimmer?: number; x?: number; z?: number; heading?: number; gold?: number; level?: number; xp?: number; fire?: number }
 
 async function start(saved: Saved = {}) {
   const canvas = $('c') as unknown as HTMLCanvasElement;
@@ -85,6 +87,8 @@ async function start(saved: Saved = {}) {
   scene.add(glimmer.group);
   const life = new Life(hm);
   scene.add(life.group);
+  const debris = new Particles(300, false);
+  scene.add(debris.points);
 
   const dayNight = new DayNight(scene);
   dayNight.hour = saved.hour ?? num('hour') ?? 16.8;
@@ -163,12 +167,49 @@ async function start(saved: Saved = {}) {
   };
   ship.onBlocked = () => toast('Untiefe – hier kommt das Schiff nicht weiter');
 
+  // --- Kampf ---
+  const combatHud = new Hud();
+  let soundRef: Sound | null = null;
+  const combat = new Combat(ship, hm, { sparks, smoke, spray, debris }, {
+    number: (x, y, z, text, kind) => combatHud.number(rig.camera, x, y, z, text, kind),
+    shake: (a) => rig.shake(a),
+    sound: (name, vol) => soundRef?.sfx(name, vol ?? 1),
+    toast: (text) => toast(text),
+    died: () => { combatHud.setDead(true); stopHolding(); },
+    respawned: () => { combatHud.setDead(false); toast('Wieder flott – die Werft hat dein Schiff repariert'); },
+    levelUp: (lv) => {
+      toastEl.classList.add('level');
+      toast(`Stufe ${lv}! Mehr Rumpf, mehr Feuerkraft`);
+      setTimeout(() => toastEl.classList.remove('level'), 2200);
+    },
+  });
+  scene.add(combat.group);
+  combat.gold = saved.gold ?? 0;
+  combat.xp = saved.xp ?? 0;
+  combat.fireAmmo = saved.fire ?? 12;
+  for (let lv = 1; lv < (saved.level ?? 1); lv++) { combat.player.level++; ship.maxHp = Math.round(ship.maxHp * 1.08); combat.dmgMul *= 1.08; }
+  ship.hp = ship.maxHp;
+  combat.onGlimmer = (n) => { glimmer.count += n; lootN.textContent = String(glimmer.count); };
+  if (params.has('fight')) {
+    // Testhilfe: neben einen Gegner stellen und ihn anvisieren
+    const en = combat.enemies.find((e) => e.kind === params.get('fight')) ?? combat.enemies[0];
+    ship.x = en.x - (num('fd') ?? 22); ship.z = en.z; ship.heading = num('heading') ?? 0;
+    combat.lock(en);
+  }
+  $('slotIron').addEventListener('click', () => combat.selectAmmo('iron'));
+  $('slotFire').addEventListener('click', () => combat.selectAmmo('fire'));
+  $('slotHarp').addEventListener('click', () => combat.harpoon());
+  $('slotRep').addEventListener('click', () => combat.repair());
+  const clockPanel = $('clockPanel');
+  $('clockChip').addEventListener('click', () => { clockPanel.hidden = !clockPanel.hidden; });
+
   // Seekarte
   const minimap = new Minimap($('minimap') as unknown as HTMLCanvasElement, hm);
   minimap.onPick = (x, z) => { setCourse(new THREE.Vector3(x, 0, z), true); toast('Kurs gesetzt'); };
 
   // Ton
   const sound = new Sound();
+  soundRef = sound;
   let muted = false;
   try { muted = localStorage.getItem('flutwerk-muted') === '1'; } catch { /* kein Speicher */ }
   const btnSound = $('btnSound');
@@ -252,11 +293,24 @@ async function start(saved: Saved = {}) {
       return;
     }
     if (e.button === 0) {
+      // Gegner angeklickt? Dann Ziel erfassen statt Kurs setzen
+      const r = canvas.getBoundingClientRect();
+      const en = combat.pick(e.clientX - r.left, e.clientY - r.top, rig.camera, r.width, r.height);
+      if (en) { combat.lock(en); return; }
+      if (!ship.alive) return;
       // Sofort Kurs setzen; solange gedrückt, folgt das Schiff dem Zeiger
       setCourse(pick(e.clientX, e.clientY), true);
       holding = true;
       ship.holding = true;
     }
+  });
+  // Zeiger über einem Gegner: Hand-Cursor
+  let hoverT = 0;
+  canvas.addEventListener('pointermove', (e) => {
+    if (pointers.size || performance.now() - hoverT < 90) return;
+    hoverT = performance.now();
+    const r = canvas.getBoundingClientRect();
+    canvas.style.cursor = combat.pick(e.clientX - r.left, e.clientY - r.top, rig.camera, r.width, r.height) ? 'pointer' : 'crosshair';
   });
   canvas.addEventListener('pointermove', (e) => {
     const prev = pointers.get(e.pointerId);
@@ -300,14 +354,20 @@ async function start(saved: Saved = {}) {
     else if (k === 't') { dayNight.running = !dayNight.running; syncPlay(); }
     else if (k === 'h') hud.classList.toggle('hidden');
     else if (k === 'm') toggleSound();
-    else if (['1', '2', '3', '4'].includes(k)) dayNight.hour = [7.4, 12.5, 18.9, 23][Number(k) - 1];
+    else if (k === '1') combat.selectAmmo('iron');
+    else if (k === '2') combat.selectAmmo('fire');
+    else if (k === ' ') { e.preventDefault(); combat.harpoon(); }
+    else if (k === 'r') combat.repair();
+    else if (k === 'tab') { e.preventDefault(); combat.cycleTarget(); }
+    else if (k === 'escape') combat.lock(null);
   });
 
   // Zustand für Neuladen merken
-  window.claude?.hot?.snapshot?.(() => ({ hour: dayNight.hour, glimmer: glimmer.count, x: ship.x, z: ship.z, heading: ship.heading }));
+  window.claude?.hot?.snapshot?.(() => ({ hour: dayNight.hour, glimmer: glimmer.count, x: ship.x, z: ship.z, heading: ship.heading,
+    gold: combat.gold, level: combat.player.level, xp: combat.xp, fire: combat.fireAmmo }));
 
   // Hilfen für automatische Tests und Screenshots
-  window.__fw = { ship, rig, dayNight, glimmer, renderer, scene, setCourse: (x: number, z: number) => ship.setTarget(x, z), ready: false };
+  window.__fw = { ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), ready: false };
 
   await step(100, 'Leinen los!');
   let t = Number(params.get('t') ?? 0);
@@ -342,7 +402,9 @@ async function start(saved: Saved = {}) {
     const fogK = Math.pow(70 / rig.dist, 0.85);
     U.uFogDensity.value *= fogK;
     (scene.fog as THREE.FogExp2).density *= fogK;
+    if (!ship.alive) { ship.manual = null; stopHolding(); }
     ship.update(dt, t, hm, mood.lamps, smoke, spray);
+    combat.update(dt, t, mood.lamps, mood.night);
     U.uShip.value.set(ship.x, ship.z, ship.heading, ship.speed / ship.maxSpeed);
     const lw = ship.lanternWorld();
     U.uLantern.value.set(lw.x, lw.z, mood.lamps * 0.32, 0);
@@ -351,7 +413,7 @@ async function start(saved: Saved = {}) {
     town.update(t, mood.lamps);
     marks.update(t, mood.lamps);
     life.update(dt, t, mood.night, ship.x, ship.z, spray);
-    sparks.update(dt); smoke.update(dt); spray.update(dt);
+    sparks.update(dt); smoke.update(dt); spray.update(dt); debris.update(dt);
 
     rig.update(dt, focus, first);
     first = false;
@@ -387,7 +449,8 @@ async function start(saved: Saved = {}) {
 
     // Seekarte (jedes zweite Bild reicht) und Ton
     if ((mapTick = (mapTick + 1) % 2) === 0) {
-      minimap.draw(ship.x, ship.z, ship.heading, rig.yaw, (glimmer as any).items.map((g: any) => ({ x: g.x, z: g.z, kind: g.kind, alive: g.state === 'alive' })), ship.target, t);
+      minimap.draw(ship.x, ship.z, ship.heading, rig.yaw, (glimmer as any).items.map((g: any) => ({ x: g.x, z: g.z, kind: g.kind, alive: g.state === 'alive' })), ship.target, t,
+        combat.enemies.filter((en) => en.alive).map((en) => ({ x: en.x, z: en.z, hostile: en.aggro, raider: en.kind === 'raider', target: en === combat.target })));
     }
     sound.update(ship.speed / ship.maxSpeed, mood.night);
 
@@ -396,6 +459,9 @@ async function start(saved: Saved = {}) {
     clockTime.textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
     const isDay = dayNight.hour > 6 && dayNight.hour < 19.8;
     clockIcon.className = `clock-icon ${isDay ? 'sun' : 'moon'}`;
+    $('clockIconChip').className = `clock-icon ${isDay ? 'sun' : 'moon'}`;
+    $('clockTimeChip').textContent = clockTime.textContent;
+    combatHud.update(combat, rig.camera);
     if (document.activeElement !== hourInput) hourInput.value = String(dayNight.hour);
     fpsAcc += real; fpsN++;
     if (fpsAcc > 0.5) {
