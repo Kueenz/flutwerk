@@ -23,6 +23,7 @@ import { Combat } from './combat/combat';
 import { Hud } from './ui/hud';
 import { loadProgress, saveProgress, SAILS, AMMO_ORDER, GUILDS, talentPoints, EnemyKind } from './game/progress';
 import { ensureQuests, questEvent, Quest, QuestKind } from './game/quests';
+import { Barks } from './ui/barks';
 import { Menu } from './menu/menu';
 import { HARBOR } from './world/layout';
 
@@ -194,12 +195,13 @@ async function start(saved: Saved = {}) {
     prog.ship = k; if (!prog.ships.includes(k)) prog.ships.push(k);
   }
   ensureQuests(prog);
+  const barks = new Barks(prog);
   const combat = new Combat(ship, prog, hm, { sparks, smoke, spray, debris }, {
     number: (x, y, z, text, kind) => combatHud.number(rig.camera, x, y, z, text, kind),
     shake: (a) => rig.shake(a),
     sound: (name, vol) => soundRef?.sfx(name, vol ?? 1),
     toast: (text) => toast(text),
-    died: () => { combatHud.setDead(true); stopHolding(); },
+    died: () => { combatHud.setDead(true); stopHolding(); barks.say('sunk'); },
     respawned: () => { combatHud.setDead(false); toast('Wieder flott – die Werft hat dein Schiff repariert'); },
     hurt: (k) => {
       const el = $('hurtFx');
@@ -208,6 +210,7 @@ async function start(saved: Saved = {}) {
       el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit');
     },
     levelUp: (lv) => {
+      setTimeout(() => barks.say('level'), 1800);
       const el = $('lvlUp');
       $('lvlUpN').textContent = String(lv);
       $('lvlUpS').textContent = '+1 Talentpunkt · Rumpf repariert · neue Inhalte im Logbuch';
@@ -278,6 +281,7 @@ async function start(saved: Saved = {}) {
     const before = prog.quests.map((q) => q.have).join();
     const done = questEvent(prog, k, n, foe);
     if (prog.quests.map((q) => q.have).join() !== before) renderQuests();
+    if (done.length) setTimeout(() => barks.say('quest', 0.8), 1500);
     for (const q of done) {
       toast(`Auftrag erfüllt: «${q.title}» – Belohnung im Logbuch abholen`);
       soundRef?.sfx('elite', 0.6);
@@ -290,8 +294,9 @@ async function start(saved: Saved = {}) {
     if (prog.guild) prog.gq++;
     onQuest?.('kill', 1, kind);
     if (e.elite || e.ghost) onQuest?.('elite');
+    barks.say('kill', e.elite || e.ghost || e.boss ? 1 : 0.35);
   };
-  combat.onEvent = (k) => onQuest?.(k);
+  combat.onEvent = (k) => { onQuest?.(k); barks.say(k, k === 'crit' ? 0.6 : 0.5); };
   combat.onChange = () => syncNames();
   syncNames();
   $('btnLog').addEventListener('click', () => menu.toggle());
@@ -485,7 +490,7 @@ async function start(saved: Saved = {}) {
     gold: combat.gold, level: combat.player.level, xp: combat.xp, fire: combat.fireAmmo }));
 
   // Hilfen für automatische Tests und Screenshots
-  window.__fw = { ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), ready: false };
+  window.__fw = { barks, ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), ready: false };
 
   await step(100, 'Leinen los!');
   let t = Number(params.get('t') ?? 0);
@@ -496,6 +501,7 @@ async function start(saved: Saved = {}) {
 
   let sailAcc = 0;
   let wasHarbor = combat.safe(ship.x, ship.z), harborT = 0;
+  const announced = new Set<number>();
   $('btnLog').classList.toggle('harbor', wasHarbor);
   const simulate = (dt: number) => {
     t += dt;
@@ -506,8 +512,14 @@ async function start(saved: Saved = {}) {
       if (inH !== wasHarbor) {
         wasHarbor = inH;
         $('btnLog').classList.toggle('harbor', inH);
-        if (inH) toast('Willkommen in Ankerstadt – Werft, Labor und Kneipe sind offen (B)');
+        if (inH) { toast('Willkommen in Ankerstadt – Werft, Labor und Kneipe sind offen (B)'); barks.say('harbor', 0.7); }
         syncNames();
+      }
+      // Crew meldet besondere Gegner und kritischen Rumpf
+      if (ship.alive && ship.hp < ship.maxHp * 0.3) barks.say('lowhp');
+      for (const en of combat.enemies) {
+        if (!en.alive || announced.has(en.id) || !(en.elite || en.ghost || en.boss)) continue;
+        if (Math.hypot(en.x - ship.x, en.z - ship.z) < (en.ghost ? 110 : 70)) { announced.add(en.id); barks.say(en.boss ? 'boss' : en.ghost ? 'ghost' : 'elite'); }
       }
     }
     if (ship.alive && !menu.isOpen) { sailAcc += ship.speed * dt; if (sailAcc >= 20) { onQuest?.('sail', Math.floor(sailAcc)); sailAcc -= Math.floor(sailAcc); } }

@@ -36,6 +36,9 @@ export class Projectiles {
   private balls: THREE.InstancedMesh;
   private fireballs: THREE.InstancedMesh;
   private spits: THREE.InstancedMesh;
+  /** Einschlagsmarken: wo gegnerische Geschosse gleich landen (zum Ausweichen) */
+  private marks: THREE.InstancedMesh;
+  private markC = new THREE.Color();
   private harpoons: THREE.Mesh[] = [];
   private ropes: THREE.Line[] = [];
   private stuck: { unit: Unit; from: () => THREE.Vector3; until: number; t: number; ox: number; oz: number; dir: THREE.Vector3 }[] = [];
@@ -50,6 +53,11 @@ export class Projectiles {
     this.fireballs = new THREE.InstancedMesh(ballGeo, new THREE.MeshStandardMaterial({ color: '#ffb060', emissive: '#ff6a1a', emissiveIntensity: 3 }), MAX);
     this.spits = new THREE.InstancedMesh(new THREE.SphereGeometry(0.42, 12, 10), new THREE.MeshStandardMaterial({ color: '#c8fff8', emissive: '#30ffd8', emissiveIntensity: 2.6, transparent: true, opacity: 0.9 }), MAX);
     for (const im of [this.balls, this.fireballs, this.spits]) { im.count = 0; im.frustumCulled = false; this.group.add(im); }
+    const mg = new THREE.RingGeometry(0.78, 1.0, 28).rotateX(-Math.PI / 2);
+    this.marks = new THREE.InstancedMesh(mg, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), MAX);
+    this.marks.setColorAt(0, new THREE.Color('#ff4a2a'));
+    this.marks.count = 0; this.marks.frustumCulled = false; this.marks.renderOrder = 39;
+    this.group.add(this.marks);
     // Harpunen: Schaft + Spitze, mit Seil
     const hGeo = merge([
       cyl(0.06, 0.06, 2.4, 6, '#6b4a2e', { rx: Math.PI / 2 }, 0),
@@ -89,7 +97,7 @@ export class Projectiles {
   }
 
   update(dt: number, units: Unit[], onImpact: (i: Impact) => void) {
-    let nb = 0, nf = 0, ns = 0, nh = 0;
+    let nb = 0, nf = 0, ns = 0, nh = 0, nm = 0;
     let w = 0;
     for (let i = 0; i < this.list.length; i++) {
       const s = this.list[i];
@@ -109,6 +117,15 @@ export class Projectiles {
         continue;
       }
       this.list[w++] = s;
+      // Einschlagsmarke für gegnerische Kugeln und Nesselspucke: schrumpft bis zum Aufprall
+      if (s.faction === 'enemy' && s.kind !== 'harpoon') {
+        const sc = (s.kind === 'spit' ? 1.6 : 1.2) * (1.9 - k * 1.1);
+        this.m.compose(new THREE.Vector3(s.p1.x, 0.42, s.p1.z), this.q, new THREE.Vector3(sc, 1, sc));
+        this.marks.setMatrixAt(nm, this.m);
+        this.markC.set(s.kind === 'spit' ? '#3affd8' : '#ff4a2a').multiplyScalar(0.25 + 0.75 * k);
+        this.marks.setColorAt(nm, this.markC);
+        nm++;
+      }
       // Spuren
       s.trailT += dt;
       if (s.trailT > 0.035) {
@@ -144,6 +161,9 @@ export class Projectiles {
     }
     this.list.length = w;
     this.balls.count = nb; this.fireballs.count = nf; this.spits.count = ns;
+    this.marks.count = nm;
+    this.marks.instanceMatrix.needsUpdate = true;
+    if (this.marks.instanceColor) this.marks.instanceColor.needsUpdate = true;
     for (const im of [this.balls, this.fireballs, this.spits]) im.instanceMatrix.needsUpdate = true;
     if (this.balls.instanceColor) this.balls.instanceColor.needsUpdate = true;
     // steckende Harpunen mit gespanntem Seil
