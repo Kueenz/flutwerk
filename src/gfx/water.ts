@@ -40,6 +40,7 @@ uniform vec3 uBio;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
 uniform float uNight;
+uniform float uQuality;
 uniform vec4 uShip;
 uniform vec4 uGlim[40];
 uniform vec4 uLantern;
@@ -110,7 +111,7 @@ void main(){
     // kleine Fischschwärme
     vec2 fc = floor(p / 7.0);
     float fh = hash12(fc + 17.0);
-    if (fh > 0.8 && depth > 0.7 && depth < 4.5) {
+    if (uQuality > 0.5 && fh > 0.8 && depth > 0.7 && depth < 4.5) {
       for (int k = 0; k < 3; k++) {
         float fk = float(k);
         float dirS = fh > 0.9 ? 1.0 : -1.0;
@@ -141,15 +142,17 @@ void main(){
   vec3 R = reflect(-V, N);
   float fres = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
   vec3 sky = mix(uHorizonColor, uSkyColor, pow(clamp(R.y, 0.0, 1.0), 0.55));
-  vec3 col = mix(lit, sky * 0.9, clamp(fres * 1.15, 0.0, 1.0));
+  vec3 col = mix(lit, sky * mix(0.9, 0.4, uNight), clamp(fres * mix(1.15, 0.7, uNight), 0.0, 1.0));
 
   // Sonnenglitzern + funkelnde Lichtpunkte
   vec3 H = normalize(L + V);
   float nh = max(dot(N, H), 0.0);
-  float spec = pow(nh, 900.0) * 34.0 + pow(nh, 110.0) * 0.5;
-  float gn = vnoise(p * 3.1 + vec2(t * 1.3, -t * 0.9)) * vnoise(p * 2.3 - vec2(t * 0.7, t * 1.1));
-  spec += smoothstep(0.5, 0.72, gn) * pow(nh, 36.0) * 5.0;
-  col += uSunColor / PI * spec * cloud * smoothstep(-0.02, 0.18, L.y) * (1.0 - uNight * 0.6);
+  float gn = vnoise(p * 5.3 + vec2(t * 1.6, -t * 1.1)) * vnoise(p * 4.1 - vec2(t * 0.9, t * 1.3));
+  float sparkle = smoothstep(0.62, 0.78, gn) * pow(nh, 90.0) * 2.5;
+  float broad = min(pow(nh, 900.0) * 20.0 + pow(nh, 110.0) * 0.4, 6.0);
+  // nachts kein breiter Mondpfad, nur feine funkelnde Punkte
+  float spec = broad * (1.0 - smoothstep(0.25, 0.75, uNight)) + sparkle * mix(1.0, 0.12, uNight);
+  col += uSunColor / PI * spec * cloud * smoothstep(-0.02, 0.18, L.y);
 
   // --- Schaum ---
   float fnA = vnoise(p * 0.32 + vec2(t * 0.05, t * 0.03));
@@ -167,7 +170,7 @@ void main(){
   vec2 wd = vec2(0.857, 0.514);
   vec2 wp = vec2(dot(p, wd), dot(p, vec2(-wd.y, wd.x)));
   float streak = vnoise(vec2(wp.x * 0.05 - t * 0.12, wp.y * 0.8)) * vnoise(vec2(wp.x * 0.1 + 3.0, wp.y * 0.4 - t * 0.04));
-  float streakAmt = smoothstep(0.5, 0.72, streak) * 0.2 * damp * smoothstep(3.0, 8.0, depth);
+  float streakAmt = smoothstep(0.52, 0.74, streak) * 0.26 * damp * smoothstep(3.0, 8.0, depth);
   // Bugwelle und Schaum am Rumpf
   float cs = cos(uShip.z), sn = sin(uShip.z);
   vec2 hd = p - uShip.xy;
@@ -181,6 +184,7 @@ void main(){
   vec3 glimLight = vec3(0.0);
   float glimRing = 0.0;
   for (int i = 0; i < 40; i++) {
+    if (uQuality < 0.5 && i >= 0) break;
     vec4 g = uGlim[i];
     if (g.w <= 0.0) continue;
     vec2 d = p - g.xy;
@@ -198,7 +202,8 @@ void main(){
   vec3 foamCol = mix(foamDay, foamDay * 0.5 + uBio * 0.85, uNight);
   if (amt > 0.01) {
     float lace = foamLace(p, t);
-    float foam = foamMask(amt, lace);
+    // wenig Schaum = gar keiner (keine verstreuten Flocken), viel Schaum = dichte Spitze
+    float foam = foamMask(clamp((amt - 0.14) / 0.86, 0.0, 1.0), lace);
     // aufgeschäumtes Wasser ist heller und türkiser
     float aer = max(max(shoreAmt, obAmt), hullAmt);
     col += uShallow * aer * 0.06 * (sunLum + uNight * 0.6);

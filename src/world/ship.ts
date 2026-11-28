@@ -1,6 +1,6 @@
 // Das Spielerschiff: aus Bauteilen zusammengesetzt, fährt per Klick, schaukelt auf den Wellen.
 import * as THREE from 'three';
-import { box, cyl, beam, merge, paint, place } from '../gfx/geo';
+import { box, cyl, beam, merge, paint, place, canvasTexture } from '../gfx/geo';
 import { flatMat, addWorldFX } from '../gfx/materials';
 import { hullGeometry, hullTexture, deckTexture, sailTexture, flagTexture, widthProfile, sheerAt, HullShape } from './hull';
 import { Heightmap } from './heightmap';
@@ -31,6 +31,7 @@ export class Ship {
   private lanternLight: THREE.PointLight;
   private lanternCore: THREE.MeshBasicMaterial;
   private windowMat: THREE.MeshStandardMaterial;
+  private sternMat!: THREE.MeshStandardMaterial;
   private smokeT = 0; private sprayT = 0;
   readonly chimney = new THREE.Vector3(0.75, 3.15, -3.5);
   readonly lanternPos = new THREE.Vector3(0, 3.35, -6.05);
@@ -48,6 +49,26 @@ export class Ship {
     );
     hull.castShadow = true; hull.receiveShadow = true;
     this.body.add(hull);
+    // Dunkler Umriss um den Rumpf: das Schiff hebt sich klar vom Wasser ab
+    const outlineMat = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color('#1c120a') } },
+      vertexShader: /* glsl */ `
+        void main(){
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vec3 n = normalize(normalMatrix * -normal);
+          mv.xyz += n * (-mv.z) * 0.0028;
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor;
+        void main(){
+          gl_FragColor = vec4(uColor, 1.0);
+          #include <colorspace_fragment>
+        }`,
+      side: THREE.FrontSide,
+    });
+    const outlineMesh = new THREE.Mesh(hull.geometry, outlineMat);
+    this.body.add(outlineMesh);
 
     // Deck
     const shape = new THREE.Shape();
@@ -119,6 +140,88 @@ export class Ship {
     parts.push(beam(new THREE.Vector3(0, DECK_Y + 1.7, -5.5), new THREE.Vector3(0, 3.1, -6.0), 0.06, iron));
     parts.push(box(0.34, 0.08, 0.34, iron, { y: 3.1, z: -6.05 }));
     parts.push(box(0.36, 0.1, 0.36, iron, { y: 3.62, z: -6.05 }));
+    // --- Feinschliff ---
+    // Steuerrad auf dem Kajütendach
+    const wheel = paint(new THREE.TorusGeometry(0.42, 0.05, 5, 14), '#6b4a2e', 0);
+    wheel.translate(0, DECK_Y + 2.35, -3.2);
+    parts.push(wheel);
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI;
+      parts.push(beam(new THREE.Vector3(Math.cos(a) * 0.55, DECK_Y + 2.35 + Math.sin(a) * 0.55, -3.2), new THREE.Vector3(-Math.cos(a) * 0.55, DECK_Y + 2.35 - Math.sin(a) * 0.55, -3.2), 0.025, '#8a6440'));
+    }
+    parts.push(box(0.12, 0.5, 0.12, '#4a3220', { y: DECK_Y + 2.0, z: -3.25 }));
+    parts.push(cyl(0.12, 0.12, 0.2, 8, brass, { y: DECK_Y + 2.35, z: -3.2, rx: Math.PI / 2 }));
+    // Reling auf dem Kajütendach
+    for (const sgn of [-1, 1]) parts.push(box(0.05, 0.35, 3.1, dark, { x: sgn * 1.45, y: DECK_Y + 1.9, z: -4.1 }));
+    parts.push(box(2.95, 0.35, 0.05, dark, { y: DECK_Y + 1.9, z: -5.75 }));
+    // Rettungsring an der Kajüte
+    for (let k = 0; k < 8; k++) {
+      const seg = paint(new THREE.TorusGeometry(0.34, 0.09, 6, 4, Math.PI / 4), k % 2 ? '#f4ede2' : '#d9452f', 0);
+      seg.rotateZ((k / 8) * Math.PI * 2);
+      seg.rotateY(Math.PI / 2);
+      seg.translate(1.33, DECK_Y + 0.85, -2.9);
+      parts.push(seg);
+    }
+    // Taurollen auf Deck
+    for (const [rx, rz] of [[-0.9, 3.3], [0.8, -0.2], [-1.0, -1.0]]) {
+      for (let k = 0; k < 3; k++) {
+        const ring = paint(new THREE.TorusGeometry(0.28 - k * 0.07, 0.05, 4, 12), '#c8a46e', 0.05);
+        ring.rotateX(Math.PI / 2);
+        ring.translate(rx, DECK_Y + 0.05 + k * 0.06, rz);
+        parts.push(ring);
+      }
+    }
+    // Ladeluke mit Gitter
+    parts.push(box(1.3, 0.22, 1.1, '#5a3b22', { y: DECK_Y + 0.11, z: -0.7 }));
+    for (let k = -2; k <= 2; k++) parts.push(box(0.06, 0.05, 1.0, '#3e2a1a', { x: k * 0.22, y: DECK_Y + 0.24, z: -0.7 }));
+    // Ankerwinde und Glocke
+    parts.push(cyl(0.3, 0.3, 0.9, 10, '#5a3b22', { y: DECK_Y + 0.35, z: 4.5, rz: Math.PI / 2 }));
+    parts.push(cyl(0.34, 0.34, 0.08, 10, iron, { x: 0.47, y: DECK_Y + 0.35, z: 4.5, rz: Math.PI / 2 }));
+    parts.push(cyl(0.34, 0.34, 0.08, 10, iron, { x: -0.47, y: DECK_Y + 0.35, z: 4.5, rz: Math.PI / 2 }));
+    parts.push(place(paint(new THREE.ConeGeometry(0.16, 0.26, 8), brass, 0), { y: DECK_Y + 1.25, z: 1.25 }));
+    parts.push(beam(new THREE.Vector3(0, DECK_Y + 1.45, 0.62), new THREE.Vector3(0, DECK_Y + 1.45, 1.25), 0.03, iron));
+    // Anker am Bug (Backbord)
+    {
+      const ax = W(tOf(4.6)) + 0.12;
+      parts.push(beam(new THREE.Vector3(ax, 1.5, 4.6), new THREE.Vector3(ax + 0.05, 0.4, 4.7), 0.07, iron));
+      const arm = paint(new THREE.TorusGeometry(0.38, 0.06, 5, 10, Math.PI), iron, 0);
+      arm.rotateZ(Math.PI);
+      arm.rotateY(Math.PI / 2);
+      arm.translate(ax + 0.05, 0.62, 4.7);
+      parts.push(arm);
+      parts.push(cyl(0.05, 0.05, 0.6, 6, iron, { x: ax, y: 1.42, z: 4.6, rx: Math.PI / 2 }));
+    }
+    // Galionsfigur: vergoldete Welle unter dem Bugspriet
+    {
+      const scroll = paint(new THREE.TorusGeometry(0.32, 0.09, 6, 12, Math.PI * 1.4), '#d8b45e', 0.05);
+      scroll.rotateY(Math.PI / 2);
+      scroll.translate(0, 1.25, 6.2);
+      parts.push(scroll);
+      parts.push(place(paint(new THREE.ConeGeometry(0.16, 0.6, 6), '#d8b45e', 0.05), { y: 1.55, z: 6.35, rx: 0.9 }));
+    }
+    // Ruderblatt am Heck
+    parts.push(box(0.14, 1.6, 0.8, '#5a3b22', { y: 0.2, z: -6.15, rx: 0.12 }));
+    parts.push(box(0.08, 0.08, 1.4, '#4a3220', { y: 1.35, z: -5.6 }));
+    // Heckspiegel: Name und Fenster
+    {
+      const sternTex = canvasTexture(256, 96, (ctx) => {
+        ctx.fillStyle = '#3a2516'; ctx.fillRect(0, 0, 256, 96);
+        ctx.fillStyle = '#c9a25a'; ctx.fillRect(0, 0, 256, 5); ctx.fillRect(0, 91, 256, 5);
+        for (let k = 0; k < 3; k++) { ctx.fillStyle = '#c9a25a'; ctx.fillRect(40 + k * 64, 12, 48, 36); ctx.fillStyle = '#2a1c10'; ctx.fillRect(44 + k * 64, 16, 40, 28); }
+        ctx.fillStyle = '#e8c878'; ctx.font = 'bold 26px serif'; ctx.textAlign = 'center'; ctx.fillText('FLUTWERK', 128, 82);
+      }, false);
+      const sternGlow = canvasTexture(256, 96, (ctx) => {
+        ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 256, 96);
+        for (let k = 0; k < 3; k++) { ctx.fillStyle = '#ffb04a'; ctx.fillRect(44 + k * 64, 16, 40, 28); }
+      }, false);
+      this.sternMat = new THREE.MeshStandardMaterial({ map: sternTex, emissiveMap: sternGlow, emissive: '#ffffff', emissiveIntensity: 0, roughness: 0.7 });
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 1.0), this.sternMat);
+      plate.rotation.y = Math.PI;
+      plate.rotation.x = -0.08;
+      plate.position.set(0, 0.95, -6.03);
+      this.body.add(plate);
+    }
+
     const details = new THREE.Mesh(merge(parts), flatMat());
     details.castShadow = true; details.receiveShadow = true;
     this.body.add(details);
@@ -291,6 +394,7 @@ export class Ship {
     this.lanternLight.intensity = lamps * 14;
     this.lanternCore.color.setRGB(1, 0.75, 0.42).multiplyScalar(0.6 + lamps * 5);
     this.windowMat.emissiveIntensity = lamps * 2.4;
+    this.sternMat.emissiveIntensity = lamps * 2.0;
 
     // Rauch aus dem Kamin
     this.smokeT += dt;

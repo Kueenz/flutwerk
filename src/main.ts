@@ -74,6 +74,12 @@ async function start(saved: Saved = {}) {
   scene.add(sparks.points, smoke.points, spray.points);
   const glimmer = new Glimmer(hm, SHIP_SPAWN.x + 20, SHIP_SPAWN.z - 10);
   glimmer.count = saved.glimmer ?? 0;
+  if (params.has('nearglim')) {
+    // Testhilfe: Schiff neben einen Glimmer stellen
+    const items = (glimmer as any).items as { x: number; z: number; kind: number }[];
+    const g = items.find((it) => it.kind === Number(params.get('nearglim'))) ?? items[0];
+    ship.x = g.x - 13; ship.z = g.z + 3;
+  }
   scene.add(glimmer.group);
   const life = new Life(hm);
   scene.add(life.group);
@@ -135,12 +141,22 @@ async function start(saved: Saved = {}) {
     toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 1800);
   };
   lootN.textContent = String(glimmer.count);
-  glimmer.onCollect = (kind) => {
+  const popV = new THREE.Vector3();
+  glimmer.onCollect = (kind, x, y, z) => {
     lootN.textContent = String(glimmer.count);
     lootEl.classList.remove('pop');
     void lootEl.offsetWidth;
     lootEl.classList.add('pop');
-    if (kind === 1) toast('Blauglimmer! +3');
+    // schwebende Zahl über dem Fundort
+    popV.set(x, y + 1.5, z).project(rig.camera);
+    const el = document.createElement('div');
+    el.className = `float-pop ${kind ? 'blue' : ''}`;
+    el.textContent = kind ? '+3' : '+1';
+    el.style.left = `${(popV.x * 0.5 + 0.5) * innerWidth}px`;
+    el.style.top = `${(-popV.y * 0.5 + 0.5) * innerHeight}px`;
+    hud.appendChild(el);
+    setTimeout(() => el.remove(), 1200);
+    if (kind === 1) toast('Blauglimmer gefunden! +3');
   };
   ship.onBlocked = () => toast('Untiefe – hier kommt das Schiff nicht weiter');
   const syncPlay = () => {
@@ -165,6 +181,7 @@ async function start(saved: Saved = {}) {
     quality = quality === 'hoch' ? 'mittel' : 'hoch';
     btnQuality.textContent = `Grafik: ${quality === 'hoch' ? 'Hoch' : 'Mittel'}`;
     post.grade.uniforms.uTilt.value = quality === 'hoch' ? 1 : 0;
+    U.uQuality.value = quality === 'hoch' ? 1 : 0;
     dayNight.sun.shadow.mapSize.setScalar(quality === 'hoch' ? 2048 : 1024);
     dayNight.sun.shadow.map?.dispose();
     (dayNight.sun.shadow as any).map = null;
@@ -302,7 +319,7 @@ async function start(saved: Saved = {}) {
     glimmer.update(dt, t, ship.x, ship.z, mood.night, sparks);
     town.update(t, mood.lamps);
     marks.update(t, mood.lamps);
-    life.update(dt, t, mood.night);
+    life.update(dt, t, mood.night, ship.x, ship.z, spray);
     sparks.update(dt); smoke.update(dt); spray.update(dt);
 
     rig.update(dt, focus, first);

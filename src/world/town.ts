@@ -313,8 +313,8 @@ export function buildTown(hm: Heightmap): Town {
   const exclude = (x: number, z: number) => zones.some((zn) => x > zn.x0 && x < zn.x1 && z > zn.z0 && z < zn.z1);
 
   const update = (t: number, lamps: number) => {
-    const k = 0.55 + lamps * 5.5;
-    bulbMat.color.setRGB(1.0 * k, 0.78 * k, 0.5 * k);
+    const k = 0.6 + lamps * 3.2;
+    bulbMat.color.setRGB(1.0 * k, 0.6 * k, 0.26 * k);
     litMat.emissiveIntensity = lamps * 2.2;
     domeMat.emissiveIntensity = 0.05 + lamps * 0.9;
     for (const l of lights) l.intensity = lamps * 22;

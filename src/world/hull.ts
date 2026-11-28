@@ -162,6 +162,21 @@ export function sailTexture(emblem: boolean, seed = 5) {
         ctx.stroke();
       }
     }
+    // Reffbänder mit Reffbändseln
+    for (const ry of [52, 92]) {
+      ctx.fillStyle = 'rgba(120,90,60,0.35)';
+      ctx.fillRect(0, ry, 256, 3);
+      ctx.fillStyle = 'rgba(90,65,40,0.6)';
+      for (let x = 10; x < 256; x += 22) ctx.fillRect(x, ry - 4, 2, 10);
+    }
+    // Liek (verstärkter Rand)
+    ctx.strokeStyle = 'rgba(110,80,50,0.55)';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, 250, 250);
+    if (!emblem) {
+      ctx.fillStyle = 'rgba(42,138,135,0.75)';
+      ctx.fillRect(0, 196, 256, 16);
+    }
     ctx.fillStyle = 'rgba(120,90,60,0.12)';
     ctx.fillRect(0, 230, 256, 26);
   }, false);

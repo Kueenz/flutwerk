@@ -1,40 +1,100 @@
-// Glimmer: leuchtende Dinger, die auf dem Wasser treiben und eingesammelt werden.
+// Glimmer: leuchtende Kristalle aus den versunkenen Laboren, die auf dem Wasser treiben.
+// Gold = häufig, Blau = selten (zählt dreifach). Kommt das Schiff nahe, werden sie angezogen.
 import * as THREE from 'three';
 import { Heightmap } from './heightmap';
 import { waveHeight } from '../gfx/waves';
 import { Particles, Billboards } from '../gfx/particles';
+import { U } from '../gfx/uniforms';
 import { rng } from '../noise';
+import { merge, paint } from '../gfx/geo';
 
-interface G { x: number; z: number; kind: 0 | 1; alive: boolean; respawn: number; ph: number }
+interface G {
+  x: number; z: number; kind: 0 | 1;
+  state: 'alive' | 'pull' | 'gone';
+  respawn: number; ph: number; pull: number; fade: number;
+}
+
+function crystalGeometry() {
+  const R = rng(5);
+  const parts: THREE.BufferGeometry[] = [];
+  const shard = (h: number, r: number, tilt: number, rot: number, shade: number) => {
+    const body = new THREE.CylinderGeometry(r, r * 0.85, h, 6, 1);
+    body.translate(0, h / 2, 0);
+    const tip = new THREE.ConeGeometry(r, r * 2.2, 6);
+    tip.translate(0, h + r * 1.1, 0);
+    const g = merge([paint(body, new THREE.Color(1, 1, 1).multiplyScalar(shade), 0.12, Math.floor(R() * 999)), paint(tip, new THREE.Color(1, 1, 1).multiplyScalar(shade * 1.15), 0.1)]);
+    g.rotateZ(tilt);
+    g.rotateY(rot);
+    return g;
+  };
+  parts.push(shard(1.1, 0.26, 0.0, 0, 1.0));
+  parts.push(shard(0.7, 0.2, 0.55, 0.4, 0.85));
+  parts.push(shard(0.6, 0.18, 0.6, 2.5, 0.9));
+  parts.push(shard(0.45, 0.15, 0.7, 4.4, 0.8));
+  const g = merge(parts);
+  g.translate(0, -0.3, 0);
+  return g;
+}
 
 export class Glimmer {
   readonly group = new THREE.Group();
   private items: G[] = [];
   private meshes: THREE.InstancedMesh[] = [];
+  private beams: THREE.InstancedMesh[] = [];
   private glow: Billboards;
   private R = rng(123);
   count = 0;
-  onCollect?: (kind: number, x: number, z: number) => void;
+  onCollect?: (kind: number, x: number, y: number, z: number) => void;
 
   constructor(private hm: Heightmap, private cx: number, private cz: number, n = 34) {
-    const geo = new THREE.OctahedronGeometry(0.55, 0);
-    geo.scale(1, 1.5, 1);
+    const geo = crystalGeometry();
     const mats = [
-      new THREE.MeshStandardMaterial({ color: '#ffd77a', emissive: '#ffae2e', emissiveIntensity: 1.3, roughness: 0.25, metalness: 0.4, flatShading: true }),
-      new THREE.MeshStandardMaterial({ color: '#9ff7ff', emissive: '#30e8ff', emissiveIntensity: 1.4, roughness: 0.2, metalness: 0.3, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: '#ffe3a0', emissive: '#ff9a1a', emissiveIntensity: 0.9, roughness: 0.18, metalness: 0.15, flatShading: true, vertexColors: true }),
+      new THREE.MeshStandardMaterial({ color: '#c8fbff', emissive: '#18c8ff', emissiveIntensity: 1.0, roughness: 0.15, metalness: 0.15, flatShading: true, vertexColors: true }),
     ];
+    // Lichtsäule: von weitem sichtbar, nach oben ausblendend
+    const beamGeo = new THREE.CylinderGeometry(0.12, 0.5, 6, 10, 1, true);
+    beamGeo.translate(0, 3, 0);
+    const beamMat = (c: string) => new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(c) }, uTime: U.uTime, uNight: U.uNight },
+      vertexShader: /* glsl */ `
+        varying float vH; varying vec3 vN; varying vec3 vV;
+        void main(){
+          vH = position.y / 6.0;
+          vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+          vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+          vV = normalize(cameraPosition - wp.xyz);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor; uniform float uTime; uniform float uNight;
+        varying float vH; varying vec3 vN; varying vec3 vV;
+        void main(){
+          float edge = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 1.5);
+          float a = pow(1.0 - vH, 2.2) * (0.25 + edge * 0.75) * (0.75 + 0.25 * sin(uTime * 3.0 + vH * 12.0));
+          a *= 0.22 + uNight * 0.25;
+          gl_FragColor = vec4(uColor * a, 1.0);
+          #include <colorspace_fragment>
+        }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    });
     for (let k = 0; k < 2; k++) {
       const im = new THREE.InstancedMesh(geo, mats[k], n);
       im.frustumCulled = false;
       this.meshes.push(im);
       this.group.add(im);
+      const bm = new THREE.InstancedMesh(beamGeo, beamMat(k ? '#6fe8ff' : '#ffc46a'), n);
+      bm.frustumCulled = false;
+      bm.renderOrder = 24;
+      this.beams.push(bm);
+      this.group.add(bm);
     }
     for (let i = 0; i < n; i++) {
-      const g: G = { x: 0, z: 0, kind: this.R() < 0.25 ? 1 : 0, alive: true, respawn: 0, ph: this.R() * 10 };
+      const g: G = { x: 0, z: 0, kind: this.R() < 0.22 ? 1 : 0, state: 'alive', respawn: 0, ph: this.R() * 10, pull: 0, fade: 1 };
       this.spawn(g, true);
       this.items.push(g);
     }
-    this.glow = new Billboards(n, true, 2.6);
+    this.glow = new Billboards(n * 2, true, 2.4);
     this.glow.mesh.renderOrder = 25;
     this.group.add(this.glow.mesh);
   }
@@ -42,58 +102,96 @@ export class Glimmer {
   setScale(_px: number, _fov: number) { /* Billboards nutzen Welteinheiten */ }
 
   private spawn(g: G, initial = false, avoidX = 0, avoidZ = 0) {
-    for (let k = 0; k < 60; k++) {
-      const a = this.R() * Math.PI * 2, r = 12 + Math.sqrt(this.R()) * 150;
+    for (let k = 0; k < 80; k++) {
+      const a = this.R() * Math.PI * 2, r = 12 + Math.sqrt(this.R()) * 160;
       const x = this.cx + Math.cos(a) * r, z = this.cz + Math.sin(a) * r;
       if (this.hm.heightAt(x, z) > -1.5) continue;
-      if (!initial && Math.hypot(x - avoidX, z - avoidZ) < 40) continue;
-      g.x = x; g.z = z; g.alive = true;
+      if (!initial && Math.hypot(x - avoidX, z - avoidZ) < 45) continue;
+      g.x = x; g.z = z; g.state = 'alive'; g.pull = 0; g.fade = initial ? 1 : 0;
       return;
     }
   }
 
   update(dt: number, t: number, shipX: number, shipZ: number, night: number, sparks: Particles) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0), ax = new THREE.Vector3(1, 0, 0), tilt = new THREE.Quaternion();
     const counts = [0, 0];
+    let gi = 0;
     this.items.forEach((g, i) => {
-      if (!g.alive) {
+      if (g.state === 'gone') {
         g.respawn -= dt;
         if (g.respawn <= 0) this.spawn(g, false, shipX, shipZ);
       }
-      const y = waveHeight(g.x, g.z, t) + 0.75 + Math.sin(t * 2 + g.ph) * 0.18;
-      if (g.alive && Math.hypot(g.x - shipX, g.z - shipZ) < 5) {
-        g.alive = false;
-        g.respawn = 6 + this.R() * 6;
-        this.count += g.kind === 1 ? 3 : 1;
-        for (let k = 0; k < 26; k++) {
-          const a = this.R() * Math.PI * 2, sp = 2 + this.R() * 5;
-          const c = g.kind ? [0.4, 1, 1.1] : [1.2, 0.85, 0.35];
-          sparks.emit({ x: g.x, y, z: g.z, vx: Math.cos(a) * sp, vy: 3 + this.R() * 5, vz: Math.sin(a) * sp, grav: 7, drag: 1.5,
-            max: 0.9 + this.R() * 0.6, s0: 0.9, s1: 0.2, r: c[0] * 3, g: c[1] * 3, b: c[2] * 3, a: 1, fadeIn: 0.02 });
+      if (g.state === 'alive') g.fade = Math.min(1, g.fade + dt * 0.8);
+      const dx = shipX - g.x, dz = shipZ - g.z;
+      const dist = Math.hypot(dx, dz);
+      // Magnet: nahe Glimmer treiben zum Schiff
+      if (g.state === 'alive' && dist < 11 && dist > 0.01) {
+        const pullS = (1 - dist / 11) * 9 * dt;
+        g.x += (dx / dist) * pullS; g.z += (dz / dist) * pullS;
+      }
+      if (g.state === 'alive' && dist < 4.5) { g.state = 'pull'; g.pull = 0; }
+      let y = waveHeight(g.x, g.z, t) + 0.55 + Math.sin(t * 2 + g.ph) * 0.15;
+      let scale = g.fade;
+      if (g.state === 'pull') {
+        // Einsaugen: hoch zum Deck, schrumpfen
+        g.pull += dt / 0.35;
+        const k = Math.min(1, g.pull);
+        g.x += (shipX - g.x) * Math.min(1, dt * 10);
+        g.z += (shipZ - g.z) * Math.min(1, dt * 10);
+        y += k * 2.2;
+        scale = 1 - k * 0.8;
+        if (g.pull >= 1) {
+          g.state = 'gone';
+          g.respawn = 7 + this.R() * 7;
+          this.count += g.kind === 1 ? 3 : 1;
+          const c = g.kind ? [0.4, 1.1, 1.3] : [1.3, 0.85, 0.35];
+          for (let k2 = 0; k2 < 34; k2++) {
+            const a = this.R() * Math.PI * 2, sp = 2 + this.R() * 6;
+            sparks.emit({ x: g.x, y, z: g.z, vx: Math.cos(a) * sp, vy: 2 + this.R() * 6, vz: Math.sin(a) * sp, grav: 8, drag: 1.6,
+              max: 0.8 + this.R() * 0.7, s0: 0.7, s1: 0.1, r: c[0] * 3, g: c[1] * 3, b: c[2] * 3, a: 1, fadeIn: 0.02 });
+          }
+          sparks.emit({ x: g.x, y, z: g.z, max: 0.35, s0: 2, s1: 9, r: c[0] * 2, g: c[1] * 2, b: c[2] * 2, a: 1, fadeIn: 0.01 });
+          this.onCollect?.(g.kind, g.x, y, g.z);
         }
-        this.onCollect?.(g.kind, g.x, g.z);
       }
-      // Funkeln
-      if (g.alive && this.R() < dt * 2.2) {
-        const c = g.kind ? [0.5, 1.4, 1.6] : [1.6, 1.2, 0.5];
-        sparks.emit({ x: g.x + (this.R() - 0.5) * 1.4, y: y + (this.R() - 0.2) * 1.2, z: g.z + (this.R() - 0.5) * 1.4, vy: 0.6,
-          max: 0.7, s0: 0.5, s1: 0.05, r: c[0] * 2, g: c[1] * 2, b: c[2] * 2, a: 1, fadeIn: 0.15 });
+      // Funkeln rund um den Kristall
+      if (g.state === 'alive' && this.R() < dt * (2.5 + night * 2)) {
+        const c = g.kind ? [0.5, 1.4, 1.7] : [1.7, 1.2, 0.5];
+        const a = this.R() * Math.PI * 2;
+        sparks.emit({ x: g.x + Math.cos(a) * 0.9, y: y + this.R() * 1.4, z: g.z + Math.sin(a) * 0.9, vy: 0.7,
+          vx: -Math.sin(a) * 0.8, vz: Math.cos(a) * 0.8, max: 0.8, s0: 0.45, s1: 0.05, r: c[0] * 2, g: c[1] * 2, b: c[2] * 2, a: 1, fadeIn: 0.15 });
       }
-      const im = this.meshes[g.kind];
+      const im = this.meshes[g.kind], bm = this.beams[g.kind];
       const idx = counts[g.kind]++;
-      if (g.alive) {
-        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t * 1.6 + g.ph);
-        m.compose(p.set(g.x, y, g.z), q, s.setScalar(1));
-      } else m.compose(p.set(0, -50, 0), q.identity(), s.setScalar(0));
-      im.setMatrixAt(idx, m);
-      const gl = g.alive ? (g.kind ? 0.55 + night * 1.3 : 0.45 + night * 0.9) : 0;
-      if (g.kind) this.glow.set(i, g.x, y, g.z, 0.3, 0.9, 1.0, gl, 4.2);
-      else this.glow.set(i, g.x, y, g.z, 1.0, 0.7, 0.3, gl, 3.6);
+      const vis = g.state !== 'gone';
+      if (vis) {
+        q.setFromAxisAngle(up, t * 0.9 + g.ph);
+        tilt.setFromAxisAngle(ax, Math.sin(t * 1.3 + g.ph) * 0.12);
+        q.multiply(tilt);
+        const sc = (g.kind ? 1.95 : 1.6) * scale;
+        m.compose(p.set(g.x, y, g.z), q, s.setScalar(sc));
+        im.setMatrixAt(idx, m);
+        m.compose(p.set(g.x, y - 0.4, g.z), q.identity(), s.set(1, g.state === 'pull' ? 0.01 : (g.kind ? 1.3 : 0.9) * g.fade, 1));
+        bm.setMatrixAt(idx, m);
+      } else {
+        m.compose(p.set(0, -50, 0), q.identity(), s.setScalar(0));
+        im.setMatrixAt(idx, m);
+        bm.setMatrixAt(idx, m);
+      }
+      const pulse = 0.85 + 0.15 * Math.sin(t * 3 + g.ph);
+      const gl = vis ? (g.kind ? 0.5 + night * 0.45 : 0.4 + night * 0.35) * pulse * scale : 0;
+      if (g.kind) this.glow.set(gi++, g.x, y + 0.4, g.z, 0.15, 0.75, 1.0, gl, 4.2);
+      else this.glow.set(gi++, g.x, y + 0.4, g.z, 1.0, 0.6, 0.18, gl, 3.6);
+      // Licht und Ringe auf dem Wasser (Wasser-Shader)
+      if (i < 40) U.uGlim.value[i].set(g.x, g.z, g.kind, g.state === 'alive' ? g.fade * (g.kind ? 1.1 : 0.9) : 0);
     });
     for (let k = 0; k < 2; k++) {
       this.meshes[k].count = counts[k];
       this.meshes[k].instanceMatrix.needsUpdate = true;
+      this.beams[k].count = counts[k];
+      this.beams[k].instanceMatrix.needsUpdate = true;
     }
-    this.glow.commit(this.items.length);
+    this.glow.commit(gi);
   }
 }

@@ -19,6 +19,7 @@ export const U = {
   uFogColor: { value: new THREE.Color('#b6dcf2') },
   uFogDensity: { value: 0.003 },
   uNight: { value: 0 },
+  uQuality: { value: 1 }, // 1 = hoch, 0 = mittel (spart teure Details)
   uCloudTime: { value: 0 },
   uCloudStrength: { value: 0.35 },
   uShip: { value: new THREE.Vector4(0, 0, 0, 0) }, // x, z, Kurs, Fahrt 0..1
