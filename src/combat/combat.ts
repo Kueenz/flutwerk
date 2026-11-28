@@ -13,9 +13,9 @@ import { HARBOR, SHIP_SPAWN } from '../world/layout';
 import { rng } from '../noise';
 
 export interface CombatEvents {
-  number: (x: number, y: number, z: number, text: string, kind: 'dmg' | 'hurt' | 'gold' | 'xp' | 'heal' | 'info') => void;
+  number: (x: number, y: number, z: number, text: string, kind: 'dmg' | 'hurt' | 'gold' | 'xp' | 'heal' | 'info' | 'crit') => void;
   shake: (amount: number) => void;
-  sound: (name: 'cannon' | 'splash' | 'hit' | 'harpoon' | 'bite' | 'spit' | 'kill' | 'level' | 'repair' | 'sink', vol?: number) => void;
+  sound: (name: 'cannon' | 'splash' | 'hit' | 'harpoon' | 'bite' | 'spit' | 'kill' | 'level' | 'repair' | 'sink' | 'crit' | 'ghost' | 'elite', vol?: number) => void;
   toast: (text: string) => void;
   died: () => void;
   respawned: () => void;
@@ -60,6 +60,12 @@ export class Combat {
   private splashI = 0;
   private burnTick = new Map<number, number>();
   private R = rng(4242);
+  /** Ringe unter Gegnern: Warnung (rot) und Elite/Geist (gold/türkis) */
+  private rings = new Map<number, { warn: THREE.Mesh; aura: THREE.Mesh }>();
+  private ringGeo = new THREE.RingGeometry(1, 1.18, 40);
+  private auraGeo = new THREE.RingGeometry(1, 1.06, 6, 1);
+  ghostT = 90;
+  night = 0;
   onGlimmer?: (n: number) => void;
   onKill?: (kind: EnemyKind) => void;
   onChange?: () => void;
@@ -83,6 +89,7 @@ export class Combat {
       this.enemies.push(e);
       this.group.add(e.object3d);
       if (e instanceof Raider) { this.group.add(e.wake.mesh); e.ship.fire = fx.sparks; }
+      this.rollElite(e);
     }
     ship.fire = fx.sparks;
     // Mündungsblitz
@@ -156,6 +163,40 @@ export class Combat {
   }
 
   get xpNext() { return xpNext(this.prog.level); }
+
+  /** Zufällig zur Elite machen (nachts häufiger) */
+  private rollElite(e: Enemy) {
+    if (e.ghost) return;
+    e.setElite(this.R() < 0.08 + this.night * 0.08);
+  }
+
+  /** Nebelfahrer: taucht nachts selten auf, verschwindet bei Tagesanbruch */
+  spawnGhost(near = false) {
+    if (this.enemies.some((e) => e.ghost && e.alive)) return null;
+    const p = this.player;
+    let pos = { x: p.x + 60, z: p.z };
+    for (let k = 0; k < 24; k++) {
+      const a = this.R() * Math.PI * 2, r = near ? 50 + this.R() * 20 : 90 + this.R() * 60;
+      const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
+      if (Math.abs(x) < 300 && Math.abs(z) < 300 && this.hm.heightAt(x, z) < -6 && !this.safe(x, z)) { pos = { x, z }; break; }
+    }
+    const g = new Raider(pos.x, pos.z, 'irrlicht', true);
+    g.ship.fire = this.fx.sparks;
+    this.enemies.push(g);
+    this.group.add(g.object3d, g.wake.mesh);
+    this.ev.toast('Nebel zieht auf … ein Geisterschiff gleitet durch die Nacht: der Nebelfahrer!');
+    this.ev.sound('ghost');
+    return g;
+  }
+  private removeEnemy(e: Enemy) {
+    const i = this.enemies.indexOf(e);
+    if (i >= 0) this.enemies.splice(i, 1);
+    this.group.remove(e.object3d);
+    if (e instanceof Raider) this.group.remove(e.wake.mesh);
+    const r = this.rings.get(e.id);
+    if (r) { this.group.remove(r.warn, r.aura); this.rings.delete(e.id); }
+    if (this.target === e) this.target = null;
+  }
   safe(x: number, z: number) { return Math.hypot(x - SAFE.x, z - SAFE.z) < SAFE.r; }
 
   private deepNear(x: number, z: number) {
@@ -246,7 +287,7 @@ export class Combat {
         const spread = (isPlayer ? 0.5 + dist * 0.022 : (0.8 + dist * 0.036) * this.stats.enemySpread) * Math.sqrt(this.R());
         const ang = this.R() * Math.PI * 2;
         const ix = a.x + Math.cos(ang) * spread, iz = a.z + Math.sin(ang) * spread;
-        const base = (isPlayer ? AMMO_DEFS[kind].dmg * this.stats.dmgMul : 26) * per;
+        const base = (isPlayer ? AMMO_DEFS[kind].dmg * this.stats.dmgMul : 26 * (owner as Enemy).dmgMul) * per;
         this.projectiles.fire({
           kind: kind === 'fire' ? 'fire' : 'ball', faction: owner.faction, owner, p0: mp, p1: new THREE.Vector3(ix, target.aimY, iz),
           arc: 1.4 + dist * 0.07, dur: Math.max(0.25, dist / 46), dmg: Math.round(base * (0.9 + this.R() * 0.2)), burn: kind === 'fire' ? this.stats.burnTime : 0,
@@ -282,6 +323,9 @@ export class Combat {
     if (u === this.player) n *= 1 - this.stats.armor;
     if (kind === 'lime' && u.isCreature) n *= 1.8;
     if (from === this.player && u !== this.player) n *= this.beastMul(u);
+    // Volltreffer: jede zehnte Kugel trifft eine Schwachstelle
+    const crit = from === this.player && u !== this.player && kind !== 'burn' && this.R() < 0.1;
+    if (crit) n *= 1.6;
     n = Math.max(1, Math.round(n));
     if (u === this.player) {
       const died = this.player.ship.damage(n);
@@ -293,7 +337,15 @@ export class Combat {
     const e = u as Enemy;
     e.hp -= n;
     if (from === this.player && !this.safe(this.player.x, this.player.z)) e.aggro = true;
-    this.ev.number(x, y + 2.5, z, `-${n}`, 'dmg');
+    if (crit) {
+      this.ev.number(x, y + 3, z, `${n}!`, 'crit');
+      this.ev.sound('crit', 0.8);
+      this.ev.shake(0.12);
+      for (let k = 0; k < 14; k++) {
+        const a = this.R() * Math.PI * 2, sp = 4 + this.R() * 6;
+        this.fx.sparks.emit({ x, y: y + 0.6, z, vx: Math.cos(a) * sp, vy: 2 + this.R() * 4, vz: Math.sin(a) * sp, grav: 8, drag: 1, max: 0.5, s0: 1.1, s1: 0.1, r: 3, g: 2.6, b: 1, a: 1, fadeIn: 0.01 });
+      }
+    } else this.ev.number(x, y + 2.5, z, `-${n}`, 'dmg');
     if (e.hp <= 0) this.killed(e);
   }
 
@@ -363,22 +415,28 @@ export class Combat {
     e.kill();
     if (this.target === e) this.target = null;
     e.respawnT = 35 + this.R() * 20;
+    const special = e.elite || e.ghost;
     // Beute
     const gold = Math.round(e.gold[0] + this.R() * (e.gold[1] - e.gold[0]));
     const fireChance = e.kind === 'raider' ? 0.7 : 0.3;
     const r = (a: number, b: number) => Math.round((a + this.R() * (b - a)) * this.stats.resMul);
     const res: Partial<Record<ResKey, number>> = e.kind === 'jelly' ? { algen: r(1, 2), salz: r(0, 1) }
       : e.kind === 'serpent' ? { kalk: r(1, 2), salz: r(0, 1) } : { schwefel: r(2, 3), schrott: r(2, 3), salz: r(0, 1) };
+    if (special) for (const k of Object.keys(res) as ResKey[]) res[k] = (res[k] ?? 0) * 2 + 1;
     const content: LootContent = {
       gold: Math.round(gold * this.stats.goldMul),
       fire: this.R() < fireChance ? 3 + Math.floor(this.R() * (e.kind === 'raider' ? 9 : 4)) : 0,
-      glimmer: Math.round((e.kind === 'raider' ? 4 : e.kind === 'serpent' ? 2 : 1) * this.stats.glimmerMul),
+      glimmer: Math.round((e.ghost ? 15 : (e.kind === 'raider' ? 4 : e.kind === 'serpent' ? 2 : 1) * (e.elite ? 3 : 1)) * this.stats.glimmerMul),
       res,
-      trophy: this.R() < 0.35 ? (e.kind === 'jelly' ? 'quallenkern' : e.kind === 'serpent' ? 'aalzahn' : 'plundererflagge') : undefined,
+      trophy: e.ghost ? 'nebelmarke' : this.R() < (e.elite ? 1 : 0.35) ? (e.kind === 'jelly' ? 'quallenkern' : e.kind === 'serpent' ? 'aalzahn' : 'plundererflagge') : undefined,
+      trophyN: e.ghost ? 1 + (this.R() < 0.4 ? 1 : 0) : 1,
     };
     this.prog.kills[e.kind]++;
     this.onKill?.(e.kind);
-    this.loot.spawn(e.x, e.z, content, e.kind === 'raider');
+    this.loot.spawn(e.x, e.z, content, e.kind === 'raider' || special);
+    if (e.ghost) this.ev.toast('Der Nebelfahrer zerfällt zu Nebel – er hinterlässt Nebelmarken!');
+    else if (e.elite) this.ev.toast(`${e.name} besiegt – fette Beute!`);
+    if (special) this.ev.sound('elite');
     // Erfahrung
     const diff = Math.max(0.4, 1 + (e.level - this.player.level) * 0.2);
     const xp = Math.round(e.xp * diff * this.stats.xpMul);
@@ -432,8 +490,10 @@ export class Combat {
       delay += 250;
     }
     if (c.trophy) {
-      this.prog.trophies[c.trophy] = (this.prog.trophies[c.trophy] ?? 0) + 1;
-      setTimeout(() => this.ev.toast('Trophäe gefunden – schau ins Logbuch'), delay);
+      const n = c.trophyN ?? 1;
+      this.prog.trophies[c.trophy] = (this.prog.trophies[c.trophy] ?? 0) + n;
+      const have = this.prog.trophies[c.trophy];
+      setTimeout(() => this.ev.toast(c.trophy === 'nebelmarke' ? `+${n} Nebelmarke${n > 1 ? 'n' : ''} (${have}/10 für das Irrlicht)` : 'Trophäe gefunden – schau ins Logbuch'), delay);
     }
     this.onChange?.();
     if (c.glimmer > 0) this.onGlimmer?.(c.glimmer);
@@ -458,6 +518,12 @@ export class Combat {
   // --- Jedes Bild -------------------------------------------------------
   update(dt: number, t: number, lamps: number, night: number) {
     this.time += dt;
+    this.night = night;
+    // Nebelfahrer: nachts gelegentlich, bei Tag verschwindet er
+    if (night > 0.6) {
+      this.ghostT -= dt;
+      if (this.ghostT <= 0) { this.ghostT = 150 + this.R() * 120; this.spawnGhost(); }
+    }
     const p = this.player;
     p.broadside.update(dt);
     this.harpoonCd = Math.max(0, this.harpoonCd - dt);
@@ -526,18 +592,23 @@ export class Combat {
         const sp = (1.0 + d * 0.03) * Math.sqrt(this.R()), ang = this.R() * Math.PI * 2;
         void tx; void tz;
         this.projectiles.fire({ kind: 'spit', faction: 'enemy', owner: from, p0: new THREE.Vector3(from.x, sy, from.z),
-          p1: new THREE.Vector3(a.x + Math.cos(ang) * sp, p.aimY, a.z + Math.sin(ang) * sp), arc: 3.5, dur: d / 19, dmg: 26, burn: 0, dmgKind: 'spit' });
+          p1: new THREE.Vector3(a.x + Math.cos(ang) * sp, p.aimY, a.z + Math.sin(ang) * sp), arc: 3.5, dur: d / 19, dmg: Math.round(26 * from.dmgMul), burn: 0, dmgKind: 'spit' });
         this.ev.sound('spit', this.volumeAt(from.x, from.z));
       },
       broadside: (from, side) => this.fireBroadside(from.ship, side, p, from, false),
     };
-    for (const e of this.enemies) {
+    for (const e of [...this.enemies]) {
       e.update(dt, ctx);
-      if (!e.alive) {
+      if (e.ghost) {
+        if (!e.alive && e.deathT > 7) { this.removeEnemy(e); continue; }
+        if (e.alive && night < 0.15 && !e.aggro) { this.removeEnemy(e); this.ev.toast('Der Morgen vertreibt den Nebelfahrer'); continue; }
+      }
+      if (!e.alive && !e.noRespawn) {
         e.respawnT -= dt;
         // nur wiederkommen, wenn der Spieler nicht direkt daneben ist
-        if (e.respawnT <= 0 && Math.hypot(p.x - e.spawnX, p.z - e.spawnZ) > 60) e.revive();
+        if (e.respawnT <= 0 && Math.hypot(p.x - e.spawnX, p.z - e.spawnZ) > 60) { e.revive(); this.rollElite(e); }
       }
+      this.updateRings(e, t);
     }
 
     // Geschosse
@@ -566,6 +637,36 @@ export class Combat {
         m.uniforms.uColor.value.set(ready ? (active ? '#9dffcf' : '#7fe8d8') : '#ffb35c');
         m.uniforms.uA.value = active ? 0.32 : ready ? 0.12 : 0.1;
       });
+    }
+  }
+
+  /** Warnring (rot, pulsierend) und Aura (Elite gold, Geist türkis) unter einem Gegner */
+  private updateRings(e: Enemy, t: number) {
+    let r = this.rings.get(e.id);
+    if (!r) {
+      const mk = (geo: THREE.BufferGeometry, color: string) => {
+        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
+        m.rotation.x = -Math.PI / 2; m.renderOrder = 40; m.visible = false;
+        this.group.add(m);
+        return m;
+      };
+      r = { warn: mk(this.ringGeo, '#ff4a2a'), aura: mk(this.auraGeo, e.ghost ? '#6fffe0' : '#ffd24a') };
+      this.rings.set(e.id, r);
+    }
+    const base = e.kind === 'raider' ? 8.5 : e.radius * 1.6 + 1;
+    r.warn.visible = e.alive && e.warn > 0;
+    if (r.warn.visible) {
+      const k = (t * 3) % 1;
+      r.warn.position.set(e.x, 0.4, e.z);
+      r.warn.scale.setScalar(base * (1.25 - k * 0.3));
+      (r.warn.material as THREE.MeshBasicMaterial).opacity = 0.45 + 0.5 * (1 - k);
+    }
+    r.aura.visible = e.alive && (e.elite || e.ghost);
+    if (r.aura.visible) {
+      r.aura.position.set(e.x, 0.36, e.z);
+      r.aura.scale.setScalar(base * 1.1);
+      r.aura.rotation.z = t * 0.6;
+      (r.aura.material as THREE.MeshBasicMaterial).opacity = 0.5 + 0.25 * Math.sin(t * 3);
     }
   }
 

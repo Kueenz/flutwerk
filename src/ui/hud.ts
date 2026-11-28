@@ -7,7 +7,7 @@ import { AMMO_DEFS, AMMO_ORDER, AmmoKey } from '../game/progress';
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 
 export class Hud {
-  private plates = new Map<number, { el: HTMLElement; bar: HTMLElement }>();
+  private plates = new Map<number, { el: HTMLElement; bar: HTMLElement; name: string }>();
   private platesLayer: HTMLElement;
   private v = new THREE.Vector3();
   private els = {
@@ -77,6 +77,8 @@ export class Hud {
     e.tframe.hidden = !t;
     if (t) {
       e.tName.textContent = t.name;
+      e.tframe.classList.toggle('elite', !!(t as Enemy).elite);
+      e.tframe.classList.toggle('ghost', !!(t as Enemy).ghost);
       e.tLvl.textContent = String(t.level);
       e.tHp.style.width = `${Math.max(0, t.hp / t.maxHp) * 100}%`;
       e.tHpT.textContent = `${Math.max(0, Math.ceil(t.hp))} / ${t.maxHp}`;
@@ -101,8 +103,12 @@ export class Hud {
     e.slotHarp.classList.toggle('cooling', c.harpoonCd > 0);
     e.slotRep.classList.toggle('cooling', c.repairCd > 0);
 
-    // Namensschilder über Gegnern
+    // Namensschilder über Gegnern (Schilder verschwundener Gegner entfernen)
     for (const en of c.enemies) this.plate(en, c, camera);
+    if (this.plates.size > c.enemies.length) {
+      const ids = new Set(c.enemies.map((x) => x.id));
+      for (const [id, pl] of this.plates) if (!ids.has(id)) { pl.el.remove(); this.plates.delete(id); }
+    }
   }
 
   private plate(en: Enemy, c: Combat, camera: THREE.Camera) {
@@ -110,10 +116,17 @@ export class Hud {
     if (!pl) {
       const el = document.createElement('div');
       el.className = `plate plate-${en.kind}`;
-      el.innerHTML = `<span class="pl-n"><b>${en.level}</b> ${en.name}</span><span class="pl-bar"><i></i></span>`;
+      el.innerHTML = `<span class="pl-warn">!</span><span class="pl-n"></span><span class="pl-bar"><i></i></span>`;
       this.platesLayer.appendChild(el);
-      pl = { el, bar: el.querySelector('i') as HTMLElement };
+      pl = { el, bar: el.querySelector('i') as HTMLElement, name: '' };
       this.plates.set(en.id, pl);
+    }
+    const nm = `${en.level}|${en.name}`;
+    if (pl.name !== nm) {
+      pl.name = nm;
+      (pl.el.querySelector('.pl-n') as HTMLElement).innerHTML = `<b>${en.level}</b> ${en.name}`;
+      pl.el.classList.toggle('elite', en.elite);
+      pl.el.classList.toggle('ghost', en.ghost);
     }
     const p = c.player;
     const d = Math.hypot(en.x - p.x, en.z - p.z);
@@ -126,5 +139,6 @@ export class Hud {
     pl.bar.style.width = `${Math.max(0, en.hp / en.maxHp) * 100}%`;
     pl.el.classList.toggle('targeted', en === c.target);
     pl.el.classList.toggle('aggro', en.aggro);
+    pl.el.classList.toggle('warn', en.warn > 0);
   }
 }

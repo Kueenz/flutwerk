@@ -5,7 +5,7 @@ import { flatMat } from '../gfx/materials';
 import { waveHeight } from '../gfx/waves';
 import { Particles, Billboards } from '../gfx/particles';
 
-export interface LootContent { gold: number; fire: number; glimmer: number; res?: Partial<Record<'schwefel' | 'kalk' | 'salz' | 'schrott' | 'algen', number>>; trophy?: string }
+export interface LootContent { gold: number; fire: number; glimmer: number; res?: Partial<Record<'schwefel' | 'kalk' | 'salz' | 'schrott' | 'algen', number>>; trophy?: string; trophyN?: number }
 interface Drop { x: number; z: number; vx: number; vz: number; content: LootContent; big: boolean; life: number; pull: number; mesh: THREE.Mesh; ph: number }
 
 export class Loot {

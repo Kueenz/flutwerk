@@ -44,6 +44,7 @@ const TROPHIES: Record<string, { name: string; desc: string }> = {
   aalzahn: { name: 'Aalzahn', desc: 'Ein gebogener Fangzahn eines Schlammaals. Sammler in Ankerstadt zahlen gut dafür – später.' },
   quallenkern: { name: 'Quallenkern', desc: 'Pulsiert noch leise. Enthält Luciferin, den Stoff, der Quallen leuchten lässt.' },
   plundererflagge: { name: 'Plündererflagge', desc: 'Schwarzes Tuch, rote Sägezähne. Beweis eines gewonnenen Gefechts.' },
+  nebelmarke: { name: 'Nebelmarke', desc: 'Kühl und leicht wie Dunst. Der Nebelfahrer lässt sie fallen, wenn er zerfällt. Zehn davon rufen das Irrlicht an deinen Steg.' },
 };
 const BEASTS = [
   { kind: 'jelly', name: 'Leuchtqualle', level: 1, zone: 'Startbucht, Leuchtalgen-Meer',
@@ -199,7 +200,8 @@ export class Menu {
     const p = this.p, harbor = this.d.inHarbor();
     const upOk = (keys: UpKey[]) => harbor ? keys.filter((k) => p.up[k] < UPGRADES[k].max && this.can(upgradeCost(k, p.up[k]))).length : 0;
     const res = harbor ? AMMO_ORDER.filter((k) => !p.research[k] && p.level >= (AMMO_DEFS[k].research.level ?? 1) && this.can(researchCost(p, k))).length : 0;
-    const ships = harbor ? SHIP_ORDER.filter((k) => !p.ships.includes(k) && !SHIPS[k].event && !SHIPS[k].retired && p.level >= SHIPS[k].level && this.can(SHIPS[k].cost)).length : 0;
+    const ships = harbor ? SHIP_ORDER.filter((k) => !p.ships.includes(k) && !SHIPS[k].event && !SHIPS[k].retired && p.level >= SHIPS[k].level && this.can(SHIPS[k].cost)).length
+      + ((p.trophies.nebelmarke ?? 0) >= 10 && !p.ships.includes('irrlicht') ? 1 : 0) : 0;
     return {
       kapitaen: talentPoints(p), werft: upOk(['hull', 'armor', 'sails']) + ships, waffen: upOk(['cannons', 'reload', 'range', 'harpoonDmg', 'harpoonHold', 'harpoonCd']),
       labor: res, gilde: !p.guild && GUILDS.some((g) => p.level >= g.minLevel) ? 1 : 0,
@@ -247,6 +249,13 @@ export class Menu {
         this.spend(c); p.ships.push(key); p.ship = key;
         if (p.crew.length > crewSlots(p)) p.crew.length = crewSlots(p);
         this.done(`Die ${SHIPS[key].name} gehört dir – sie liegt seeklar am Steg`);
+        return;
+      }
+      case 'ghostship': {
+        if ((p.trophies.nebelmarke ?? 0) < 10 || p.ships.includes('irrlicht')) return;
+        p.trophies.nebelmarke -= 10; p.ships.push('irrlicht'); p.ship = 'irrlicht';
+        if (p.crew.length > crewSlots(p)) p.crew.length = crewSlots(p);
+        this.done('Das Irrlicht gleitet aus dem Nebel an deinen Steg – es gehört dir', 'elite', 'spark');
         return;
       }
       case 'useship': p.ship = k as ShipKey; if (p.crew.length > crewSlots(p)) p.crew.length = crewSlots(p); this.done(`Du segelst jetzt die ${SHIPS[k as ShipKey].name}`, 'level', 'spark'); return;
@@ -509,7 +518,7 @@ export class Menu {
       <div class="grid fleet">${SHIP_ORDER.map((k) => {
         const s = SHIPS[k], own = p.ships.includes(k), active = p.ship === k, picked = this.pickedShip() === k;
         const tag = s.retired ? '<span class="badge">Erinnerung</span>' : active ? '<span class="badge on">Aktiv</span>' : own ? '<span class="badge">Im Hafen</span>'
-          : s.event ? '<span class="badge event">Event</span>' : p.level < s.level ? `<span class="badge lock">Ab Stufe ${s.level}</span>` : this.can(s.cost) ? '<span class="badge gold">Kaufbar</span>' : '<span class="badge lock">Zu teuer</span>';
+          : k === 'irrlicht' ? `<span class="badge event">${p.trophies.nebelmarke ?? 0}/10 Marken</span>` : s.event ? '<span class="badge event">Event</span>' : p.level < s.level ? `<span class="badge lock">Ab Stufe ${s.level}</span>` : this.can(s.cost) ? '<span class="badge gold">Kaufbar</span>' : '<span class="badge lock">Zu teuer</span>';
         return `<button class="ship card ${active ? 'active' : ''} ${picked ? 'picked' : ''} ${k === 'irrlicht' ? 'ghost' : ''}" data-act="pick" data-k="${k}">
           <div class="ship-art" data-thumb="${k}">${shipProfile(k, SAILS[p.sail], own || active || !!s.event)}</div>
           <span class="ship-row"><b>${s.name}</b>${tag}</span><span class="role">${s.role}</span></button>`;
@@ -532,6 +541,11 @@ export class Menu {
     if (s.retired) action = '<span class="tagline">Liegt als Erinnerung am Steg – damit fing alles an.</span>';
     else if (active) action = '<span class="badge on big">Du segelst dieses Schiff</span>';
     else if (own) action = `<button class="btn-brass" data-act="useship" data-k="${k}" ${this.harborLock()}>In See stechen mit der ${s.name}</button>`;
+    else if (k === 'irrlicht') {
+      const n = p.trophies.nebelmarke ?? 0;
+      action = n >= 10 ? `<button class="btn-brass ghostbtn" data-act="ghostship" data-k="irrlicht" ${this.harborLock()}>Mit 10 Nebelmarken herbeirufen</button>`
+        : `<span class="badge event big">${n} / 10 Nebelmarken</span><span class="tagline">Der Nebelfahrer taucht nachts auf. Versenke ihn!</span>`;
+    }
     else if (s.event) action = `<span class="badge event big">Nur aus dem Event «${s.event}»</span>`;
     else if (p.level < s.level) action = `<span class="badge lock big">Ab Stufe ${s.level} · du bist Stufe ${p.level}</span>`;
     else action = `${this.costChips(s.cost)}<button class="btn-brass" data-act="buyship" data-k="${k}" ${this.can(s.cost) && this.d.inHarbor() ? '' : 'disabled'}>Kaufen</button>`;
@@ -709,10 +723,10 @@ export class Menu {
       ${this.head('Events', 'Zeitlich begrenzt – wer dabei ist, bekommt Seltenes.')}
       <div class="evcard card">
         <div class="event-art" data-thumb="irrlicht">${shipProfile('irrlicht', SAILS.klassisch, true)}</div>
-        <div><span class="kicker">Nächstes Event · Vorschau</span><h3>Nebelnacht</h3>
-          <p>Dichter Nebel zieht über die Bucht, Geisterschiffe erscheinen. Wer sie versenkt, sammelt Nebelmarken – und mit Glück taucht das <b>Irrlicht</b> auf: ein halb durchsichtiges Geisterschiff, das nur aus diesem Event zu haben ist.</p>
+        <div><span class="kicker">Jede Nacht · seltene Begegnung</span><h3>Der Nebelfahrer</h3>
+          <p>In manchen Nächten gleitet ein Geisterschiff durch die Bucht – golden umrandete Elite-Gegner sind dann auch häufiger. Wer den <b>Nebelfahrer</b> versenkt, sammelt Nebelmarken. Zehn davon rufen das <b>Irrlicht</b> an deinen Steg. Du hast <b>${p.trophies.nebelmarke ?? 0} / 10</b>.</p>
           <div class="countdown"><span><b>${dd}</b>Tage</span><span><b>${hh}</b>Std.</span><span class="ev-when">Samstag, 20:00</span></div>
-          <p class="sample-note">Das Event kommt mit Meilenstein 5. Die Uhr zeigt schon mal, wann es bei dir Samstagabend wäre.</p></div>
+          <p class="sample-note">Das grosse Nebelnacht-Event für alle Spieler kommt mit dem Mehrspieler. Die Uhr zeigt, wann es bei dir Samstagabend wäre.</p></div>
       </div>`;
   }
 }

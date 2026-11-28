@@ -140,6 +140,9 @@ export class Sound {
       case 'level': [523.3, 659.3, 784, 1046.5].forEach((f, i) => this.tone(t + i * 0.09, 0.8, f, f, 0.14 * v, 'triangle')); break;
       case 'repair': for (let k = 0; k < 4; k++) this.tone(t + k * 0.14, 0.08, 1800, 1500, 0.08 * v, 'square'); break;
       case 'sink': this.tone(t, 2.5, 160, 40, 0.3 * v, 'sawtooth'); this.burst(t, 2.5, 'lowpass', 800, 60, 0.3 * v); break;
+      case 'crit': this.tone(t, 0.12, 1800, 2600, 0.07 * v, 'triangle'); this.burst(t, 0.15, 'highpass', 3000, 5000, 0.12 * v); break;
+      case 'elite': [392, 523.3, 659.3, 784, 1046.5].forEach((f, i) => this.tone(t + i * 0.07, 0.9, f, f, 0.1 * v, 'triangle')); break;
+      case 'ghost': [220, 233, 196].forEach((f, i) => this.tone(t + i * 0.35, 2.2, f, f * 0.98, 0.07 * v, 'sine')); this.burst(t, 2.5, 'bandpass', 400, 900, 0.08 * v); break;
       // Logbuch: Blättern, Münzen, Buch auf/zu, Ablehnung
       case 'tab': this.burst(t, 0.09, 'bandpass', 2600, 1800, 0.12 * v); this.tone(t, 0.06, 1200, 900, 0.03 * v, 'triangle'); break;
       case 'coin': [1568, 2093, 2637].forEach((f, i) => { this.tone(t + i * 0.055, 0.35, f, f * 0.995, 0.06 * v, 'triangle'); this.tone(t + i * 0.055, 0.2, f * 2.76, f * 2.7, 0.02 * v, 'sine'); }); break;

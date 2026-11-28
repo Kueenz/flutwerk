@@ -73,6 +73,9 @@ export function iconTrophy(k: string) {
     <path d="M18 10 Q46 14 48 40 Q48 54 40 58 Q36 40 28 30 Q22 22 18 10 Z" fill="url(#${g})" stroke="#a89878" stroke-width="1.5"/><path d="M14 8 Q22 6 26 12" stroke="#6b4a2e" stroke-width="3" fill="none"/>`);
   if (k === 'quallenkern') return svg('0 0 64 64', `<defs><radialGradient id="${g}"><stop offset="0" stop-color="#fff"/><stop offset=".4" stop-color="#ff8ad0"/><stop offset="1" stop-color="#ff8ad0" stop-opacity="0"/></radialGradient></defs>
     <circle cx="32" cy="32" r="28" fill="url(#${g})"/><circle cx="32" cy="32" r="11" fill="#ffd0ee" stroke="#ff6ac0" stroke-width="2"/><path d="M26 30 q6 -6 12 0" stroke="#fff" stroke-width="2" fill="none"/>`);
+  if (k === 'nebelmarke') return svg('0 0 64 64', `<defs><radialGradient id="${g}"><stop offset="0" stop-color="#e8fff8"/><stop offset=".5" stop-color="#6fffe0"/><stop offset="1" stop-color="#1a8a7a"/></radialGradient><radialGradient id="${g}h"><stop offset="0" stop-color="#6fffe0" stop-opacity=".5"/><stop offset="1" stop-color="#6fffe0" stop-opacity="0"/></radialGradient></defs>
+    <circle cx="32" cy="32" r="30" fill="url(#${g}h)"/><path d="M32 6 L54 32 L32 58 L10 32 Z" fill="url(#${g})" stroke="#bffff0" stroke-width="2"/>
+    <path d="M22 30 q5 -6 10 0 t10 0 M22 38 q5 -6 10 0 t10 0" stroke="#0e4a44" stroke-width="2.5" fill="none" stroke-linecap="round"/>`);
   return svg('0 0 64 64', `<rect x="12" y="6" width="4" height="54" rx="2" fill="#5a3a24"/><path d="M16 8 H54 L50 22 L54 36 H16 Z" fill="#1e1614"/>
     <path d="M16 24 L22 30 L28 24 L34 30 L40 24 L46 30 L52 24 V36 H16 Z" fill="#c94a32"/>`);
 }

@@ -59,7 +59,7 @@ export const SHIPS: Record<ShipKey, ShipDef> = {
   schoner: { name: 'Schoner', role: 'Schnell und wendig', hp: 1150, speed: 19.5, dmg: 1.05, armor: 0, slots: 4, cost: { gold: 1500, schrott: 8 }, level: 3, scale: 1.06, desc: 'Schlanker Rumpf, hohe Masten. Der Jäger unter den Schiffen.', masts: 2 },
   fregatte: { name: 'Fregatte', role: 'Stark in allem', hp: 1600, speed: 16, dmg: 1.15, armor: 0.05, slots: 5, cost: { gold: 4000, schrott: 16, glimmer: 20 }, level: 5, scale: 1.15, desc: 'Drei Masten, doppelte Geschützreihe. Respekt auf allen Zonen.', masts: 3 },
   panzerbarke: { name: 'Panzerbarke', role: 'Schwer, viele Kanonen', hp: 2400, speed: 13.5, dmg: 1.25, armor: 0.15, slots: 6, cost: { gold: 8000, schrott: 30, glimmer: 40 }, level: 8, scale: 1.22, desc: 'Eine schwimmende Festung mit Stahlbug. Langsam, aber nicht zu versenken.', masts: 3 },
-  irrlicht: { name: 'Irrlicht', role: 'Geisterschiff', hp: 1400, speed: 21, dmg: 1.12, armor: 0.05, slots: 4, cost: {}, level: 1, scale: 1.08, event: 'Nebelnacht', desc: 'Halb durchsichtig, leuchtet nachts. Nur aus dem Nebelnacht-Event.', masts: 2 },
+  irrlicht: { name: 'Irrlicht', role: 'Geisterschiff', hp: 1400, speed: 21, dmg: 1.12, armor: 0.05, slots: 4, cost: {}, level: 1, scale: 1.08, event: 'Nebelnacht', desc: 'Halb durchsichtig, leuchtet nachts. Zehn Nebelmarken vom Nebelfahrer rufen es herbei.', masts: 2 },
 };
 export const SHIP_ORDER: ShipKey[] = ['floss', 'kutter', 'schoner', 'fregatte', 'panzerbarke', 'irrlicht'];
 

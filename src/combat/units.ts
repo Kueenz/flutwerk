@@ -75,9 +75,18 @@ export interface EnemyCtx {
 export abstract class Enemy implements Unit {
   readonly id = newId();
   readonly faction = 'enemy' as const;
-  abstract readonly name: string;
+  abstract name: string;
   abstract readonly kind: 'serpent' | 'jelly' | 'raider';
   level = 1;
+  /** Elite: stärker, grösser, mehr Beute */
+  elite = false;
+  /** Geisterschiff (seltene Nachtbegegnung) */
+  ghost = false;
+  noRespawn = false;
+  dmgMul = 1;
+  /** Warnzeichen vor einem Angriff (>0 = gleich passiert etwas) */
+  warn = 0;
+  protected base = { hp: 100, xp: 40, gold: [10, 20] as [number, number], level: 1, name: '' };
   x: number; z: number;
   vx = 0; vz = 0;
   hp = 100; maxHp = 100;
@@ -100,7 +109,23 @@ export abstract class Enemy implements Unit {
   abstract update(dt: number, ctx: EnemyCtx): void;
   hitTest(x: number, z: number, pad: number) { return Math.hypot(x - this.x, z - this.z) <= this.radius + pad; }
   kill() { this.alive = false; this.deathT = 0; this.aggro = false; this.burning = 0; this.hooked = 0; this.corroded = 0; this.chilled = 0; }
-  revive() { this.alive = true; this.hp = this.maxHp; this.x = this.spawnX; this.z = this.spawnZ; this.deathT = 0; this.object3d.visible = true; }
+  revive() { this.alive = true; this.hp = this.maxHp; this.x = this.spawnX; this.z = this.spawnZ; this.deathT = 0; this.warn = 0; this.object3d.visible = true; }
+  /** Grundwerte merken (einmal nach dem Aufbau) */
+  protected remember() { this.base = { hp: this.maxHp, xp: this.xp, gold: [...this.gold] as [number, number], level: this.level, name: this.name }; }
+  /** Elite an- oder abschalten: mehr Leben, mehr Schaden, mehr Beute */
+  setElite(on: boolean) {
+    this.elite = on;
+    const b = this.base;
+    this.maxHp = Math.round(b.hp * (on ? 2.4 : 1));
+    this.hp = this.maxHp;
+    this.xp = Math.round(b.xp * (on ? 2.5 : 1));
+    this.gold = on ? [b.gold[0] * 2.5, b.gold[1] * 2.5] : [...b.gold];
+    this.level = b.level + (on ? 2 : 0);
+    this.dmgMul = on ? 1.35 : 1;
+    this.name = on ? `Elite-${b.name}` : b.name;
+    this.applySize(on ? 1.22 : 1);
+  }
+  protected applySize(_k: number) { /* je Gegnerart */ }
 
   /** Wahrnehmung: greift an, wenn der Spieler nahe und nicht im Hafen ist */
   protected sense(ctx: EnemyCtx, range: number, leash: number) {
@@ -130,7 +155,7 @@ export abstract class Enemy implements Unit {
 // ---------------------------------------------------------------------------
 // Schlammaal: lange Seeschlange, die mit Buckeln durchs Wasser zieht und zubeisst
 export class Serpent extends Enemy {
-  readonly name = 'Schlammaal';
+  name = 'Schlammaal';
   readonly kind = 'serpent' as const;
   private segs: THREE.Object3D[] = [];
   private pts: THREE.Vector3[] = [];
@@ -148,6 +173,7 @@ export class Serpent extends Enemy {
     this.radius = 2.4;
     this.xp = 60;
     this.gold = [25, 45];
+    this.remember();
     const mat = flatMat();
     const N = 14;
     for (let i = 0; i < N; i++) {
@@ -189,12 +215,17 @@ export class Serpent extends Enemy {
 
   revive() {
     super.revive();
+    this.windup = 0;
     this.pts.forEach((p, i) => p.set(this.x, 0, this.z - i * 1.15));
   }
+  private size = 1;
+  private windup = 0;
+  protected applySize(k: number) { this.size = k; this.segs.forEach((s) => s.scale.setScalar(k)); this.radius = 2.4 * k; }
 
   update(dt: number, ctx: EnemyCtx) {
     const t = ctx.t;
-    this.eyes.emissiveIntensity = 1.2 + ctx.lamps * 2;
+    this.eyes.emissiveIntensity = 1.2 + ctx.lamps * 2 + this.warn * 4;
+    this.eyes.emissive.set(this.warn > 0 ? '#ff3a1a' : '#ffcc33');
     if (!this.alive) {
       this.deathT += dt;
       this.segs.forEach((s, i) => { s.position.y -= dt * (1.2 + i * 0.05); s.rotation.z += dt * 0.6; });
@@ -207,16 +238,22 @@ export class Serpent extends Enemy {
     const d = this.sense(ctx, 34, 95);
     if (this.aggro) {
       const p = ctx.player;
-      // Sprint: auf kurze Distanz schiesst der Aal vor
+      // Sprint: auf kurze Distanz bäumt sich der Aal kurz auf (Warnung) und schiesst dann vor
       this.dashCd -= dt;
-      if (this.dashCd <= 0 && d < 16 && d > 5) { this.dash = 1.1; this.dashCd = 4.5 + Math.random() * 2; }
+      if (this.dashCd <= 0 && this.windup <= 0 && this.dash <= 0 && d < 17 && d > 5) { this.windup = 0.65; this.dashCd = 4.5 + Math.random() * 2; }
+      if (this.windup > 0) {
+        this.windup -= dt;
+        if (this.windup <= 0) this.dash = 1.1;
+      }
+      this.warn = this.windup > 0 ? 1 : 0;
       this.dash = Math.max(0, this.dash - dt);
-      this.steer(dt, p.x + p.vx * 0.4, p.z + p.vz * 0.4, this.dash > 0 ? 21 : 10.5, this.dash > 0 ? 2.6 : 1.9, ctx);
+      const spd = this.windup > 0 ? 3 : this.dash > 0 ? 21 : 10.5;
+      this.steer(dt, p.x + p.vx * 0.4, p.z + p.vz * 0.4, spd * (this.elite ? 1.08 : 1), this.dash > 0 ? 2.6 : this.windup > 0 ? 3.2 : 1.9, ctx);
       if (this.dash > 0 && Math.random() < dt * 30) ctx.spray.emit({ x: this.x, y: 0.3, z: this.z, vy: 2.5, vx: (Math.random() - 0.5) * 3, vz: (Math.random() - 0.5) * 3, grav: 8, max: 0.6, s0: 0.5, s1: 1.1, r: 1, g: 1, b: 1, a: 0.8, fadeIn: 0.03 });
       if (this.biteCd <= 0 && p.alive && p.hitTest(this.x, this.z, 2.4)) {
         this.biteCd = 1.8;
         this.lunge = 0.5;
-        ctx.bite(this, 45);
+        ctx.bite(this, 45 * this.dmgMul);
       }
     } else {
       // gemächlich im Kreis um den Heimatort schwimmen
@@ -239,9 +276,10 @@ export class Serpent extends Enemy {
       const p = this.pts[i], s = this.segs[i];
       const prev = i === 0 ? new THREE.Vector3(p.x + Math.sin(this.heading), 0, p.z + Math.cos(this.heading)) : this.pts[i - 1];
       const hump = Math.sin(t * 3.2 - i * 0.75) * 0.55 - 0.3;
-      const lift = i === 0 ? 0.35 + this.lunge * 2.2 : i < 3 ? this.lunge * (3 - i) * 0.5 : 0;
+      const rear = this.windup > 0 ? 1 : 0;
+      const lift = (i === 0 ? 0.35 + this.lunge * 2.2 + rear * 1.6 : i < 3 ? this.lunge * (3 - i) * 0.5 + rear * (3 - i) * 0.45 : 0) * this.size;
       s.position.set(p.x, waveHeight(p.x, p.z, t) + hump + lift, p.z);
-      s.rotation.set(i === 0 ? -this.lunge * 1.2 : Math.cos(t * 3.2 - i * 0.75) * 0.35, Math.atan2(prev.x - p.x, prev.z - p.z), 0);
+      s.rotation.set(i === 0 ? -this.lunge * 1.2 - rear * 0.7 + (rear ? Math.sin(t * 30) * 0.06 : 0) : Math.cos(t * 3.2 - i * 0.75) * 0.35, Math.atan2(prev.x - p.x, prev.z - p.z), 0);
       // Gischt, wo der Körper die Oberfläche durchbricht
       if (Math.random() < dt * 1.2 && hump > 0.05) {
         ctx.spray.emit({ x: p.x, y: 0.2, z: p.z, vy: 1.2, vx: (Math.random() - 0.5), vz: (Math.random() - 0.5), grav: 5, max: 0.6, s0: 0.4, s1: 0.9, r: 1, g: 1, b: 1, a: 0.6, fadeIn: 0.05 });
@@ -253,7 +291,7 @@ export class Serpent extends Enemy {
 // ---------------------------------------------------------------------------
 // Leuchtqualle: treibt an der Oberfläche, hält Abstand und spuckt Nesselkugeln
 export class Jelly extends Enemy {
-  readonly name = 'Leuchtqualle';
+  name = 'Leuchtqualle';
   readonly kind = 'jelly' as const;
   private bell: THREE.Mesh;
   private core: THREE.Mesh;
@@ -269,6 +307,7 @@ export class Jelly extends Enemy {
     this.xp = 40;
     this.gold = [15, 30];
     this.aimY = 0.8;
+    this.remember();
     this.bellMat = new THREE.MeshStandardMaterial({ color: '#f3a6d6', emissive: '#ff5ab8', emissiveIntensity: 0.35, transparent: true, opacity: 0.72, roughness: 0.2, flatShading: true });
     this.bell = new THREE.Mesh(new THREE.SphereGeometry(2.1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), this.bellMat);
     this.bell.scale.y = 0.75;
@@ -287,6 +326,9 @@ export class Jelly extends Enemy {
     this.object3d.add(fr);
   }
 
+  private size = 1;
+  protected applySize(k: number) { this.size = k; this.radius = 2.4 * k; }
+
   update(dt: number, ctx: EnemyCtx) {
     const t = ctx.t;
     this.bellMat.emissiveIntensity = 0.35 + ctx.lamps * 1.4;
@@ -298,7 +340,7 @@ export class Jelly extends Enemy {
       if (this.deathT > 2) this.object3d.visible = false;
       return;
     }
-    this.object3d.scale.setScalar(1);
+    this.object3d.scale.setScalar(this.size);
     this.hooked = Math.max(0, this.hooked - dt);
     this.shotCd -= dt;
     const d = this.sense(ctx, 30, 70);
@@ -311,11 +353,14 @@ export class Jelly extends Enemy {
       else if (d > 26) { tx = p.x; tz = p.z; }
       else { tx = this.x - (az / l) * 10; tz = this.z + (ax / l) * 10; }
       this.steer(dt, tx, tz, 4.8, 1.5, ctx);
+      // kurz vor dem Spucken glüht der Kern auf (Warnung)
+      this.warn = this.shotCd < 0.55 && d < 32 && p.alive ? 1 : 0;
       if (this.shotCd <= 0 && d < 32 && p.alive) {
-        this.shotCd = 2.6 + Math.random() * 0.8;
+        this.shotCd = (2.6 + Math.random() * 0.8) * (this.elite ? 0.8 : 1);
         ctx.spit(this, p.x, p.z);
       }
     } else {
+      this.warn = 0;
       this.ph += dt * 0.15;
       this.steer(dt, this.spawnX + Math.cos(this.ph) * 10, this.spawnZ + Math.sin(this.ph * 1.3) * 10, 2, 0.8, ctx);
       if (this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + dt * 12);
@@ -323,7 +368,9 @@ export class Jelly extends Enemy {
     // Pulsieren
     const pulse = Math.sin(t * 2.4 + this.ph);
     this.bell.scale.set(1 + pulse * 0.08, 0.75 - pulse * 0.08, 1 + pulse * 0.08);
-    this.core.rotation.y += dt * 0.8;
+    this.core.rotation.y += dt * (0.8 + this.warn * 8);
+    this.core.scale.setScalar(1 + this.warn * (0.25 + Math.sin(t * 40) * 0.08));
+    (this.core.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.6 + this.warn * 4;
     this.object3d.position.set(this.x, waveHeight(this.x, this.z, t) - 0.3, this.z);
     this.object3d.rotation.y = this.heading;
   }
@@ -332,7 +379,7 @@ export class Jelly extends Enemy {
 // ---------------------------------------------------------------------------
 // Plünderer: Schrottschiff mit roten Segeln, umkreist dich und feuert Breitseiten
 export class Raider extends Enemy {
-  readonly name = 'Plünderer';
+  name = 'Plünderer';
   readonly kind = 'raider' as const;
   readonly ship: Ship;
   readonly wake = new Wake(60);
@@ -340,7 +387,11 @@ export class Raider extends Enemy {
   private patrol = Math.random() * 6;
   private sunk = false;
 
-  constructor(x: number, z: number, design: ShipKey = 'kutter') {
+  private windup = 0;
+  private windSide = 1;
+  private fuseT = 0;
+
+  constructor(x: number, z: number, design: ShipKey = 'kutter', ghost = false) {
     super(x, z);
     this.ship = new Ship(x, z, Math.random() * 6, RAIDER_LOOK, design);
     this.level = 3;
@@ -350,14 +401,30 @@ export class Raider extends Enemy {
     this.xp = 120;
     this.gold = [60, 100];
     this.hp = this.maxHp = this.ship.maxHp;
+    if (ghost) {
+      // Nebelfahrer: seltenes Geisterschiff in der Nacht
+      this.ghost = true; this.noRespawn = true;
+      this.name = 'Nebelfahrer';
+      this.level = 6;
+      this.hp = this.maxHp = 2200;
+      this.xp = 420;
+      this.gold = [180, 260];
+      this.dmgMul = 1.3;
+      this.broadside.reloadTime = 3.0;
+      this.broadside.range = 40;
+      this.ship.maxSpeed = 15;
+    }
     this.object3d.add(this.ship.group);
     this.ship.onSunk = () => { this.sunk = true; };
+    this.remember();
   }
+  protected applySize(k: number) { this.ship.group.scale.setScalar(k); }
 
   hitTest(x: number, z: number, pad: number) { return this.ship.hitTest(x, z, pad); }
   kill() { super.kill(); this.ship.damage(this.ship.hp + 1); this.sunk = false; this.ship.onSunk = () => { this.sunk = true; }; }
   revive() {
     super.revive();
+    this.windup = 0;
     this.ship.respawn(this.spawnX, this.spawnZ, Math.random() * 6);
     this.ship.onSunk = () => { this.sunk = true; };
   }
@@ -384,12 +451,27 @@ export class Raider extends Enemy {
           dx = px + (ax / l) * corr; dz = pz + (az / l) * corr;
         }
         s.setTarget(s.x + dx * 25, s.z + dz * 25);
+        // Breitseite mit Vorwarnung: Lunten glimmen, dann feuern – wer rechtzeitig wendet, entkommt
         const aim = this.broadside.aim(s, p.x, p.z);
-        if (p.alive && aim.inArc && aim.inRange && this.broadside.ready(aim.side)) {
-          this.broadside.fired(aim.side);
-          ctx.broadside(this, aim.side);
+        if (this.windup > 0) {
+          this.windup -= dt;
+          this.fuseT += dt;
+          if (this.fuseT > 0.05) {
+            this.fuseT = 0;
+            for (const m of s.muzzles(this.windSide)) ctx.sparks.emit({ x: m.x, y: m.y + 0.2, z: m.z, vy: 1.5, vx: (Math.random() - 0.5), vz: (Math.random() - 0.5), max: 0.35, s0: 0.9, s1: 0.2, r: 3, g: 1.2, b: 0.3, a: 1, fadeIn: 0.02 });
+          }
+          if (this.windup <= 0) {
+            const again = this.broadside.aim(s, p.x, p.z);
+            if (p.alive && again.side === this.windSide && again.inArc && again.inRange) ctx.broadside(this, this.windSide);
+            this.broadside.fired(this.windSide);
+          }
+        } else if (p.alive && aim.inArc && aim.inRange && this.broadside.ready(aim.side)) {
+          this.windup = this.ghost ? 0.5 : 0.7;
+          this.windSide = aim.side;
         }
+        this.warn = this.windup > 0 ? 1 : 0;
       } else {
+        this.warn = 0; this.windup = 0;
         this.patrol += dt * 0.05;
         s.setTarget(this.spawnX + Math.cos(this.patrol) * 40, this.spawnZ + Math.sin(this.patrol) * 40);
         s.holding = false;
@@ -399,6 +481,7 @@ export class Raider extends Enemy {
       if (this.chilled > 0) s.speed = Math.min(s.speed, s.maxSpeed * 0.5);
     }
     s.hp = this.hp;
+    s.maxHp = this.maxHp;
     s.update(dt, ctx.t, ctx.hm, ctx.lamps, ctx.smoke, ctx.spray);
     this.x = s.x; this.z = s.z; this.vx = s.velX; this.vz = s.velZ; this.heading = s.heading;
     this.wake.update(dt, s.x, s.z, s.heading, this.alive ? s.speed / s.maxSpeed : 0, s.sternOffset);

@@ -198,9 +198,11 @@ async function start(saved: Saved = {}) {
     died: () => { combatHud.setDead(true); stopHolding(); },
     respawned: () => { combatHud.setDead(false); toast('Wieder flott – die Werft hat dein Schiff repariert'); },
     levelUp: (lv) => {
-      toastEl.classList.add('level');
-      toast(`Stufe ${lv}! Mehr Rumpf, mehr Feuerkraft`);
-      setTimeout(() => toastEl.classList.remove('level'), 2200);
+      const el = $('lvlUp');
+      $('lvlUpN').textContent = String(lv);
+      $('lvlUpS').textContent = '+1 Talentpunkt · Rumpf repariert · neue Inhalte im Logbuch';
+      el.hidden = false; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+      setTimeout(() => { el.hidden = true; el.classList.remove('show'); }, 2900);
     },
   });
   scene.add(combat.group);
@@ -216,6 +218,8 @@ async function start(saved: Saved = {}) {
     ship.x = en.x - (num('fd') ?? 22); ship.z = en.z; ship.heading = num('heading') ?? 0;
     combat.lock(en);
   }
+  if (params.has('ghost')) combat.spawnGhost(true);
+  if (params.has('elite')) combat.enemies.forEach((e) => e.setElite(true));
   combatHud.onAmmo = (k) => combat.selectAmmo(k);
 
   // --- Logbuch ---
