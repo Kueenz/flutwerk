@@ -8,7 +8,7 @@ import { Projectiles, Impact, leadAim } from './projectiles';
 import { Loot, LootContent } from './loot';
 import { PlayerUnit, Enemy, Serpent, Jelly, Raider, EnemyCtx } from './units';
 import { Unit, AmmoKind, DamageKind } from './types';
-import { Progress, Stats, computeStats, AMMO_DEFS, xpNext, EnemyKind, ResKey } from '../game/progress';
+import { Progress, Stats, computeStats, AMMO_DEFS, xpNext, EnemyKind, ResKey, ShipKey } from '../game/progress';
 import { HARBOR, SHIP_SPAWN } from '../world/layout';
 import { rng } from '../noise';
 
@@ -25,7 +25,7 @@ export interface CombatEvents {
 interface Pending { at: number; fn: () => void }
 
 const SAFE = { x: HARBOR.x - 8, z: HARBOR.z, r: 58 };
-const SPAWNS: { kind: 'serpent' | 'jelly' | 'raider'; x: number; z: number }[] = [
+const SPAWNS: { kind: 'serpent' | 'jelly' | 'raider'; x: number; z: number; design?: ShipKey }[] = [
   { kind: 'jelly', x: 20, z: -20 },
   { kind: 'jelly', x: 60, z: 40 },
   { kind: 'jelly', x: -20, z: -105 },
@@ -34,7 +34,7 @@ const SPAWNS: { kind: 'serpent' | 'jelly' | 'raider'; x: number; z: number }[] =
   { kind: 'serpent', x: 85, z: -20 },
   { kind: 'serpent', x: -70, z: -100 },
   { kind: 'raider', x: 110, z: -70 },
-  { kind: 'raider', x: 150, z: 100 },
+  { kind: 'raider', x: 150, z: 100, design: 'schoner' },
 ];
 
 export class Combat {
@@ -79,7 +79,7 @@ export class Combat {
     // Gegner an tiefen Stellen verteilen
     for (const s of SPAWNS) {
       const p = this.deepNear(s.x, s.z);
-      const e = s.kind === 'serpent' ? new Serpent(p.x, p.z) : s.kind === 'jelly' ? new Jelly(p.x, p.z) : new Raider(p.x, p.z);
+      const e = s.kind === 'serpent' ? new Serpent(p.x, p.z) : s.kind === 'jelly' ? new Jelly(p.x, p.z) : new Raider(p.x, p.z, s.design);
       this.enemies.push(e);
       this.group.add(e.object3d);
       if (e instanceof Raider) { this.group.add(e.wake.mesh); e.ship.fire = fx.sparks; }
@@ -133,7 +133,7 @@ export class Combat {
     ship.hp = ship.alive ? Math.max(1, Math.round(st.maxHp * ratio)) : ship.hp;
     ship.maxSpeed = st.speed;
     ship.turnMul = st.turn;
-    ship.body.scale.setScalar(st.scale);
+    if (ship.designKey !== this.prog.ship && this.prog.ship !== 'floss') ship.setDesign(this.prog.ship);
     const b = this.player.broadside;
     b.reloadTime = st.reload;
     if (!this.stats || this.stats.range !== st.range) this.buildArcs(st.range);
@@ -232,8 +232,10 @@ export class Combat {
       this.prog.ammo[kind]--;
       if (this.prog.ammo[kind] <= 0) { this.prog.ammo[kind] = 0; this.ammo = 'iron'; this.ev.toast(`${AMMO_DEFS[kind].name}n verbraucht – zurück zu Eisen`); }
     }
-    if (isPlayer) this.prog.stats.shotsFired += 3;
     const muzzles = ship.muzzles(side);
+    if (isPlayer) this.prog.stats.shotsFired += muzzles.length;
+    // Gesamtschaden einer Breitseite ist unabhängig von der Kanonenzahl (die Klasse wirkt über den Schadensfaktor)
+    const per = 3 / muzzles.length;
     const out = new THREE.Vector3(Math.cos(ship.heading) * side, 0, -Math.sin(ship.heading) * side);
     muzzles.forEach((m, i) => {
       this.pending.push({ at: this.time + i * 0.07 + (isPlayer ? 0 : 0.05), fn: () => {
@@ -244,7 +246,7 @@ export class Combat {
         const spread = (isPlayer ? 0.5 + dist * 0.022 : (0.8 + dist * 0.036) * this.stats.enemySpread) * Math.sqrt(this.R());
         const ang = this.R() * Math.PI * 2;
         const ix = a.x + Math.cos(ang) * spread, iz = a.z + Math.sin(ang) * spread;
-        const base = isPlayer ? AMMO_DEFS[kind].dmg * this.stats.dmgMul : 26;
+        const base = (isPlayer ? AMMO_DEFS[kind].dmg * this.stats.dmgMul : 26) * per;
         this.projectiles.fire({
           kind: kind === 'fire' ? 'fire' : 'ball', faction: owner.faction, owner, p0: mp, p1: new THREE.Vector3(ix, target.aimY, iz),
           arc: 1.4 + dist * 0.07, dur: Math.max(0.25, dist / 46), dmg: Math.round(base * (0.9 + this.R() * 0.2)), burn: kind === 'fire' ? this.stats.burnTime : 0,

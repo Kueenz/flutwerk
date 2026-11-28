@@ -53,8 +53,10 @@ export function hullGeometry(s: HullShape) {
   return g;
 }
 
-export function hullTexture(paint = '#2e8b88', seed = 3, weathered = false) {
+export interface HullTexOpts { ports?: number[]; iron?: boolean }
+export function hullTexture(paint = '#2e8b88', seed = 3, weathered = false, opts: HullTexOpts = {}) {
   const R = rng(seed);
+  if (opts.iron) return ironHullTexture(paint, seed);
   return canvasTexture(512, 128, (ctx) => {
     ctx.fillStyle = weathered ? '#5a4634' : '#7b4b2a';
     ctx.fillRect(0, 0, 512, 128);
@@ -98,6 +100,44 @@ export function hullTexture(paint = '#2e8b88', seed = 3, weathered = false) {
         ctx.fillRect(R() * 512, 60 + R() * 68, 3 + R() * 10, 2 + R() * 6);
       }
     }
+    // Stückpforten: Klappen für die Kanonen in einer Reihe unter dem Farbstreifen
+    if (opts.ports) {
+      for (const t of opts.ports) {
+        const x = t * 512;
+        ctx.fillStyle = '#e8c878'; ctx.fillRect(x - 11, 28, 22, 18);
+        ctx.fillStyle = '#1a0f08'; ctx.fillRect(x - 8, 31, 16, 12);
+        ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(x - 11, 28, 22, 2);
+      }
+      ctx.fillStyle = paint; ctx.fillRect(0, 50, 512, 4);
+    }
+  }, false);
+}
+
+// Panzerbarke: genietete Stahlplatten mit Rostläufern
+function ironHullTexture(paint: string, seed: number) {
+  const R = rng(seed + 7);
+  return canvasTexture(512, 128, (ctx) => {
+    ctx.fillStyle = '#5d646b'; ctx.fillRect(0, 0, 512, 128);
+    for (let y = 0; y < 128; y += 24) {
+      for (let x = (y / 24) % 2 ? -32 : 0; x < 512; x += 64) {
+        const sh = 0.85 + R() * 0.3;
+        ctx.fillStyle = `rgb(${Math.round(93 * sh)},${Math.round(100 * sh)},${Math.round(107 * sh)})`;
+        ctx.fillRect(x + 1, y + 1, 62, 22);
+        ctx.fillStyle = 'rgba(20,24,28,0.6)'; ctx.fillRect(x, y, 64, 1); ctx.fillRect(x, y, 1, 24);
+        ctx.fillStyle = 'rgba(210,220,230,0.35)';
+        for (let r = 4; r < 64; r += 8) { ctx.fillRect(x + r, y + 3, 2, 2); ctx.fillRect(x + r, y + 19, 2, 2); }
+      }
+    }
+    // Rostläufer unter den Nieten
+    for (let i = 0; i < 70; i++) {
+      const x = R() * 512, y = R() * 100, h = 8 + R() * 30;
+      const g = ctx.createLinearGradient(0, y, 0, y + h);
+      g.addColorStop(0, 'rgba(150,70,30,0.55)'); g.addColorStop(1, 'rgba(150,70,30,0)');
+      ctx.fillStyle = g; ctx.fillRect(x, y, 1.5 + R() * 3, h);
+    }
+    ctx.fillStyle = '#2a2d31'; ctx.fillRect(0, 0, 512, 8);
+    ctx.fillStyle = paint; ctx.fillRect(0, 10, 512, 8);
+    ctx.fillStyle = 'rgba(255,220,180,0.25)'; ctx.fillRect(0, 10, 512, 1);
   }, false);
 }
 
@@ -126,9 +166,10 @@ export interface SailLook { top: string; bottom: string; stripe: string; patch: 
 export const SAIL_PLAYER: SailLook = { top: '#f4ead2', bottom: '#e3d4b2', stripe: 'rgba(42,138,135,0.75)', patch: ['#d8c39a', '#cdb7a0'], emblem: 'flutwerk' };
 export const SAIL_RAIDER: SailLook = { top: '#c47a58', bottom: '#8f4c38', stripe: 'rgba(30,22,20,0.8)', patch: ['#7a4a3a', '#a0704a'], emblem: 'raider' };
 
-export function sailTexture(emblem: boolean, seed = 5, look: SailLook = SAIL_PLAYER) {
+export function sailTexture(emblem: boolean, seed = 5, look: SailLook = SAIL_PLAYER, tattered = false) {
   const R = rng(seed);
   return canvasTexture(256, 256, (ctx) => {
+    if (tattered) { tatteredSail(ctx, R, emblem); return; }
     const g = ctx.createLinearGradient(0, 0, 0, 256);
     g.addColorStop(0, look.top);
     g.addColorStop(1, look.bottom);
@@ -196,6 +237,31 @@ export function sailTexture(emblem: boolean, seed = 5, look: SailLook = SAIL_PLA
     ctx.fillStyle = 'rgba(120,90,60,0.12)';
     ctx.fillRect(0, 230, 256, 26);
   }, false);
+}
+
+// Geistersegel: zerschlissen, Löcher, ausgefranster Saum (Alpha wird ausgestanzt)
+function tatteredSail(ctx: CanvasRenderingContext2D, R: () => number, emblem: boolean) {
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, '#d8fff6'); g.addColorStop(1, '#7fd8cc');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = 'rgba(40,120,120,0.25)';
+  for (let x = 0; x < 256; x += 32) ctx.fillRect(x, 0, 2, 256);
+  if (emblem) {
+    ctx.strokeStyle = 'rgba(20,90,90,0.8)'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(128, 118, 44, 0.3, Math.PI * 2 - 0.3); ctx.stroke();
+    ctx.beginPath(); ctx.arc(128, 118, 18, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'destination-out';
+  for (let k = 0; k < 9; k++) {
+    const x = 20 + R() * 216, y = 30 + R() * 190, r = 5 + R() * 16;
+    ctx.beginPath();
+    for (let a = 0; a <= 12; a++) { const ang = (a / 12) * Math.PI * 2, rr = r * (0.6 + R() * 0.6); ctx.lineTo(x + Math.cos(ang) * rr, y + Math.sin(ang) * rr); }
+    ctx.fill();
+  }
+  ctx.beginPath(); ctx.moveTo(0, 256);
+  for (let x = 0; x <= 256; x += 8) ctx.lineTo(x, 214 + R() * 42 - (x % 16 ? 0 : 18));
+  ctx.lineTo(256, 256); ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
 }
 
 export function flagTexture(kind: 'flutwerk' | 'raider' = 'flutwerk') {

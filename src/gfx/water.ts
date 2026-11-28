@@ -42,6 +42,7 @@ uniform float uFogDensity;
 uniform float uNight;
 uniform float uQuality;
 uniform vec4 uShip;
+uniform vec2 uShipDim;
 uniform vec4 uGlim[40];
 uniform vec4 uSplash[8];
 uniform vec4 uLantern;
@@ -177,10 +178,10 @@ void main(){
   vec2 hd = p - uShip.xy;
   float lzH = dot(hd, vec2(sn, cs)), lxH = dot(hd, vec2(cs, -sn));
   float spd = uShip.w;
-  float hullD = length(vec2(lxH / 2.3, (lzH - 0.2) / 6.3)) - 1.0;
+  float hullD = length(vec2(lxH / uShipDim.x, (lzH - 0.2) / uShipDim.y)) - 1.0;
   float hullAmt = (1.0 - smoothstep(0.0, 0.16 + spd * 0.3, hullD)) * smoothstep(-0.14, 0.02, hullD) * (0.55 + 0.45 * spd);
-  float bowD = abs(lxH) - (2.3 + (6.2 - lzH) * 0.32);
-  float bowLine = exp(-bowD * bowD * 2.5) * smoothstep(-5.0, 2.0, lzH) * (1.0 - smoothstep(5.8, 6.8, lzH));
+  float bowD = abs(lxH) - (uShipDim.x + (uShipDim.y - 0.1 - lzH) * 0.32);
+  float bowLine = exp(-bowD * bowD * 2.5) * smoothstep(-uShipDim.y + 1.3, 2.0, lzH) * (1.0 - smoothstep(uShipDim.y - 0.5, uShipDim.y + 0.5, lzH));
   hullAmt = max(hullAmt, bowLine * spd * 0.85);
   // Lichtringe um Glimmer
   vec3 glimLight = vec3(0.0);

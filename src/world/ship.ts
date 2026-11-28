@@ -1,4 +1,4 @@
-// Das Spielerschiff: aus Bauteilen zusammengesetzt, fährt per Klick, schaukelt auf den Wellen.
+// Schiffe: aus Bauteilen zusammengesetzt, je Klasse ein eigener Bauplan. Fahren per Klick, schaukeln auf den Wellen.
 import * as THREE from 'three';
 import { box, cyl, beam, merge, paint, place, canvasTexture } from '../gfx/geo';
 import { flatMat, addWorldFX } from '../gfx/materials';
@@ -7,12 +7,11 @@ import { Heightmap } from './heightmap';
 import { waveHeight, depthDamp } from '../gfx/waves';
 import { Particles } from '../gfx/particles';
 import { clamp, lerp, HALF } from '../config';
+import type { ShipKey } from '../game/progress';
 
-const SHAPE: HullShape = { L: 12, B: 4.4, keel: -1.25, sheerMid: 1.0 };
-const DECK_Y = 0.55;
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-interface Sail { mesh: THREE.Mesh; base: Float32Array; weight: Float32Array; z: number }
+interface Sail { mesh: THREE.Mesh; base: Float32Array; weight: Float32Array; axis: 0 | 2 }
 
 // Aussehen und Grundwerte eines Schiffstyps
 export interface ShipLook {
@@ -22,12 +21,88 @@ export interface ShipLook {
 export const PLAYER_LOOK: ShipLook = { name: 'FLUTWERK', stripe: '#2e8b88', cabinWall: '#ead9b8', cabinRoof: '#2f7d7a', sail: SAIL_PLAYER, flag: 'flutwerk', light: true, maxSpeed: 17, hp: 1000 };
 export const RAIDER_LOOK: ShipLook = { name: 'ROSTZAHN', stripe: '#8a2a20', cabinWall: '#5a4a40', cabinRoof: '#3a2a24', sail: SAIL_RAIDER, flag: 'raider', light: false, maxSpeed: 12.5, hp: 700 };
 
-// Kanonen-Positionen entlang des Rumpfs (lokal, z)
-export const CANNON_Z = [-1.3, 0.9, 2.7];
+// ---------------------------------------------------------------- Baupläne
+interface SquareSail { yTop: number; wTop: number; yBot: number; wBot: number; emblem?: boolean }
+interface GaffSail { yTop: number; yBot: number; len: number; slope: number; emblem?: boolean }
+interface MastDef { z: number; h: number; r?: number; nest?: number; square?: SquareSail[]; gaff?: GaffSail }
+export interface ShipDesign {
+  shape: HullShape; deckY: number; kind: 'wood' | 'iron' | 'ghost' | 'raft';
+  cabin: { z: number; w: number; h: number; d: number };
+  masts: MastDef[]; flagMast: number;
+  jibs: { y: number; z: number; c: number }[]; bowsprit: number;
+  cannons: number[]; hatch: number | null; ports?: boolean; ram?: boolean;
+  chimney: 'small' | 'big' | null;
+  barrels: [number, number][]; crates: [number, number][]; coils: [number, number][];
+}
+
+export const DESIGNS: Record<ShipKey, ShipDesign> = {
+  floss: {
+    shape: { L: 7.5, B: 3.8, keel: -0.4, sheerMid: 0.3 }, deckY: 0.42, kind: 'raft',
+    cabin: { z: -2.3, w: 1.8, h: 1.15, d: 1.6 },
+    masts: [{ z: 0.8, h: 5.4, r: 0.1, square: [{ yTop: 5.2, wTop: 2.8, yBot: 1.5, wBot: 3.2, emblem: true }] }], flagMast: 0,
+    jibs: [], bowsprit: 0, cannons: [0.4], hatch: null, chimney: null,
+    barrels: [[0.95, 2.4]], crates: [[-0.95, 2.3]], coils: [[0.9, -0.5]],
+  },
+  kutter: {
+    shape: { L: 12, B: 4.4, keel: -1.25, sheerMid: 1.0 }, deckY: 0.55, kind: 'wood',
+    cabin: { z: -4.1, w: 2.6, h: 1.55, d: 3.0 },
+    masts: [
+      { z: 0.4, h: 10.1, r: 0.17, nest: 8.9, square: [{ yTop: 4.3, wTop: 5.1, yBot: 1.95, wBot: 5.5, emblem: true }, { yTop: 7.8, wTop: 4.0, yBot: 4.55, wBot: 5.0 }] },
+      { z: 3.6, h: 7.9, r: 0.15, square: [{ yTop: 3.9, wTop: 4.1, yBot: 1.95, wBot: 4.5 }, { yTop: 6.7, wTop: 3.1, yBot: 4.15, wBot: 4.1 }] },
+    ], flagMast: 0,
+    jibs: [{ y: 8.1, z: 3.75, c: 0.97 }], bowsprit: 3.5, cannons: [-1.3, 0.9, 2.7], hatch: -0.7, chimney: 'small',
+    barrels: [[1.0, 1.9], [-1.1, 1.6], [-0.6, 2.3]], crates: [[0.95, -1.75]], coils: [[-0.9, 3.3], [0.8, -0.2], [-1.0, -1.0]],
+  },
+  schoner: {
+    shape: { L: 13.5, B: 4.0, keel: -1.3, sheerMid: 0.95 }, deckY: 0.5, kind: 'wood',
+    cabin: { z: -5.0, w: 2.3, h: 1.25, d: 2.6 },
+    masts: [
+      { z: -1.2, h: 11.8, r: 0.17, gaff: { yTop: 9.8, yBot: 2.75, len: 4.9, slope: 0.9, emblem: true } },
+      { z: 2.8, h: 10.8, r: 0.16, gaff: { yTop: 8.4, yBot: 1.85, len: 3.5, slope: 0.8 }, square: [{ yTop: 10.7, wTop: 2.6, yBot: 8.95, wBot: 3.3 }] },
+    ], flagMast: 0,
+    jibs: [{ y: 8.9, z: 2.95, c: 0.55 }, { y: 10.2, z: 2.95, c: 1 }], bowsprit: 4.3, cannons: [-2.6, -0.1, 2.2], hatch: 0.85, chimney: 'small',
+    barrels: [[0.85, -2.7], [-0.85, -2.95]], crates: [[0.8, 1.9]], coils: [[-0.8, 4.0], [0.75, -0.6], [-0.85, -0.4]],
+  },
+  fregatte: {
+    shape: { L: 16, B: 5.2, keel: -1.55, sheerMid: 1.2 }, deckY: 0.75, kind: 'wood', ports: true,
+    cabin: { z: -5.9, w: 3.5, h: 1.8, d: 4.0 },
+    masts: [
+      { z: -2.9, h: 9.4, r: 0.15, square: [{ yTop: 5.4, wTop: 4.0, yBot: 3.0, wBot: 4.6 }, { yTop: 8.7, wTop: 3.1, yBot: 5.7, wBot: 3.8 }] },
+      { z: 0.9, h: 12.8, r: 0.21, nest: 10.6, square: [{ yTop: 5.5, wTop: 6.0, yBot: 2.4, wBot: 6.6, emblem: true }, { yTop: 9.1, wTop: 4.8, yBot: 5.8, wBot: 5.8 }, { yTop: 12.1, wTop: 3.4, yBot: 9.4, wBot: 4.4 }] },
+      { z: 4.7, h: 11.4, r: 0.19, nest: 9.4, square: [{ yTop: 5.1, wTop: 5.2, yBot: 2.4, wBot: 5.8 }, { yTop: 8.5, wTop: 4.2, yBot: 5.4, wBot: 5.0 }, { yTop: 11.0, wTop: 3.0, yBot: 8.8, wBot: 3.8 }] },
+    ], flagMast: 1,
+    jibs: [{ y: 10.2, z: 4.85, c: 0.6 }, { y: 11.3, z: 4.85, c: 1 }], bowsprit: 4.2, cannons: [-2.3, -0.3, 1.7, 3.6], hatch: 2.8, chimney: 'small',
+    barrels: [[1.4, -1.4], [-1.4, -1.7], [-0.9, -1.0]], crates: [[1.3, 3.2]], coils: [[-1.2, 6.0], [1.1, 0.1], [-1.2, 0.3]],
+  },
+  panzerbarke: {
+    shape: { L: 14.5, B: 5.6, keel: -1.35, sheerMid: 1.1 }, deckY: 0.65, kind: 'iron', ram: true,
+    cabin: { z: -4.3, w: 3.8, h: 2.1, d: 4.2 },
+    masts: [
+      { z: 1.1, h: 10.0, r: 0.21, nest: 8.6, square: [{ yTop: 5.3, wTop: 5.6, yBot: 2.5, wBot: 6.2, emblem: true }, { yTop: 8.4, wTop: 4.2, yBot: 5.6, wBot: 5.2 }] },
+      { z: 4.7, h: 7.6, r: 0.16, gaff: { yTop: 6.9, yBot: 2.0, len: 2.6, slope: 0.6 } },
+    ], flagMast: 0,
+    jibs: [{ y: 7.7, z: 4.85, c: 0.92 }], bowsprit: 2.2, cannons: [-1.9, -0.1, 1.9, 3.5], hatch: 2.9, chimney: 'big',
+    barrels: [[1.6, -1.2], [-1.6, -1.0]], crates: [[1.5, 2.9], [-1.5, 3.1]], coils: [[-1.3, 5.2], [1.2, 0.0]],
+  },
+  irrlicht: {
+    shape: { L: 13, B: 4.3, keel: -1.3, sheerMid: 1.05 }, deckY: 0.6, kind: 'ghost',
+    cabin: { z: -4.5, w: 2.5, h: 1.5, d: 2.9 },
+    masts: [
+      { z: 0.3, h: 11.0, r: 0.17, nest: 9.6, square: [{ yTop: 4.7, wTop: 5.0, yBot: 2.1, wBot: 5.6, emblem: true }, { yTop: 8.5, wTop: 4.0, yBot: 5.0, wBot: 5.0 }] },
+      { z: 3.9, h: 9.0, r: 0.15, square: [{ yTop: 4.4, wTop: 4.2, yBot: 2.1, wBot: 4.7 }, { yTop: 7.6, wTop: 3.2, yBot: 4.7, wBot: 4.2 }] },
+    ], flagMast: 0,
+    jibs: [{ y: 8.9, z: 4.05, c: 0.95 }], bowsprit: 3.5, cannons: [-1.5, 0.8, 2.8], hatch: -0.8, chimney: null,
+    barrels: [[1.0, 2.1], [-1.1, 1.8]], crates: [[0.95, -1.9]], coils: [[-0.95, -0.9], [0.85, -0.3]],
+  },
+};
+
+// Kanonen-Positionen des Standardschiffs (für Gegner ohne eigenen Bauplan)
+export const CANNON_Z = DESIGNS.kutter.cannons;
 
 export class Ship {
   readonly group = new THREE.Group();
   readonly body = new THREE.Group();
+  private model = new THREE.Group();
   x: number; z: number; heading: number;
   speed = 0;
   maxSpeed = 17;
@@ -43,297 +118,490 @@ export class Ship {
   holding = false;
   manual: { throttle: number; turn: number } | null = null;
   target: THREE.Vector2 | null = null;
-  readonly sternOffset = 5.6;
   private sails: Sail[] = [];
   private flag!: { mesh: THREE.Mesh; base: Float32Array };
   private pitch = 0; private roll = 0; private y = 0;
   private turnVel = 0;
   private lanternLight: THREE.PointLight | null = null;
-  private lanternCore: THREE.MeshBasicMaterial;
-  private windowMat: THREE.MeshStandardMaterial;
-  private sternMat!: THREE.MeshStandardMaterial;
+  private lanternCore!: THREE.MeshBasicMaterial;
+  private windowMat!: THREE.MeshStandardMaterial;
+  private sternMat: THREE.MeshStandardMaterial | null = null;
+  private sailMats: THREE.MeshStandardMaterial[] = [];
   private smokeT = 0; private sprayT = 0;
-  readonly chimney = new THREE.Vector3(0.75, 3.15, -3.5);
-  readonly lanternPos = new THREE.Vector3(0, 3.35, -6.05);
+  chimney: THREE.Vector3 | null = null;
+  lanternPos = new THREE.Vector3();
+  designKey: ShipKey;
+  design: ShipDesign;
+  private sailLook: Omit<SailLook, 'emblem'>;
   onArrive?: () => void;
   onBlocked?: () => void;
 
-  constructor(x: number, z: number, heading: number, readonly look: ShipLook = PLAYER_LOOK) {
+  constructor(x: number, z: number, heading: number, readonly look: ShipLook = PLAYER_LOOK, design: ShipKey = 'kutter') {
     this.x = x; this.z = z; this.heading = heading;
     this.maxSpeed = look.maxSpeed;
     this.hp = this.maxHp = look.hp;
     this.group.add(this.body);
+    this.body.add(this.model);
+    this.designKey = design;
+    this.design = DESIGNS[design];
+    this.sailLook = look.sail;
+    this.build();
+    this.group.position.set(x, 0, z);
+    this.group.rotation.y = heading;
+  }
 
-    // Rumpf
-    const hull = new THREE.Mesh(
-      hullGeometry(SHAPE),
-      addWorldFX(new THREE.MeshStandardMaterial({ map: hullTexture(look.stripe, look === PLAYER_LOOK ? 3 : 9), vertexColors: true, roughness: 0.75, side: THREE.DoubleSide })),
-    );
-    hull.castShadow = true; hull.receiveShadow = true;
-    this.body.add(hull);
-    // Dunkler Umriss um den Rumpf: das Schiff hebt sich klar vom Wasser ab
-    const outlineMat = new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: new THREE.Color('#1c120a') } },
-      vertexShader: /* glsl */ `
-        void main(){
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          vec3 n = normalize(normalMatrix * -normal);
-          mv.xyz += n * (-mv.z) * 0.0028;
-          gl_Position = projectionMatrix * mv;
-        }`,
-      fragmentShader: /* glsl */ `
-        uniform vec3 uColor;
-        void main(){
-          gl_FragColor = vec4(uColor, 1.0);
-          #include <colorspace_fragment>
-        }`,
-      side: THREE.FrontSide,
+  get sternOffset() { return this.design.shape.L / 2 - 0.4; }
+  /** halbe Breite und halbe Länge für Wasser-Effekte und Treffer */
+  get halfB() { return this.design.shape.B / 2; }
+  get halfL() { return this.design.shape.L / 2 + 0.3; }
+
+  /** Schiffsklasse wechseln: Modell wird neu gebaut */
+  setDesign(key: ShipKey) {
+    if (key === this.designKey) return;
+    this.designKey = key;
+    this.design = DESIGNS[key];
+    this.body.remove(this.model);
+    this.model.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.geometry) m.geometry.dispose();
+      const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+      for (const mat of mats) { (mat as THREE.MeshStandardMaterial).map?.dispose(); (mat as THREE.MeshStandardMaterial).emissiveMap?.dispose(); mat.dispose(); }
     });
-    const outlineMesh = new THREE.Mesh(hull.geometry, outlineMat);
-    this.body.add(outlineMesh);
+    this.model = new THREE.Group();
+    this.body.add(this.model);
+    this.sails = [];
+    this.lanternLight = null;
+    this.sternMat = null;
+    this.build();
+  }
 
-    // Deck
-    const shape = new THREE.Shape();
-    const S = 24;
-    const outline: [number, number][] = [];
-    for (let i = 0; i < S; i++) { const t = i / S; outline.push([(SHAPE.B / 2) * widthProfile(t) * 0.93, -SHAPE.L / 2 + t * SHAPE.L]); }
-    shape.moveTo(outline[0][0], -outline[0][1]);
-    for (const [x, z] of outline) shape.lineTo(x, -z);
-    shape.lineTo(0, -(SHAPE.L / 2 - 0.25));
-    for (let i = outline.length - 1; i >= 0; i--) shape.lineTo(-outline[i][0], -outline[i][1]);
-    const deckGeo = new THREE.ShapeGeometry(shape);
-    deckGeo.rotateX(-Math.PI / 2);
-    deckGeo.translate(0, DECK_Y, 0);
-    const deck = new THREE.Mesh(deckGeo, addWorldFX(new THREE.MeshStandardMaterial({ map: deckTexture(), roughness: 0.85 })));
-    deck.receiveShadow = true;
-    this.body.add(deck);
+  // ---------------------------------------------------------------- Bau
+  private build() {
+    const D = this.design, S = D.shape, look = this.look;
+    const DY = D.deckY;
+    const ghost = D.kind === 'ghost', raft = D.kind === 'raft', iron = D.kind === 'iron';
+    const sternZ = -S.L / 2, bowZ = S.L / 2;
+    const W = (t: number) => (S.B / 2) * widthProfile(t);
+    const tOf = (z: number) => (z + S.L / 2) / S.L;
+    const M = this.model;
+    const wood = ghost ? '#5a7a74' : '#6b4a2e', dark = ghost ? '#2a4a48' : '#3e2a1a', ironC = '#2b2e33', brass = ghost ? '#8fe8d8' : '#c9a25a';
+    const ghostMat = (opts: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({
+      transparent: true, opacity: 0.58, depthWrite: false, emissive: '#2ad6c4', emissiveIntensity: 0.45, roughness: 0.6, ...opts,
+    });
 
-    // Aufbauten und Ausrüstung
-    const W = (t: number) => (SHAPE.B / 2) * widthProfile(t);
-    const tOf = (z: number) => (z + SHAPE.L / 2) / SHAPE.L;
+    // Rumpf (beim Floss: Baumstämme)
     const parts: THREE.BufferGeometry[] = [];
-    const wood = '#6b4a2e', dark = '#3e2a1a', iron = '#2b2e33', brass = '#c9a25a';
+    if (raft) {
+      for (let k = -3; k <= 3; k++) {
+        const x = k * 0.54, len = S.L - Math.abs(k) * 0.45;
+        parts.push(cyl(0.27, 0.27, len, 8, k % 2 ? '#7a5634' : '#6a4a2c', { x, y: 0.12, z: (k % 2) * 0.15, rx: Math.PI / 2 }, 0.12));
+        parts.push(cyl(0.2, 0.27, 0.05, 8, '#c8a070', { x, y: 0.12, z: len / 2 + (k % 2) * 0.15, rx: Math.PI / 2 }, 0.05));
+      }
+      for (const cz of [-2.6, 0, 2.6]) {
+        parts.push(cyl(0.1, 0.1, S.B, 6, '#4e3420', { y: 0.4, z: cz, rz: Math.PI / 2 }));
+        for (const k of [-3, -1, 1, 3]) parts.push(cyl(0.29, 0.29, 0.12, 8, '#c8a46e', { x: k * 0.54, y: 0.12, z: cz, rx: Math.PI / 2 }, 0));
+      }
+    } else {
+      const hullMat = ghost
+        ? ghostMat({ map: hullTexture('#2aa8a0', 4, true), vertexColors: true, side: THREE.DoubleSide, color: '#bff6ee' })
+        : addWorldFX(new THREE.MeshStandardMaterial({
+          map: hullTexture(look.stripe, look === PLAYER_LOOK ? 3 : 9, false, { iron, ports: D.ports ? D.cannons.map(tOf) : undefined }),
+          vertexColors: true, roughness: iron ? 0.55 : 0.75, metalness: iron ? 0.35 : 0, side: THREE.DoubleSide,
+        }));
+      const hull = new THREE.Mesh(hullGeometry(S), hullMat);
+      hull.castShadow = !ghost; hull.receiveShadow = true;
+      M.add(hull);
+      if (!ghost) {
+        // Dunkler Umriss um den Rumpf: das Schiff hebt sich klar vom Wasser ab
+        const outlineMat = new THREE.ShaderMaterial({
+          uniforms: { uColor: { value: new THREE.Color('#1c120a') } },
+          vertexShader: /* glsl */ `
+            void main(){
+              vec4 mv = modelViewMatrix * vec4(position, 1.0);
+              vec3 n = normalize(normalMatrix * -normal);
+              mv.xyz += n * (-mv.z) * 0.0028;
+              gl_Position = projectionMatrix * mv;
+            }`,
+          fragmentShader: /* glsl */ `
+            uniform vec3 uColor;
+            void main(){
+              gl_FragColor = vec4(uColor, 1.0);
+              #include <colorspace_fragment>
+            }`,
+          side: THREE.FrontSide,
+        });
+        M.add(new THREE.Mesh(hull.geometry, outlineMat));
+      }
+      // Deck
+      const shape = new THREE.Shape();
+      const N = 24;
+      const outline: [number, number][] = [];
+      for (let i = 0; i < N; i++) { const t = i / N; outline.push([W(t) * 0.93, -S.L / 2 + t * S.L]); }
+      shape.moveTo(outline[0][0], -outline[0][1]);
+      for (const [x, z] of outline) shape.lineTo(x, -z);
+      shape.lineTo(0, -(S.L / 2 - 0.25));
+      for (let i = outline.length - 1; i >= 0; i--) shape.lineTo(-outline[i][0], -outline[i][1]);
+      const deckGeo = new THREE.ShapeGeometry(shape);
+      deckGeo.rotateX(-Math.PI / 2);
+      deckGeo.translate(0, DY, 0);
+      const deckMat = ghost ? ghostMat({ color: '#8fd8cc', opacity: 0.45 })
+        : addWorldFX(new THREE.MeshStandardMaterial({ map: deckTexture(), roughness: 0.85, color: iron ? '#b8b0a4' : '#ffffff' }));
+      const deck = new THREE.Mesh(deckGeo, deckMat);
+      deck.receiveShadow = true;
+      M.add(deck);
+    }
+
     // Kajüte
-    parts.push(box(2.6, 1.55, 3.0, look.cabinWall, { y: DECK_Y + 0.77, z: -4.1 }, 0.03));
-    parts.push(box(3.1, 0.2, 3.45, look.cabinRoof, { y: DECK_Y + 1.64, z: -4.1 }, 0.04));
-    parts.push(box(0.7, 1.1, 0.08, dark, { y: DECK_Y + 0.6, z: -2.57 }));
-    parts.push(cyl(0.16, 0.18, 1.2, 8, '#8b4a2b', { x: this.chimney.x, y: DECK_Y + 2.15, z: this.chimney.z }));
-    parts.push(cyl(0.24, 0.2, 0.18, 8, iron, { x: this.chimney.x, y: DECK_Y + 2.8, z: this.chimney.z }));
-    // Masten
-    parts.push(cyl(0.11, 0.17, 10.1, 8, wood, { y: DECK_Y + 5.05, z: 0.4 }));
-    parts.push(cyl(0.1, 0.15, 7.9, 8, wood, { y: DECK_Y + 3.95, z: 3.6 }));
-    parts.push(cyl(0.55, 0.45, 0.45, 10, wood, { y: 8.9, z: 0.4 }));
-    // Rahen
-    for (const [y, len, z] of [[4.4, 5.6, 0.4], [7.9, 4.4, 0.4], [4.0, 4.6, 3.6], [6.8, 3.6, 3.6]]) {
-      parts.push(cyl(0.07, 0.07, len, 6, wood, { y, z: z + 0.12, rz: Math.PI / 2 }));
+    const C = D.cabin;
+    const cabTop = DY + C.h;
+    if (raft) {
+      // Hütte aus Brettern mit Blätterdach
+      parts.push(box(C.w, C.h, C.d, '#8a6440', { y: DY + C.h / 2, z: C.z }, 0.1));
+      parts.push(place(paint(new THREE.ConeGeometry(C.w * 0.9, 0.9, 4), '#7aa04a', 0.15), { y: cabTop + 0.4, z: C.z, ry: Math.PI / 4, s: [1, 1, C.d / C.w] }));
+      parts.push(box(0.55, 0.8, 0.06, '#2a1c10', { y: DY + 0.4, z: C.z + C.d / 2 + 0.03 }));
+    } else {
+      const wall = iron ? '#6e757c' : ghost ? '#9fd8d0' : look.cabinWall;
+      const roof = iron ? '#3a3f45' : ghost ? '#3a8a84' : look.cabinRoof;
+      parts.push(box(C.w, C.h, C.d, wall, { y: DY + C.h / 2, z: C.z }, 0.03));
+      parts.push(box(C.w + 0.5, 0.2, C.d + 0.45, roof, { y: cabTop + 0.09, z: C.z }, 0.04));
+      parts.push(box(0.7, 1.1, 0.08, dark, { y: DY + 0.6, z: C.z + C.d / 2 + 0.03 }));
+      if (iron) {
+        // Sehschlitze und Nietenband an der Zitadelle
+        for (const sgn of [-1, 1]) parts.push(box(0.06, 0.12, C.d * 0.8, '#1a1d20', { x: sgn * (C.w / 2 + 0.01), y: cabTop - 0.35, z: C.z }, 0));
+        parts.push(box(C.w + 0.06, 0.1, C.d + 0.06, '#8a9198', { y: DY + 0.25, z: C.z }, 0));
+      }
+      // Steuerrad auf dem Kajütendach
+      const wz = C.z + C.d / 2 - 0.6, wy = cabTop + 0.8;
+      const wheel = paint(new THREE.TorusGeometry(0.42, 0.05, 5, 14), wood, 0);
+      wheel.translate(0, wy, wz);
+      parts.push(wheel);
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI;
+        parts.push(beam(new THREE.Vector3(Math.cos(a) * 0.55, wy + Math.sin(a) * 0.55, wz), new THREE.Vector3(-Math.cos(a) * 0.55, wy - Math.sin(a) * 0.55, wz), 0.025, '#8a6440'));
+      }
+      parts.push(box(0.12, 0.5, 0.12, '#4a3220', { y: wy - 0.35, z: wz - 0.05 }));
+      parts.push(cyl(0.12, 0.12, 0.2, 8, brass, { y: wy, z: wz, rx: Math.PI / 2 }));
+      // Reling auf dem Kajütendach
+      for (const sgn of [-1, 1]) parts.push(box(0.05, 0.35, C.d + 0.1, dark, { x: sgn * (C.w / 2 + 0.15), y: cabTop + 0.35, z: C.z }));
+      parts.push(box(C.w + 0.35, 0.35, 0.05, dark, { y: cabTop + 0.35, z: C.z - C.d / 2 - 0.15 }));
+      // Rettungsring an der Kajüte
+      if (!iron) for (let k = 0; k < 8; k++) {
+        const seg = paint(new THREE.TorusGeometry(0.34, 0.09, 6, 4, Math.PI / 4), k % 2 ? '#f4ede2' : ghost ? '#4ac8b8' : '#d9452f', 0);
+        seg.rotateZ((k / 8) * Math.PI * 2);
+        seg.rotateY(Math.PI / 2);
+        seg.translate(C.w / 2 + 0.03, DY + 0.85, C.z + C.d / 2 - 0.3);
+        parts.push(seg);
+      }
+    }
+    // Kamin
+    this.chimney = null;
+    if (D.chimney === 'small') {
+      const cx = 0.75, cz = C.z + 0.6;
+      parts.push(cyl(0.16, 0.18, 1.2, 8, '#8b4a2b', { x: cx, y: cabTop + 0.6, z: cz }));
+      parts.push(cyl(0.24, 0.2, 0.18, 8, ironC, { x: cx, y: cabTop + 1.25, z: cz }));
+      this.chimney = new THREE.Vector3(cx, cabTop + 1.05, cz);
+    } else if (D.chimney === 'big') {
+      const cz = C.z + 0.4;
+      parts.push(cyl(0.48, 0.52, 3.2, 12, '#3a3f45', { y: cabTop + 1.6, z: cz }));
+      parts.push(cyl(0.53, 0.53, 0.35, 12, '#b03a24', { y: cabTop + 2.6, z: cz }));
+      parts.push(cyl(0.58, 0.5, 0.2, 12, '#1e2226', { y: cabTop + 3.25, z: cz }));
+      for (const sgn of [-1, 1]) parts.push(beam(new THREE.Vector3(0, cabTop + 2.9, cz), new THREE.Vector3(sgn * C.w * 0.5, cabTop + 0.2, cz - 0.6), 0.025, ironC));
+      this.chimney = new THREE.Vector3(0, cabTop + 3.3, cz);
+    }
+
+    // Masten, Rahen, Mastkörbe
+    const mastTop = (m: MastDef) => DY + m.h;
+    for (const m of D.masts) {
+      const r = m.r ?? 0.16;
+      parts.push(cyl(r * 0.65, r, m.h, 8, wood, { y: DY + m.h / 2, z: m.z }));
+      if (m.nest) parts.push(cyl(0.55, 0.45, 0.45, 10, wood, { y: m.nest, z: m.z }));
+      for (const s of m.square ?? []) parts.push(cyl(0.07, 0.07, s.wTop + 0.5, 6, wood, { y: s.yTop + 0.1, z: m.z + 0.12, rz: Math.PI / 2 }));
+      if (m.gaff) {
+        const g = m.gaff;
+        parts.push(beam(new THREE.Vector3(0, g.yTop, m.z - 0.1), new THREE.Vector3(0, g.yTop + g.slope, m.z - g.len - 0.2), 0.065, wood));
+        parts.push(beam(new THREE.Vector3(0, g.yBot - 0.05, m.z - 0.1), new THREE.Vector3(0, g.yBot - 0.05, m.z - g.len - 0.4), 0.08, wood));
+      }
     }
     // Bugspriet
-    parts.push(beam(new THREE.Vector3(0, 1.3, 5.2), new THREE.Vector3(0, 2.2, 8.7), 0.1, wood));
+    const bsA = new THREE.Vector3(0, DY + 0.75, bowZ - 0.8), bsB = new THREE.Vector3(0, DY + 1.65, bowZ + D.bowsprit - 0.8);
+    if (D.bowsprit > 0) parts.push(beam(bsA, bsB, 0.1, wood));
     // Kanonen
-    for (const cz of [-1.3, 0.9, 2.7]) {
-      const w = W(tOf(cz));
+    for (const cz of D.cannons) {
+      const w = raft ? S.B / 2 - 0.2 : W(tOf(cz));
       for (const sgn of [-1, 1]) {
-        parts.push(cyl(0.13, 0.17, 1.25, 8, iron, { x: sgn * (w - 0.05), y: DECK_Y + 0.5, z: cz, rz: Math.PI / 2 }));
-        parts.push(cyl(0.19, 0.19, 0.12, 8, brass, { x: sgn * (w + 0.5), y: DECK_Y + 0.5, z: cz, rz: Math.PI / 2 }));
-        parts.push(box(0.6, 0.32, 0.55, '#5a3b22', { x: sgn * (w - 0.55), y: DECK_Y + 0.2, z: cz }));
+        parts.push(cyl(0.13, 0.17, 1.25, 8, ironC, { x: sgn * (w - 0.05), y: DY + 0.5, z: cz, rz: Math.PI / 2 }));
+        parts.push(cyl(0.19, 0.19, 0.12, 8, brass, { x: sgn * (w + 0.5), y: DY + 0.5, z: cz, rz: Math.PI / 2 }));
+        parts.push(box(0.6, 0.32, 0.55, ghost ? '#4a6a66' : '#5a3b22', { x: sgn * (w - 0.55), y: DY + 0.2, z: cz }));
+        if (iron) parts.push(box(0.08, 0.75, 1.0, '#4e555c', { x: sgn * (w - 0.95), y: DY + 0.55, z: cz }, 0.03));
       }
     }
     // Ladung
-    for (const [bx, bz] of [[1.0, 1.9], [-1.1, 1.6], [-0.6, 2.3]]) {
-      parts.push(cyl(0.32, 0.28, 0.75, 10, '#7a5230', { x: bx, y: DECK_Y + 0.38, z: bz }));
-      parts.push(cyl(0.33, 0.33, 0.06, 10, iron, { x: bx, y: DECK_Y + 0.55, z: bz }));
+    for (const [bx, bz] of D.barrels) {
+      parts.push(cyl(0.32, 0.28, 0.75, 10, ghost ? '#5a7a70' : '#7a5230', { x: bx, y: DY + 0.38, z: bz }));
+      parts.push(cyl(0.33, 0.33, 0.06, 10, ironC, { x: bx, y: DY + 0.55, z: bz }));
     }
-    parts.push(box(0.7, 0.6, 0.7, '#a07a4a', { x: 0.95, y: DECK_Y + 0.3, z: -1.75, ry: 0.2 }));
-    parts.push(box(0.55, 0.5, 0.55, '#8f6a3e', { x: 0.95, y: DECK_Y + 0.85, z: -1.7, ry: -0.3 }));
-    // Reling
-    for (let i = 2; i < 22; i++) {
-      const t = i / 24, z = -SHAPE.L / 2 + t * SHAPE.L, w = W(t) * 0.97, y = sheerAt(SHAPE, t);
-      if (i % 2) for (const sgn of [-1, 1]) parts.push(box(0.08, 0.45, 0.08, dark, { x: sgn * w, y: y + 0.2, z }));
+    for (const [cx, cz] of D.crates) {
+      parts.push(box(0.7, 0.6, 0.7, ghost ? '#6a8a80' : '#a07a4a', { x: cx, y: DY + 0.3, z: cz, ry: 0.2 }));
+      parts.push(box(0.55, 0.5, 0.55, ghost ? '#5a7a70' : '#8f6a3e', { x: cx, y: DY + 0.85, z: cz + 0.05, ry: -0.3 }));
     }
-    for (const sgn of [-1, 1]) {
-      const pts: THREE.Vector3[] = [];
-      for (let i = 2; i < 22; i++) {
-        const t = i / 24;
-        pts.push(new THREE.Vector3(sgn * W(t) * 0.97, sheerAt(SHAPE, t) + 0.44, -SHAPE.L / 2 + t * SHAPE.L));
-      }
-      parts.push(paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.06, 5), dark, 0));
-    }
-    // Laternenpfahl am Heck
-    parts.push(beam(new THREE.Vector3(0, DECK_Y + 1.7, -5.5), new THREE.Vector3(0, 3.1, -6.0), 0.06, iron));
-    parts.push(box(0.34, 0.08, 0.34, iron, { y: 3.1, z: -6.05 }));
-    parts.push(box(0.36, 0.1, 0.36, iron, { y: 3.62, z: -6.05 }));
-    // --- Feinschliff ---
-    // Steuerrad auf dem Kajütendach
-    const wheel = paint(new THREE.TorusGeometry(0.42, 0.05, 5, 14), '#6b4a2e', 0);
-    wheel.translate(0, DECK_Y + 2.35, -3.2);
-    parts.push(wheel);
-    for (let k = 0; k < 4; k++) {
-      const a = (k / 4) * Math.PI;
-      parts.push(beam(new THREE.Vector3(Math.cos(a) * 0.55, DECK_Y + 2.35 + Math.sin(a) * 0.55, -3.2), new THREE.Vector3(-Math.cos(a) * 0.55, DECK_Y + 2.35 - Math.sin(a) * 0.55, -3.2), 0.025, '#8a6440'));
-    }
-    parts.push(box(0.12, 0.5, 0.12, '#4a3220', { y: DECK_Y + 2.0, z: -3.25 }));
-    parts.push(cyl(0.12, 0.12, 0.2, 8, brass, { y: DECK_Y + 2.35, z: -3.2, rx: Math.PI / 2 }));
-    // Reling auf dem Kajütendach
-    for (const sgn of [-1, 1]) parts.push(box(0.05, 0.35, 3.1, dark, { x: sgn * 1.45, y: DECK_Y + 1.9, z: -4.1 }));
-    parts.push(box(2.95, 0.35, 0.05, dark, { y: DECK_Y + 1.9, z: -5.75 }));
-    // Rettungsring an der Kajüte
-    for (let k = 0; k < 8; k++) {
-      const seg = paint(new THREE.TorusGeometry(0.34, 0.09, 6, 4, Math.PI / 4), k % 2 ? '#f4ede2' : '#d9452f', 0);
-      seg.rotateZ((k / 8) * Math.PI * 2);
-      seg.rotateY(Math.PI / 2);
-      seg.translate(1.33, DECK_Y + 0.85, -2.9);
-      parts.push(seg);
-    }
-    // Taurollen auf Deck
-    for (const [rx, rz] of [[-0.9, 3.3], [0.8, -0.2], [-1.0, -1.0]]) {
+    for (const [rx, rz] of D.coils) {
       for (let k = 0; k < 3; k++) {
         const ring = paint(new THREE.TorusGeometry(0.28 - k * 0.07, 0.05, 4, 12), '#c8a46e', 0.05);
         ring.rotateX(Math.PI / 2);
-        ring.translate(rx, DECK_Y + 0.05 + k * 0.06, rz);
+        ring.translate(rx, DY + 0.05 + k * 0.06, rz);
         parts.push(ring);
       }
     }
-    // Ladeluke mit Gitter
-    parts.push(box(1.3, 0.22, 1.1, '#5a3b22', { y: DECK_Y + 0.11, z: -0.7 }));
-    for (let k = -2; k <= 2; k++) parts.push(box(0.06, 0.05, 1.0, '#3e2a1a', { x: k * 0.22, y: DECK_Y + 0.24, z: -0.7 }));
-    // Ankerwinde und Glocke
-    parts.push(cyl(0.3, 0.3, 0.9, 10, '#5a3b22', { y: DECK_Y + 0.35, z: 4.5, rz: Math.PI / 2 }));
-    parts.push(cyl(0.34, 0.34, 0.08, 10, iron, { x: 0.47, y: DECK_Y + 0.35, z: 4.5, rz: Math.PI / 2 }));
-    parts.push(cyl(0.34, 0.34, 0.08, 10, iron, { x: -0.47, y: DECK_Y + 0.35, z: 4.5, rz: Math.PI / 2 }));
-    parts.push(place(paint(new THREE.ConeGeometry(0.16, 0.26, 8), brass, 0), { y: DECK_Y + 1.25, z: 1.25 }));
-    parts.push(beam(new THREE.Vector3(0, DECK_Y + 1.45, 0.62), new THREE.Vector3(0, DECK_Y + 1.45, 1.25), 0.03, iron));
-    // Anker am Bug (Backbord)
-    {
-      const ax = W(tOf(4.6)) + 0.12;
-      parts.push(beam(new THREE.Vector3(ax, 1.5, 4.6), new THREE.Vector3(ax + 0.05, 0.4, 4.7), 0.07, iron));
-      const arm = paint(new THREE.TorusGeometry(0.38, 0.06, 5, 10, Math.PI), iron, 0);
-      arm.rotateZ(Math.PI);
-      arm.rotateY(Math.PI / 2);
-      arm.translate(ax + 0.05, 0.62, 4.7);
-      parts.push(arm);
-      parts.push(cyl(0.05, 0.05, 0.6, 6, iron, { x: ax, y: 1.42, z: 4.6, rx: Math.PI / 2 }));
+    // Reling bzw. Panzerschanz
+    if (!raft) {
+      for (let i = 2; i < 22; i++) {
+        const t = i / 24, z = -S.L / 2 + t * S.L, w = W(t) * 0.97, y = sheerAt(S, t);
+        if (iron) { if (i % 2 === 0) for (const sgn of [-1, 1]) parts.push(box(0.1, 0.55, S.L / 12 + 0.05, '#555c63', { x: sgn * w, y: y + 0.25, z, ry: sgn * 0.0 }, 0.04)); }
+        else if (i % 2) for (const sgn of [-1, 1]) parts.push(box(0.08, 0.45, 0.08, dark, { x: sgn * w, y: y + 0.2, z }));
+      }
+      if (!iron) for (const sgn of [-1, 1]) {
+        const pts: THREE.Vector3[] = [];
+        for (let i = 2; i < 22; i++) {
+          const t = i / 24;
+          pts.push(new THREE.Vector3(sgn * W(t) * 0.97, sheerAt(S, t) + 0.44, -S.L / 2 + t * S.L));
+        }
+        parts.push(paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.06, 5), dark, 0));
+      }
     }
-    // Galionsfigur: vergoldete Welle unter dem Bugspriet
-    {
-      const scroll = paint(new THREE.TorusGeometry(0.32, 0.09, 6, 12, Math.PI * 1.4), '#d8b45e', 0.05);
-      scroll.rotateY(Math.PI / 2);
-      scroll.translate(0, 1.25, 6.2);
-      parts.push(scroll);
-      parts.push(place(paint(new THREE.ConeGeometry(0.16, 0.6, 6), '#d8b45e', 0.05), { y: 1.55, z: 6.35, rx: 0.9 }));
+    // Laterne am Heck
+    const lanY = raft ? DY + 2.2 : cabTop + 1.25;
+    this.lanternPos.set(0, lanY, sternZ - (raft ? -0.3 : 0.05));
+    parts.push(beam(new THREE.Vector3(0, raft ? DY : cabTop + 0.1, sternZ + (raft ? 0.3 : 0.5)), new THREE.Vector3(0, lanY - 0.25, this.lanternPos.z), 0.06, ironC));
+    parts.push(box(0.34, 0.08, 0.34, ironC, { y: lanY - 0.25, z: this.lanternPos.z }));
+    parts.push(box(0.36, 0.1, 0.36, ironC, { y: lanY + 0.27, z: this.lanternPos.z }));
+    if (!raft) {
+      // Ladeluke mit Gitter
+      if (D.hatch !== null) {
+        parts.push(box(1.3, 0.22, 1.1, '#5a3b22', { y: DY + 0.11, z: D.hatch }));
+        for (let k = -2; k <= 2; k++) parts.push(box(0.06, 0.05, 1.0, '#3e2a1a', { x: k * 0.22, y: DY + 0.24, z: D.hatch }));
+      }
+      // Ankerwinde und Glocke
+      const wl = bowZ - 1.5;
+      parts.push(cyl(0.3, 0.3, 0.9, 10, '#5a3b22', { y: DY + 0.35, z: wl, rz: Math.PI / 2 }));
+      for (const sgn of [-1, 1]) parts.push(cyl(0.34, 0.34, 0.08, 10, ironC, { x: sgn * 0.47, y: DY + 0.35, z: wl, rz: Math.PI / 2 }));
+      const mm = D.masts[D.flagMast];
+      parts.push(place(paint(new THREE.ConeGeometry(0.16, 0.26, 8), brass, 0), { y: DY + 1.25, z: mm.z + 0.85 }));
+      parts.push(beam(new THREE.Vector3(0, DY + 1.45, mm.z + 0.22), new THREE.Vector3(0, DY + 1.45, mm.z + 0.85), 0.03, ironC));
+      // Anker am Bug
+      {
+        const az = bowZ - 1.4, ax = W(tOf(az)) + 0.12, ay = sheerAt(S, tOf(az)) + 0.2;
+        parts.push(beam(new THREE.Vector3(ax, ay, az), new THREE.Vector3(ax + 0.05, ay - 1.1, az + 0.1), 0.07, ironC));
+        const arm = paint(new THREE.TorusGeometry(0.38, 0.06, 5, 10, Math.PI), ironC, 0);
+        arm.rotateZ(Math.PI);
+        arm.rotateY(Math.PI / 2);
+        arm.translate(ax + 0.05, ay - 0.88, az + 0.1);
+        parts.push(arm);
+        parts.push(cyl(0.05, 0.05, 0.6, 6, ironC, { x: ax, y: ay - 0.08, z: az, rx: Math.PI / 2 }));
+      }
+      if (D.ram) {
+        // Stahlbug: Rammsporn knapp über der Wasserlinie
+        parts.push(place(paint(new THREE.ConeGeometry(0.45, 2.4, 6), '#4a5056', 0.04), { y: 0.25, z: bowZ + 0.6, rx: Math.PI / 2 }));
+        parts.push(box(0.12, 1.2, 1.6, '#3a3f45', { y: 0.7, z: bowZ - 0.1 }, 0.03));
+      } else {
+        // Galionsfigur: vergoldete Welle unter dem Bugspriet
+        const fy = sheerAt(S, 1) - 0.35 - (S.sheerMid - 1.0);
+        const scroll = paint(new THREE.TorusGeometry(0.32, 0.09, 6, 12, Math.PI * 1.4), ghost ? '#9ff6ea' : '#d8b45e', 0.05);
+        scroll.rotateY(Math.PI / 2);
+        scroll.translate(0, Math.min(fy, DY + 0.7), bowZ + 0.2);
+        parts.push(scroll);
+        parts.push(place(paint(new THREE.ConeGeometry(0.16, 0.6, 6), ghost ? '#9ff6ea' : '#d8b45e', 0.05), { y: Math.min(fy, DY + 0.7) + 0.3, z: bowZ + 0.35, rx: 0.9 }));
+      }
+      // Ruderblatt am Heck
+      parts.push(box(0.14, 1.6, 0.8, '#5a3b22', { y: 0.2, z: sternZ - 0.15, rx: 0.12 }));
+      parts.push(box(0.08, 0.08, 1.4, '#4a3220', { y: DY + 0.8, z: sternZ + 0.4 }));
+    } else {
+      // Steuerruder des Flosses
+      parts.push(beam(new THREE.Vector3(0.3, DY + 0.9, sternZ + 0.8), new THREE.Vector3(0.1, -0.2, sternZ - 1.0), 0.06, '#6b4a2e'));
+      parts.push(box(0.08, 0.8, 0.5, '#6b4a2e', { x: 0.1, y: -0.05, z: sternZ - 0.9, rx: 0.5 }));
     }
-    // Ruderblatt am Heck
-    parts.push(box(0.14, 1.6, 0.8, '#5a3b22', { y: 0.2, z: -6.15, rx: 0.12 }));
-    parts.push(box(0.08, 0.08, 1.4, '#4a3220', { y: 1.35, z: -5.6 }));
     // Heckspiegel: Name und Fenster
-    {
+    if (!raft) {
+      const nameCol = ghost ? '#bff6ee' : '#e8c878';
       const sternTex = canvasTexture(256, 96, (ctx) => {
-        ctx.fillStyle = '#3a2516'; ctx.fillRect(0, 0, 256, 96);
-        ctx.fillStyle = '#c9a25a'; ctx.fillRect(0, 0, 256, 5); ctx.fillRect(0, 91, 256, 5);
-        for (let k = 0; k < 3; k++) { ctx.fillStyle = '#c9a25a'; ctx.fillRect(40 + k * 64, 12, 48, 36); ctx.fillStyle = '#2a1c10'; ctx.fillRect(44 + k * 64, 16, 40, 28); }
-        ctx.fillStyle = '#e8c878'; ctx.font = 'bold 26px serif'; ctx.textAlign = 'center'; ctx.fillText(look.name, 128, 82);
+        ctx.fillStyle = iron ? '#3a3f45' : ghost ? '#1a3a3a' : '#3a2516'; ctx.fillRect(0, 0, 256, 96);
+        ctx.fillStyle = iron ? '#8a9198' : '#c9a25a'; ctx.fillRect(0, 0, 256, 5); ctx.fillRect(0, 91, 256, 5);
+        for (let k = 0; k < 3; k++) { ctx.fillStyle = iron ? '#8a9198' : '#c9a25a'; ctx.fillRect(40 + k * 64, 12, 48, 36); ctx.fillStyle = '#2a1c10'; ctx.fillRect(44 + k * 64, 16, 40, 28); }
+        ctx.fillStyle = nameCol; ctx.font = 'bold 26px serif'; ctx.textAlign = 'center'; ctx.fillText(ghost ? 'IRRLICHT' : look.name, 128, 82);
       }, false);
       const sternGlow = canvasTexture(256, 96, (ctx) => {
         ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 256, 96);
-        for (let k = 0; k < 3; k++) { ctx.fillStyle = '#ffb04a'; ctx.fillRect(44 + k * 64, 16, 40, 28); }
+        for (let k = 0; k < 3; k++) { ctx.fillStyle = ghost ? '#7fffe0' : '#ffb04a'; ctx.fillRect(44 + k * 64, 16, 40, 28); }
       }, false);
-      this.sternMat = new THREE.MeshStandardMaterial({ map: sternTex, emissiveMap: sternGlow, emissive: '#ffffff', emissiveIntensity: 0, roughness: 0.7 });
-      const plate = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 1.0), this.sternMat);
+      this.sternMat = new THREE.MeshStandardMaterial({ map: sternTex, emissiveMap: sternGlow, emissive: '#ffffff', emissiveIntensity: 0, roughness: 0.7, transparent: ghost, opacity: ghost ? 0.8 : 1 });
+      const pw = S.B * 0.61;
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(pw, pw * 0.37), this.sternMat);
       plate.rotation.y = Math.PI;
       plate.rotation.x = -0.08;
-      plate.position.set(0, 0.95, -6.03);
-      this.body.add(plate);
+      plate.position.set(0, S.sheerMid - 0.05, sternZ - 0.03);
+      M.add(plate);
     }
 
-    const details = new THREE.Mesh(merge(parts), flatMat());
-    details.castShadow = true; details.receiveShadow = true;
-    this.body.add(details);
+    const details = new THREE.Mesh(merge(parts), ghost ? ghostMat({ vertexColors: true, flatShading: true, opacity: 0.62 }) : flatMat(iron ? { metalness: 0.2, roughness: 0.7 } : {}));
+    details.castShadow = !ghost; details.receiveShadow = true;
+    M.add(details);
 
     // Fenster (leuchten nachts)
-    const win: THREE.BufferGeometry[] = [];
-    for (const sgn of [-1, 1]) for (const wz of [-4.8, -3.5]) win.push(box(0.06, 0.45, 0.6, '#ffffff', { x: sgn * 1.31, y: DECK_Y + 0.95, z: wz }, 0));
-    win.push(box(0.8, 0.45, 0.06, '#ffffff', { y: DECK_Y + 0.95, z: -5.61 }, 0));
-    this.windowMat = new THREE.MeshStandardMaterial({ color: '#3b2c1e', emissive: '#ffad4a', emissiveIntensity: 0, roughness: 0.3 });
-    this.body.add(new THREE.Mesh(merge(win), this.windowMat));
+    if (!raft) {
+      const win: THREE.BufferGeometry[] = [];
+      for (const sgn of [-1, 1]) for (const dz of [-0.7, 0.6]) win.push(box(0.06, 0.45, 0.6, '#ffffff', { x: sgn * (C.w / 2 + 0.01), y: DY + C.h * 0.62, z: C.z + dz * (C.d / 3) }, 0));
+      win.push(box(0.8, 0.45, 0.06, '#ffffff', { y: DY + C.h * 0.62, z: C.z - C.d / 2 - 0.11 }, 0));
+      this.windowMat = new THREE.MeshStandardMaterial({ color: '#3b2c1e', emissive: ghost ? '#7fffe0' : '#ffad4a', emissiveIntensity: 0, roughness: 0.3 });
+      M.add(new THREE.Mesh(merge(win), this.windowMat));
+    } else {
+      this.windowMat = new THREE.MeshStandardMaterial();
+    }
 
     // Laterne
     this.lanternCore = new THREE.MeshBasicMaterial({ color: '#ffcf7a' });
     const core = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), this.lanternCore);
     core.position.copy(this.lanternPos);
-    this.body.add(core);
-    if (look.light) {
-      this.lanternLight = new THREE.PointLight('#ffb35c', 0, 22, 1.6);
+    M.add(core);
+    if (look.light || ghost) {
+      this.lanternLight = new THREE.PointLight(ghost ? '#6fffd8' : '#ffb35c', 0, 22, 1.6);
       this.lanternLight.position.copy(this.lanternPos);
-      this.body.add(this.lanternLight);
+      M.add(this.lanternLight);
     }
 
     // Segel
-    const sailMat = addWorldFX(new THREE.MeshStandardMaterial({ map: sailTexture(false, 5, look.sail), side: THREE.DoubleSide, roughness: 0.92 }));
-    const emblemMat = addWorldFX(new THREE.MeshStandardMaterial({ map: sailTexture(true, 5, look.sail), side: THREE.DoubleSide, roughness: 0.92 }));
-    this.sailMats = [sailMat, emblemMat];
-    this.addSail(0.55, 4.3, 5.1, 1.95, 5.5, emblemMat);
-    this.addSail(0.55, 7.8, 4.0, 4.55, 5.0, sailMat);
-    this.addSail(3.75, 3.9, 4.1, 1.95, 4.5, sailMat);
-    this.addSail(3.75, 6.7, 3.1, 4.15, 4.1, sailMat);
-    // Klüver (Dreieckssegel)
-    const jib = new THREE.BufferGeometry();
-    jib.setAttribute('position', new THREE.Float32BufferAttribute([0, 8.1, 3.75, 0.25, 1.4, 4.8, 0, 2.15, 8.5], 3));
-    jib.setAttribute('uv', new THREE.Float32BufferAttribute([0.5, 1, 0, 0, 1, 0], 2));
-    jib.computeVertexNormals();
-    const jibMesh = new THREE.Mesh(jib, sailMat);
-    jibMesh.castShadow = true;
-    this.body.add(jibMesh);
+    this.sailMats = [];
+    const mkSailMat = (emblem: boolean) => {
+      const tex = sailTexture(emblem, 5, { ...this.sailLook, emblem: look.sail.emblem } as SailLook, ghost);
+      const m = ghost
+        ? ghostMat({ map: tex, side: THREE.DoubleSide, alphaTest: 0.4, opacity: 0.78, emissiveIntensity: 0.6 })
+        : addWorldFX(new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.92 }));
+      this.sailMats.push(m);
+      return m;
+    };
+    const sailMat = mkSailMat(false), emblemMat = mkSailMat(true);
+    for (const m of D.masts) {
+      for (const s of m.square ?? []) this.addSquareSail(m.z + 0.15, s, s.emblem ? emblemMat : sailMat);
+      if (m.gaff) this.addGaffSail(m.z, m.gaff, m.gaff.emblem ? emblemMat : sailMat);
+    }
+    // Vorsegel (Klüver): von der Fockmast-Spitze zum Bugspriet
+    for (const j of D.jibs) {
+      const clew = new THREE.Vector3().lerpVectors(bsA, bsB, j.c);
+      const jib = new THREE.BufferGeometry();
+      jib.setAttribute('position', new THREE.Float32BufferAttribute([0, j.y, j.z, 0.25, DY + 0.85, j.z + 1.05, 0, clew.y - 0.05, clew.z - 0.2], 3));
+      jib.setAttribute('uv', new THREE.Float32BufferAttribute([0.5, 1, 0, 0, 1, 0], 2));
+      jib.computeVertexNormals();
+      const jm = new THREE.Mesh(jib, sailMat);
+      jm.castShadow = !ghost;
+      M.add(jm);
+    }
 
     // Flagge
+    const fm = D.masts[D.flagMast];
     const fg = new THREE.PlaneGeometry(1.4, 0.8, 8, 3);
     fg.translate(0.7, 0, 0);
     fg.rotateY(Math.PI / 2);
-    const flag = new THREE.Mesh(fg, new THREE.MeshStandardMaterial({ map: flagTexture(look.flag), side: THREE.DoubleSide, roughness: 0.8 }));
-    flag.position.set(0, 10.35, 0.4);
-    this.body.add(flag);
+    const flag = new THREE.Mesh(fg, new THREE.MeshStandardMaterial({ map: flagTexture(look.flag), side: THREE.DoubleSide, roughness: 0.8, transparent: ghost, opacity: ghost ? 0.7 : 1 }));
+    flag.position.set(0, mastTop(fm) - 0.3, fm.z);
+    M.add(flag);
     this.flag = { mesh: flag, base: (fg.attributes.position.array as Float32Array).slice() };
 
-    // Takelage
+    // Takelage: Wanten zu den Seiten, Stage zwischen den Masten
     const rig: number[] = [];
     const line = (a: number[], b: number[]) => rig.push(...a, ...b);
-    for (const sgn of [-1, 1]) {
-      for (const dz of [-1.0, 0.0, 1.0]) line([0, 9.4, 0.4], [sgn * W(tOf(0.4 + dz)) * 0.96, 1.3, 0.4 + dz]);
-      for (const dz of [-0.6, 0.6]) line([0, 7.6, 3.6], [sgn * W(tOf(3.6 + dz)) * 0.96, 1.4, 3.6 + dz]);
+    const sideAt = (z: number) => (raft ? S.B / 2 - 0.1 : W(tOf(z)) * 0.96);
+    for (const m of D.masts) {
+      const top = mastTop(m) - 0.7;
+      for (const sgn of [-1, 1]) for (const dz of m.h > 9 ? [-1.0, 0.0, 1.0] : [-0.6, 0.6]) line([0, top, m.z], [sgn * sideAt(m.z + dz), raft ? DY + 0.1 : DY + 0.75, m.z + dz]);
     }
-    line([0, 10.4, 0.4], [0, 8.2, 3.6]);
-    line([0, 8.2, 3.6], [0, 2.2, 8.7]);
-    line([0, 10.4, 0.4], [0, 3.6, -5.6]);
+    const ms = [...D.masts].sort((a, b) => a.z - b.z);
+    for (let i = 0; i < ms.length - 1; i++) line([0, mastTop(ms[i]) - 0.2, ms[i].z], [0, mastTop(ms[i + 1]) - 0.3, ms[i + 1].z]);
+    if (D.bowsprit > 0) line([0, mastTop(ms[ms.length - 1]) - 0.4, ms[ms.length - 1].z], [bsB.x, bsB.y, bsB.z]);
+    line([0, mastTop(ms[0]) - 0.2, ms[0].z], [0, raft ? DY + 0.2 : cabTop + 0.4, sternZ + 0.4]);
     const rigGeo = new THREE.BufferGeometry();
     rigGeo.setAttribute('position', new THREE.Float32BufferAttribute(rig, 3));
-    this.body.add(new THREE.LineSegments(rigGeo, new THREE.LineBasicMaterial({ color: '#3a2a1e', transparent: true, opacity: 0.8 })));
+    M.add(new THREE.LineSegments(rigGeo, new THREE.LineBasicMaterial({ color: ghost ? '#6fe8d8' : '#3a2a1e', transparent: true, opacity: ghost ? 0.5 : 0.8 })));
 
-    this.group.position.set(x, 0, z);
-    this.group.rotation.y = heading;
+    if (ghost) M.traverse((o) => { o.renderOrder = 2; });
   }
 
-  private addSail(z: number, yTop: number, wTop: number, yBot: number, wBot: number, mat: THREE.Material) {
+  /** Rahsegel quer zum Schiff (bläht sich nach vorn) */
+  private addSquareSail(z: number, s: SquareSail, mat: THREE.Material) {
     const g = new THREE.PlaneGeometry(1, 1, 10, 8);
     const p = g.attributes.position as THREE.BufferAttribute;
     const uv = g.attributes.uv as THREE.BufferAttribute;
     const weight = new Float32Array(p.count);
     for (let i = 0; i < p.count; i++) {
       const u = uv.getX(i), v = 1 - uv.getY(i);
-      const w = lerp(wTop, wBot, v);
-      p.setXYZ(i, (u - 0.5) * w, lerp(yTop, yBot, v), 0);
+      const w = lerp(s.wTop, s.wBot, v);
+      p.setXYZ(i, (u - 0.5) * w, lerp(s.yTop, s.yBot, v), 0);
       weight[i] = (1 - (2 * u - 1) ** 2) * Math.sin(Math.PI * Math.min(1, v * 0.95 + 0.05)) * 0.9 + v * 0.25 * (1 - (2 * u - 1) ** 2);
     }
     const mesh = new THREE.Mesh(g, mat);
     mesh.position.z = z;
-    mesh.castShadow = true;
-    this.body.add(mesh);
-    this.sails.push({ mesh, base: (p.array as Float32Array).slice(), weight, z });
+    mesh.castShadow = this.design.kind !== 'ghost';
+    this.model.add(mesh);
+    this.sails.push({ mesh, base: (p.array as Float32Array).slice(), weight, axis: 2 });
+  }
+
+  /** Gaffelsegel längs zum Schiff (Schoner): Vorliek am Mast, bläht sich zur Seite */
+  private addGaffSail(mz: number, s: GaffSail, mat: THREE.Material) {
+    const g = new THREE.PlaneGeometry(1, 1, 10, 10);
+    const p = g.attributes.position as THREE.BufferAttribute;
+    const uv = g.attributes.uv as THREE.BufferAttribute;
+    const weight = new Float32Array(p.count);
+    for (let i = 0; i < p.count; i++) {
+      const u = uv.getX(i), v = 1 - uv.getY(i);
+      const top = s.yTop + s.slope * u;
+      p.setXYZ(i, 0, lerp(top, s.yBot, v), mz - 0.15 - u * s.len);
+      weight[i] = Math.sin(Math.PI * Math.min(1, u * 0.9 + 0.1)) * Math.sin(Math.PI * Math.min(1, v * 0.9 + 0.1)) * 0.8;
+    }
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.castShadow = this.design.kind !== 'ghost';
+    this.model.add(mesh);
+    this.sails.push({ mesh, base: (p.array as Float32Array).slice(), weight, axis: 0 });
   }
 
   setTarget(x: number, z: number) {
     this.target = new THREE.Vector2(clamp(x, -HALF + 20, HALF - 20), clamp(z, -HALF + 20, HALF - 20));
   }
 
+  /** Segel blähen, Flagge flattern lassen (auch für die Vorschau im Logbuch) */
+  animateRig(t: number, sf: number) {
+    const billow = 0.3 + 0.95 * sf;
+    for (const s of this.sails) {
+      const p = s.mesh.geometry.attributes.position as THREE.BufferAttribute;
+      const arr = p.array as Float32Array;
+      const sgn = s.axis === 0 ? 0.7 : 1;
+      for (let i = 0; i < p.count; i++) {
+        const bx = s.base[i * 3 + (s.axis === 0 ? 2 : 0)], by = s.base[i * 3 + 1];
+        const fl = Math.sin(t * 7 + bx * 1.3 + by * 0.9) * 0.06 * (1 - sf * 0.6) * s.weight[i];
+        arr[i * 3 + s.axis] = (0.14 + s.weight[i] * billow + fl) * sgn;
+      }
+      p.needsUpdate = true;
+      s.mesh.geometry.computeVertexNormals();
+    }
+    const p = this.flag.mesh.geometry.attributes.position as THREE.BufferAttribute;
+    const arr = p.array as Float32Array;
+    for (let i = 0; i < p.count; i++) {
+      const along = -this.flag.base[i * 3 + 2];
+      arr[i * 3] = this.flag.base[i * 3] + Math.sin(t * 9 - along * 4) * 0.12 * along;
+    }
+    p.needsUpdate = true;
+  }
+
+  /** Laternen und Fenster (0 = Tag, 1 = Nacht) */
+  setLamps(lamps: number) {
+    const ghost = this.design.kind === 'ghost';
+    const l = ghost ? Math.max(lamps, 0.35) : lamps;
+    if (this.lanternLight) this.lanternLight.intensity = l * 14;
+    if (ghost) this.lanternCore.color.setRGB(0.45, 1, 0.85).multiplyScalar(0.8 + l * 4);
+    else this.lanternCore.color.setRGB(1, 0.75, 0.42).multiplyScalar(0.6 + l * 5);
+    this.windowMat.emissiveIntensity = l * 2.4;
+    if (this.sternMat) this.sternMat.emissiveIntensity = l * 2.0;
+  }
+
   update(dt: number, t: number, hm: Heightmap, lamps: number, smoke: Particles, spray: Particles) {
     const prevHeading = this.heading;
+    const S = this.design.shape;
     let desired = 0;
     const turnRate = 1.55 * this.turnMul * (0.45 + 0.55 * Math.min(1, (this.speed / this.maxSpeed) * 1.5));
     if (!this.alive) {
@@ -363,7 +631,7 @@ export class Ship {
 
     // Nicht aufs Land fahren
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
-    const look = 6.8 + this.speed * 0.25;
+    const look = S.L / 2 + 0.8 + this.speed * 0.25;
     const hBow = hm.heightAt(this.x + fx * look, this.z + fz * look);
     const hMid = hm.heightAt(this.x + fx * 3, this.z + fz * 3);
     if ((hBow > -0.9 || hMid > -0.9) && this.speed > 0) {
@@ -377,17 +645,18 @@ export class Ship {
     this.z = clamp(this.z + fz * this.speed * dt, -HALF + 15, HALF - 15);
     this.turnVel = lerp(this.turnVel, wrap(this.heading - prevHeading) / Math.max(dt, 1e-4), 1 - Math.exp(-dt * 3));
 
-    // Schaukeln auf den Wellen
+    // Schaukeln auf den Wellen (grössere Schiffe liegen ruhiger)
+    const hl = S.L * 0.42, hb = S.B * 0.45;
     const damp = depthDamp(-hm.heightAt(this.x, this.z));
     const rx = Math.cos(this.heading), rz = -Math.sin(this.heading);
-    const hB = waveHeight(this.x + fx * 5, this.z + fz * 5, t, damp);
-    const hS = waveHeight(this.x - fx * 5, this.z - fz * 5, t, damp);
-    const hP = waveHeight(this.x + rx * 2, this.z + rz * 2, t, damp);
-    const hN = waveHeight(this.x - rx * 2, this.z - rz * 2, t, damp);
+    const hB = waveHeight(this.x + fx * hl, this.z + fz * hl, t, damp);
+    const hS = waveHeight(this.x - fx * hl, this.z - fz * hl, t, damp);
+    const hP = waveHeight(this.x + rx * hb, this.z + rz * hb, t, damp);
+    const hN = waveHeight(this.x - rx * hb, this.z - rz * hb, t, damp);
     const k = 1 - Math.exp(-dt * 4);
     this.y = lerp(this.y, (hB + hS + hP + hN) / 4, k);
-    this.pitch = lerp(this.pitch, -Math.atan2(hB - hS, 10) - this.speed * 0.004, k);
-    this.roll = lerp(this.roll, Math.atan2(hP - hN, 4) - this.turnVel * this.speed * 0.02, k);
+    this.pitch = lerp(this.pitch, -Math.atan2(hB - hS, hl * 2) - this.speed * 0.004, k);
+    this.roll = lerp(this.roll, Math.atan2(hP - hN, hb * 2) - this.turnVel * this.speed * 0.02, k);
     this.kickRoll *= Math.exp(-dt * 5);
     let sinkY = 0, sinkRoll = 0, sinkPitch = 0;
     if (!this.alive) {
@@ -408,42 +677,15 @@ export class Ship {
     this.body.rotation.set(this.pitch + sinkPitch, 0, this.roll + this.kickRoll + sinkRoll);
     this.group.visible = this.sinkT < 9;
 
-    // Segel blähen sich mit der Fahrt
     const sf = this.speed / this.maxSpeed;
-    const billow = 0.3 + 0.95 * sf;
-    for (const s of this.sails) {
-      const p = s.mesh.geometry.attributes.position as THREE.BufferAttribute;
-      const arr = p.array as Float32Array;
-      for (let i = 0; i < p.count; i++) {
-        const bx = s.base[i * 3], by = s.base[i * 3 + 1];
-        const fl = Math.sin(t * 7 + bx * 1.3 + by * 0.9) * 0.06 * (1 - sf * 0.6) * s.weight[i];
-        arr[i * 3 + 2] = 0.14 + s.weight[i] * billow + fl;
-      }
-      p.needsUpdate = true;
-      s.mesh.geometry.computeVertexNormals();
-    }
-    // Flagge flattert
-    {
-      const p = this.flag.mesh.geometry.attributes.position as THREE.BufferAttribute;
-      const arr = p.array as Float32Array;
-      for (let i = 0; i < p.count; i++) {
-        const along = -this.flag.base[i * 3 + 2];
-        arr[i * 3] = this.flag.base[i * 3] + Math.sin(t * 9 - along * 4) * 0.12 * along;
-      }
-      p.needsUpdate = true;
-    }
-
-    // Licht
-    if (this.lanternLight) this.lanternLight.intensity = lamps * 14;
-    this.lanternCore.color.setRGB(1, 0.75, 0.42).multiplyScalar(0.6 + lamps * 5);
-    this.windowMat.emissiveIntensity = lamps * 2.4;
-    this.sternMat.emissiveIntensity = lamps * 2.0;
+    this.animateRig(t, sf);
+    this.setLamps(lamps);
 
     // Beschädigt: dunkler Rauch aus dem Deck; brennend: Flammen
     this.dmgSmokeT += dt;
     if (this.alive && (this.hp < this.maxHp * 0.45 || this.burning > 0) && this.dmgSmokeT > 0.09) {
       this.dmgSmokeT = 0;
-      const p = this.body.localToWorld(new THREE.Vector3((Math.random() - 0.5) * 2, 1.0, (Math.random() - 0.5) * 6));
+      const p = this.body.localToWorld(new THREE.Vector3((Math.random() - 0.5) * S.B * 0.45, 1.0, (Math.random() - 0.5) * S.L * 0.5));
       const g = 0.18 + Math.random() * 0.1;
       smoke.emit({ x: p.x, y: p.y, z: p.z, vx: Math.sin(this.heading) * this.speed * 0.5, vy: 2.2, vz: Math.cos(this.heading) * this.speed * 0.5,
         drag: 0.7, max: 2.6, s0: 1.2, s1: 4.5, r: g, g, b: g, a: 0.38, fadeIn: 0.2 });
@@ -451,29 +693,35 @@ export class Ship {
     if (this.burning > 0) {
       this.burning -= dt;
       for (let k = 0; k < 2; k++) {
-        const p = this.body.localToWorld(new THREE.Vector3((Math.random() - 0.5) * 2.4, 0.9, (Math.random() - 0.5) * 7));
+        const p = this.body.localToWorld(new THREE.Vector3((Math.random() - 0.5) * S.B * 0.55, 0.9, (Math.random() - 0.5) * S.L * 0.58));
         this.fire?.emit({ x: p.x, y: p.y, z: p.z, vy: 2.5 + Math.random() * 2, vx: Math.sin(this.heading) * this.speed * 0.6, vz: Math.cos(this.heading) * this.speed * 0.6,
           max: 0.5 + Math.random() * 0.3, s0: 1.0, s1: 0.2, r: 2.6, g: 1.0, b: 0.25, a: 1, fadeIn: 0.05, drag: 0.5 });
       }
     }
 
-    // Rauch aus dem Kamin
+    // Rauch aus dem Kamin (Geisterschiff: türkiser Dunst)
     this.smokeT += dt;
-    if (this.smokeT > 0.05) {
+    const big = this.design.chimney === 'big', ghost = this.design.kind === 'ghost';
+    if (this.smokeT > (big ? 0.035 : ghost ? 0.12 : 0.05) && (this.chimney || ghost)) {
       this.smokeT = 0;
-      const wp = this.body.localToWorld(this.chimney.clone());
-      const g = 0.55 + Math.random() * 0.15;
+      const wp = this.chimney ? this.body.localToWorld(this.chimney.clone()) : this.body.localToWorld(new THREE.Vector3((Math.random() - 0.5) * S.B, 0.6, (Math.random() - 0.5) * S.L));
       const inh = this.speed * 0.55;
-      smoke.emit({ x: wp.x + (Math.random() - 0.5) * 0.3, y: wp.y, z: wp.z + (Math.random() - 0.5) * 0.3,
-        vx: 0.5 + Math.random() * 0.3 + Math.sin(this.heading) * inh, vy: 1.5, vz: 0.25 + Math.cos(this.heading) * inh, drag: 0.55,
-        max: 3.4, s0: 1.1, s1: 5.2, r: g, g, b: g * 1.02, a: 0.16, fadeIn: 0.35 });
+      if (ghost) {
+        smoke.emit({ x: wp.x, y: wp.y, z: wp.z, vx: Math.sin(this.heading) * inh * 0.5, vy: 0.5, vz: Math.cos(this.heading) * inh * 0.5, drag: 0.8,
+          max: 2.2, s0: 1.5, s1: 4, r: 0.5, g: 1.0, b: 0.92, a: 0.12, fadeIn: 0.4 });
+      } else {
+        const g = big ? 0.32 + Math.random() * 0.1 : 0.55 + Math.random() * 0.15;
+        smoke.emit({ x: wp.x + (Math.random() - 0.5) * 0.3, y: wp.y, z: wp.z + (Math.random() - 0.5) * 0.3,
+          vx: 0.5 + Math.random() * 0.3 + Math.sin(this.heading) * inh, vy: big ? 2.2 : 1.5, vz: 0.25 + Math.cos(this.heading) * inh, drag: 0.55,
+          max: big ? 4.2 : 3.4, s0: big ? 1.8 : 1.1, s1: big ? 7 : 5.2, r: g, g, b: g * 1.02, a: big ? 0.22 : 0.16, fadeIn: 0.35 });
+      }
     }
     // Gischt am Bug
     this.sprayT += dt;
     if (sf > 0.35 && this.sprayT > 0.05) {
       this.sprayT = 0;
       for (const sgn of [-1, 1]) {
-        const lx = sgn * 1.1, lz = 4.6;
+        const lx = sgn * S.B * 0.25, lz = S.L / 2 - 1.4;
         const wx = this.x + fx * lz + rx * lx, wz = this.z + fz * lz + rz * lx;
         const out = sgn * (1.5 + Math.random() * 1.5) * sf;
         spray.emit({ x: wx, y: this.y + 0.2, z: wz, vx: rx * out + fx * this.speed * 0.6, vy: 1.6 + Math.random() * 1.6 * sf,
@@ -497,21 +745,23 @@ export class Ship {
   /** Liegt der Punkt im Rumpf (mit Spielraum)? */
   hitTest(x: number, z: number, pad = 0.6) {
     const { lx, lz } = this.toLocal(x, z);
-    return (lx / (2.2 + pad)) ** 2 + ((lz - 0.2) / (6.3 + pad)) ** 2 <= 1;
+    return (lx / (this.halfB + pad)) ** 2 + ((lz - 0.2) / (this.halfL + pad)) ** 2 <= 1;
   }
 
   /** Mündungen einer Breitseite in Weltkoordinaten (side +1 = Backbord/lokal +x, -1 = Steuerbord) */
   muzzles(side: number) {
-    return CANNON_Z.map((cz) => {
-      const t = (cz + SHAPE.L / 2) / SHAPE.L;
-      const w = (SHAPE.B / 2) * widthProfile(t);
-      return this.body.localToWorld(new THREE.Vector3(side * (w + 0.6), DECK_Y + 0.5, cz));
+    const S = this.design.shape, raft = this.design.kind === 'raft';
+    return this.design.cannons.map((cz) => {
+      const t = (cz + S.L / 2) / S.L;
+      const w = raft ? S.B / 2 - 0.2 : (S.B / 2) * widthProfile(t);
+      return this.body.localToWorld(new THREE.Vector3(side * (w + 0.6), this.design.deckY + 0.5, cz));
     });
   }
 
-  private sailMats: THREE.MeshStandardMaterial[] = [];
   /** neue Segelfarben (Kosmetik) */
   setSails(look: Omit<SailLook, 'emblem'>) {
+    this.sailLook = look;
+    if (this.design.kind === 'ghost') return; // Geistersegel bleiben, wie sie sind
     const [plain, emblem] = this.sailMats;
     plain.map?.dispose(); emblem.map?.dispose();
     plain.map = sailTexture(false, 5, { ...look, emblem: this.look.sail.emblem });
@@ -519,10 +769,14 @@ export class Ship {
     plain.needsUpdate = emblem.needsUpdate = true;
   }
 
-  bowTip() { return this.body.localToWorld(new THREE.Vector3(0, 2.2, 8.8)); }
+  bowTip() {
+    const D = this.design;
+    if (D.bowsprit <= 0) return this.body.localToWorld(new THREE.Vector3(0, D.deckY + 0.8, D.shape.L / 2 + 0.3));
+    return this.body.localToWorld(new THREE.Vector3(0, D.deckY + 1.65, D.shape.L / 2 + D.bowsprit - 0.7));
+  }
 
   /** Rückstoss beim Feuern: Schiff krängt kurz zur anderen Seite */
-  kick(side: number) { this.kickRoll += side * 0.07; }
+  kick(side: number) { this.kickRoll += side * 0.07 * (12 / this.design.shape.L); }
 
   get forwardX() { return Math.sin(this.heading); }
   get forwardZ() { return Math.cos(this.heading); }

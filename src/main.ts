@@ -185,6 +185,11 @@ async function start(saved: Saved = {}) {
     Object.assign(prog.up, { hull: 2, armor: 1, cannons: 2, reload: 1, harpoonDmg: 1 });
     Object.assign(prog.stats, { goldEarned: 5210, shotsFired: 342, hits: 201, sunk: 1, crafted: 30 });
   }
+  if (params.has('ship')) {
+    // Testhilfe: Schiffsklasse direkt setzen
+    const k = params.get('ship') as typeof prog.ship;
+    prog.ship = k; if (!prog.ships.includes(k)) prog.ships.push(k);
+  }
   const combat = new Combat(ship, prog, hm, { sparks, smoke, spray, debris }, {
     number: (x, y, z, text, kind) => combatHud.number(rig.camera, x, y, z, text, kind),
     shake: (a) => rig.shake(a),
@@ -218,8 +223,12 @@ async function start(saved: Saved = {}) {
   const syncNames = () => {
     const tag = guildTag();
     $('stName').textContent = tag ? `Flutwerk [${tag}]` : 'Flutwerk';
-    $('logDot').hidden = talentPoints(prog) <= 0;
+    const n = menuRef ? menuRef.attention() : talentPoints(prog);
+    $('logDot').hidden = n <= 0;
+    $('logDot').textContent = n > 9 ? '9+' : String(n);
   };
+  let menuRef: Menu | null = null;
+  setInterval(() => syncNames(), 1500);
   const menu = new Menu({
     prog,
     glimmer: { get: () => glimmer.count, set: (n) => { glimmer.count = n; lootN.textContent = String(n); } },
@@ -233,6 +242,7 @@ async function start(saved: Saved = {}) {
       if (open) { stopHolding(); ship.manual = null; }
     },
   });
+  menuRef = menu;
   combat.onKill = () => { if (prog.guild) prog.gq++; };
   combat.onChange = () => syncNames();
   syncNames();
@@ -446,6 +456,7 @@ async function start(saved: Saved = {}) {
     ship.update(dt, t, hm, mood.lamps, smoke, spray);
     combat.update(dt, t, mood.lamps, mood.night);
     U.uShip.value.set(ship.x, ship.z, ship.heading, ship.speed / ship.maxSpeed);
+    U.uShipDim.value.set(ship.halfB + 0.1, ship.halfL);
     const lw = ship.lanternWorld();
     U.uLantern.value.set(lw.x, lw.z, mood.lamps * 0.32, 0);
     wake.update(dt, ship.x, ship.z, ship.heading, ship.speed / ship.maxSpeed, ship.sternOffset);

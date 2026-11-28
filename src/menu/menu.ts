@@ -2,9 +2,18 @@
 import './menu.css';
 import {
   Progress, RES, ResKey, AMMO_DEFS, AMMO_ORDER, AmmoKey, UPGRADES, UpKey, SHIPS, SHIP_ORDER, ShipKey, SAILS, CREW, TALENTS, GUILDS, Sym,
-  Cost, upgradeCost, researchCost, have, pay, craftBatch, crewSlots, talentPoints, computeStats, xpNext, bestiaryTier, saveProgress,
+  Cost, upgradeCost, researchCost, have, pay, craftBatch, crewSlots, talentPoints, computeStats, xpNext, bestiaryTier, saveProgress, Stats,
 } from '../game/progress';
-import { iconGold, iconGlimmer, iconRes, iconAmmo, iconTrophy, iconUp, portrait, crest, shipProfile, monster, worldChart, ZoneInfo } from './art';
+import { iconGold, iconGlimmer, iconRes, iconAmmo, iconTrophy, iconUp, portrait, crest, shipProfile, monster, worldChart, ZoneInfo, bannerArt } from './art';
+import { ShipPreview } from './preview';
+
+// Was ein Ausbau an den Werten ändert: Anzeige «jetzt → danach»
+const UP_SHOW: Record<UpKey, (s: Stats) => string> = {
+  hull: (s) => fmt(s.maxHp), armor: (s) => `${Math.round(s.armor * 100)} %`, sails: (s) => `${s.speed.toFixed(1)} kn`,
+  cannons: (s) => `${Math.round(34 * 3 * s.dmgMul)}`, reload: (s) => `${s.reload.toFixed(2)} s`, range: (s) => `${s.range} m`,
+  harpoonDmg: (s) => `${Math.round(120 * s.harpoonMul)}`, harpoonHold: (s) => `${s.harpoonHold.toFixed(1)} s`, harpoonCd: (s) => `${s.harpoonCd.toFixed(1)} s`,
+};
+const UP_LABEL: Record<UpKey, string> = { hull: 'Rumpf', armor: 'Panzerung', sails: 'Tempo', cannons: 'Breitseite', reload: 'Nachladen', range: 'Reichweite', harpoonDmg: 'Harpune', harpoonHold: 'Haltezeit', harpoonCd: 'Abklingzeit' };
 
 export interface MenuDeps {
   prog: Progress;
@@ -70,6 +79,12 @@ const COLORS = ['#1f8a87', '#2a3a66', '#7a2a1a', '#2a1e1c', '#6b4a2e', '#3a5a2a'
 const COLORS2 = ['#e8fbf6', '#e8c878', '#d9573c', '#f2c230', '#9fe4ff', '#ffffff'];
 
 const fmt = (n: number) => n.toLocaleString('de-CH');
+// kleine Symbole für die Rekorde
+const RI = {
+  kills: '<svg viewBox="0 0 24 24"><path d="M4 20 L14 10 M10 6 L18 14 M14 4 L20 10 L17 13 L11 7 Z" stroke="#e8c878" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
+  aim: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" stroke="#7fe8d8" stroke-width="2" fill="none"/><circle cx="12" cy="12" r="3" fill="#7fe8d8"/><path d="M12 1 V5 M12 19 V23 M1 12 H5 M19 12 H23" stroke="#7fe8d8" stroke-width="2"/></svg>',
+  sunk: '<svg viewBox="0 0 24 24"><path d="M4 9 H20 L17 15 H7 Z" fill="#8a6a3e"/><path d="M12 9 V2 M12 3 Q17 5 12 8" stroke="#d6b26a" stroke-width="1.6" fill="none"/><path d="M2 17 Q6 15 10 17 T18 17 T24 17 M2 21 Q6 19 10 21 T18 21 T24 21" stroke="#6fb8ff" stroke-width="1.6" fill="none"/></svg>',
+};
 
 export class Menu {
   private root: HTMLElement;
@@ -77,6 +92,9 @@ export class Menu {
   private tab: Tab = 'kapitaen';
   private sel: string | null = null;
   private guildDraft = { name: '', tag: '', color: COLORS[0], color2: COLORS2[0], symbol: 'anchor' as Sym };
+  private preview = new ShipPreview();
+  private shown = { gold: -1, glimmer: -1 };
+  private fx: HTMLElement;
   isOpen = false;
 
   constructor(private d: MenuDeps) {
@@ -93,11 +111,15 @@ export class Menu {
           <div class="m-purse" id="mPurse"></div>
           <button class="m-close" data-act="close" aria-label="Logbuch schliessen" title="Schliessen (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6 L18 18 M18 6 L6 18"/></svg></button>
         </header>
-        <nav class="m-tabs" id="mTabs">${TABS.map((t) => `<button class="m-tab" data-act="tab" data-k="${t.id}"><svg viewBox="0 0 24 24">${t.icon}</svg><span>${t.name}</span></button>`).join('')}</nav>
+        <nav class="m-tabs" id="mTabs">${TABS.map((t) => `<button class="m-tab" data-act="tab" data-k="${t.id}"><svg viewBox="0 0 24 24">${t.icon}</svg><span>${t.name}</span><i class="m-badge" hidden></i></button>`).join('')}
+          <div class="m-me" id="mMe"></div></nav>
         <main class="m-body" id="mBody"></main>
+        <i class="m-orn tl"></i><i class="m-orn tr"></i><i class="m-orn bl"></i><i class="m-orn br"></i>
+        <div class="m-fx" id="mFx"></div>
       </div>`;
     document.getElementById('app')!.appendChild(this.root);
     this.body = this.root.querySelector('#mBody') as HTMLElement;
+    this.fx = this.root.querySelector('#mFx') as HTMLElement;
     this.root.addEventListener('click', (e) => this.onClick(e));
     this.root.addEventListener('input', (e) => this.onInput(e));
   }
@@ -105,14 +127,18 @@ export class Menu {
   toggle(tab?: Tab) { if (this.isOpen && (!tab || tab === this.tab)) this.close(); else this.open(tab); }
   open(tab?: Tab) {
     if (tab) this.tab = tab;
+    const was = this.isOpen;
     this.isOpen = true;
     this.root.hidden = false;
     this.render();
+    if (!was) this.d.sound('open');
     this.d.onOpenChange(true);
     requestAnimationFrame(() => this.root.classList.add('in'));
   }
   close() {
+    if (this.isOpen) this.d.sound('close');
     this.isOpen = false;
+    this.preview.hide();
     this.root.classList.remove('in');
     setTimeout(() => { if (!this.isOpen) this.root.hidden = true; }, 220);
     saveProgress(this.d.prog);
@@ -132,14 +158,52 @@ export class Menu {
     }).join('')}</span>`;
   }
   private harborLock() { return this.d.inHarbor() ? '' : 'disabled title="Nur im Hafen von Ankerstadt"'; }
-  private done(msg: string) {
-    this.d.sound('level');
+  private origin: DOMRect | null = null;
+  private lastKey = '';
+  private done(msg: string, snd = 'coin', burst: 'coin' | 'spark' | 'none' = 'coin') {
+    this.d.sound(snd);
+    if (snd === 'coin') setTimeout(() => this.d.sound('level'), 120);
     saveProgress(this.p);
     this.d.applied();
     this.render();
     this.d.toast(msg);
-    const b = this.body.querySelector('.flash-target');
-    b?.classList.add('flash');
+    if (burst !== 'none' && this.origin) this.burst(this.origin, burst);
+    // die betroffene Karte kurz aufleuchten lassen
+    const el = this.body.querySelector(`[data-k="${CSS.escape(this.lastKey)}"]`)?.closest('.card, .tal');
+    if (el) { el.classList.remove('flash'); void (el as HTMLElement).offsetWidth; el.classList.add('flash'); }
+  }
+
+  /** Münzen bzw. Funken springen aus dem Knopf */
+  private burst(r: DOMRect, kind: 'coin' | 'spark') {
+    const fr = this.fx.getBoundingClientRect();
+    const cx = r.left + r.width / 2 - fr.left, cy = r.top + r.height / 2 - fr.top;
+    const n = kind === 'coin' ? 14 : 18;
+    for (let i = 0; i < n; i++) {
+      const el = document.createElement('i');
+      el.className = `fxp ${kind}`;
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4, v = 50 + Math.random() * 90;
+      el.style.cssText = `left:${cx}px;top:${cy}px;--dx:${Math.cos(a) * v}px;--dy:${Math.sin(a) * v}px;--r:${(Math.random() - 0.5) * 720}deg;animation-delay:${Math.random() * 0.08}s`;
+      this.fx.appendChild(el);
+      setTimeout(() => el.remove(), 1100);
+    }
+    const ring = document.createElement('i');
+    ring.className = 'fxring';
+    ring.style.cssText = `left:${cx}px;top:${cy}px`;
+    this.fx.appendChild(ring);
+    setTimeout(() => ring.remove(), 700);
+  }
+
+  /** Wie viele Dinge gerade auf dich warten (Punkt am Logbuch-Knopf) */
+  attention() { const b = this.badges(); return Object.values(b).reduce((a, n) => a + n, 0); }
+  private badges(): Partial<Record<Tab, number>> {
+    const p = this.p, harbor = this.d.inHarbor();
+    const upOk = (keys: UpKey[]) => harbor ? keys.filter((k) => p.up[k] < UPGRADES[k].max && this.can(upgradeCost(k, p.up[k]))).length : 0;
+    const res = harbor ? AMMO_ORDER.filter((k) => !p.research[k] && p.level >= (AMMO_DEFS[k].research.level ?? 1) && this.can(researchCost(p, k))).length : 0;
+    const ships = harbor ? SHIP_ORDER.filter((k) => !p.ships.includes(k) && !SHIPS[k].event && !SHIPS[k].retired && p.level >= SHIPS[k].level && this.can(SHIPS[k].cost)).length : 0;
+    return {
+      kapitaen: talentPoints(p), werft: upOk(['hull', 'armor', 'sails']) + ships, waffen: upOk(['cannons', 'reload', 'range', 'harpoonDmg', 'harpoonHold', 'harpoonCd']),
+      labor: res, gilde: !p.guild && GUILDS.some((g) => p.level >= g.minLevel) ? 1 : 0,
+    };
   }
 
   // ------------------------------------------------------------------ Ereignisse
@@ -148,11 +212,14 @@ export class Menu {
     if (!el || (el as HTMLButtonElement).disabled) return;
     const act = el.dataset.act!, k = el.dataset.k ?? '';
     const p = this.p;
+    this.origin = el.getBoundingClientRect();
+    this.lastKey = k;
     switch (act) {
       case 'close': this.close(); return;
-      case 'tab': this.tab = k as Tab; this.sel = null; this.render(); this.body.scrollTop = 0; return;
+      case 'tab': if (k !== this.tab) { this.d.sound('tab'); this.tab = k as Tab; this.sel = null; this.render(); this.body.scrollTop = 0; } return;
+      case 'pick': this.d.sound('tab'); this.sel = k; this.render(); return;
       case 'harbor': this.close(); this.d.goHarbor(); return;
-      case 'item': this.sel = k; this.render(); return;
+      case 'item': this.d.sound('tab'); this.sel = k; this.render(); return;
       case 'up': {
         const key = k as UpKey, lvl = p.up[key], c = upgradeCost(key, lvl);
         if (lvl >= UPGRADES[key].max || !this.can(c)) return;
@@ -164,14 +231,14 @@ export class Menu {
         const key = k as AmmoKey, c = researchCost(p, key);
         if (!this.can(c)) return;
         this.spend(c); p.research[key] = true; p.ammo[key] += craftBatch(p, key);
-        this.done(`${AMMO_DEFS[key].name} erforscht – die erste Charge liegt bereit`);
+        this.done(`${AMMO_DEFS[key].name} erforscht – die erste Charge liegt bereit`, 'craft', 'spark');
         return;
       }
       case 'craft': {
         const key = k as AmmoKey, c = AMMO_DEFS[key].recipe;
         if (!this.can(c)) return;
         this.spend(c); const n = craftBatch(p, key); p.ammo[key] += n; p.stats.crafted += n;
-        this.done(`${n} ${AMMO_DEFS[key].name}n hergestellt`);
+        this.done(`${n} ${AMMO_DEFS[key].name}n hergestellt`, 'craft', 'spark');
         return;
       }
       case 'buyship': {
@@ -182,7 +249,7 @@ export class Menu {
         this.done(`Die ${SHIPS[key].name} gehört dir – sie liegt seeklar am Steg`);
         return;
       }
-      case 'useship': p.ship = k as ShipKey; if (p.crew.length > crewSlots(p)) p.crew.length = crewSlots(p); this.done(`Du segelst jetzt die ${SHIPS[k as ShipKey].name}`); return;
+      case 'useship': p.ship = k as ShipKey; if (p.crew.length > crewSlots(p)) p.crew.length = crewSlots(p); this.done(`Du segelst jetzt die ${SHIPS[k as ShipKey].name}`, 'level', 'spark'); return;
       case 'buysail': {
         const c = SAILS[k].cost;
         if (!this.can(c)) return;
@@ -190,7 +257,7 @@ export class Menu {
         this.done(`Neue Segel: ${SAILS[k].name}`);
         return;
       }
-      case 'usesail': p.sail = k; this.done(`Segel gewechselt: ${SAILS[k].name}`); return;
+      case 'usesail': p.sail = k; this.done(`Segel gewechselt: ${SAILS[k].name}`, 'tab', 'none'); return;
       case 'hire': {
         const c = CREW.find((x) => x.id === k)!;
         if (p.crew.length >= crewSlots(p) || p.gold < c.cost) return;
@@ -198,30 +265,30 @@ export class Menu {
         this.done(`${c.name} heuert an: «${c.quote}»`);
         return;
       }
-      case 'dismiss': p.crew = p.crew.filter((x) => x !== k); this.done('Abschied am Steg – man sieht sich in der Kneipe'); return;
+      case 'dismiss': p.crew = p.crew.filter((x) => x !== k); this.done('Abschied am Steg – man sieht sich in der Kneipe', 'close', 'none'); return;
       case 'talent': {
         const t = TALENTS.find((x) => x.id === k)!;
         const tree = TALENTS.filter((x) => x.tree === t.tree);
         const idx = tree.indexOf(t);
         if (talentPoints(p) <= 0 || p.talents.includes(k) || (idx > 0 && !p.talents.includes(tree[idx - 1].id))) return;
         p.talents.push(k);
-        this.done(`Talent gelernt: ${t.name}`);
+        this.done(`Talent gelernt: ${t.name}`, 'level', 'spark');
         return;
       }
       case 'join': {
         const g = GUILDS.find((x) => x.id === k)!;
         if (p.level < g.minLevel) return;
         p.guild = k; p.gq = 0;
-        this.done(`Willkommen in der ${g.name} [${g.tag}]`);
+        this.done(`Willkommen in der ${g.name} [${g.tag}]`, 'level', 'spark');
         return;
       }
-      case 'leave': p.guild = null; p.gq = 0; this.done('Du hast die Gilde verlassen'); return;
+      case 'leave': p.guild = null; p.gq = 0; this.done('Du hast die Gilde verlassen', 'close', 'none'); return;
       case 'gcolor': this.guildDraft.color = k; this.render(); return;
       case 'gcolor2': this.guildDraft.color2 = k; this.render(); return;
       case 'gsym': this.guildDraft.symbol = k as Sym; this.render(); return;
       case 'gcreate': {
         const dr = this.guildDraft;
-        if (dr.name.trim().length < 3 || dr.tag.trim().length < 2 || p.gold < 1000) { this.d.toast('Name (mind. 3 Zeichen), Kürzel (2–4) und 1000 Gold nötig'); return; }
+        if (dr.name.trim().length < 3 || dr.tag.trim().length < 2 || p.gold < 1000) { this.d.sound('deny'); this.d.toast('Name (mind. 3 Zeichen), Kürzel (2–4) und 1000 Gold nötig'); return; }
         p.gold -= 1000;
         p.ownGuild = { name: dr.name.trim(), tag: dr.tag.trim().toUpperCase().slice(0, 4), color: dr.color, color2: dr.color2, symbol: dr.symbol };
         p.guild = 'own'; p.gq = 0;
@@ -246,14 +313,73 @@ export class Menu {
     (this.root.querySelector('#mWhere') as HTMLElement).innerHTML = this.d.inHarbor()
       ? '<span class="dot ok"></span>Im Hafen von Ankerstadt – Werft, Labor und Kneipe sind offen'
       : '<span class="dot sea"></span>Auf See – Ausbauen und Anheuern nur im Hafen';
-    (this.root.querySelector('#mPurse') as HTMLElement).innerHTML =
-      `<span class="purse-i" title="Gold">${iconGold()}<b>${fmt(p.gold)}</b></span><span class="purse-i" title="Glimmer">${iconGlimmer()}<b>${fmt(this.gl())}</b></span>`;
-    this.root.querySelectorAll('.m-tab').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.k === this.tab));
+    const purse = this.root.querySelector('#mPurse') as HTMLElement;
+    if (!purse.firstChild) purse.innerHTML = `<span class="purse-i" title="Gold">${iconGold()}<b id="mGold"></b></span><span class="purse-i" title="Glimmer">${iconGlimmer()}<b id="mGlim"></b></span>`;
+    this.tick(purse.querySelector('#mGold') as HTMLElement, 'gold', p.gold);
+    this.tick(purse.querySelector('#mGlim') as HTMLElement, 'glimmer', this.gl());
+    const badges = this.badges();
+    this.root.querySelectorAll('.m-tab').forEach((b) => {
+      const k = (b as HTMLElement).dataset.k as Tab;
+      b.classList.toggle('on', k === this.tab);
+      const n = badges[k] ?? 0, el = b.querySelector('.m-badge') as HTMLElement;
+      el.hidden = n <= 0; el.textContent = n > 9 ? '9+' : String(n);
+    });
+    const need = xpNext(p.level);
+    (this.root.querySelector('#mMe') as HTMLElement).innerHTML = `<div class="me-lv"><b>${p.level}</b><small>Stufe</small></div>
+      <div class="me-t"><b>${SHIPS[p.ship].name}</b><span class="me-xp"><i style="width:${Math.min(100, (p.xp / need) * 100)}%"></i></span><small>${fmt(p.xp)} / ${fmt(need)} EP</small></div>`;
     const view = { kapitaen: () => this.vKapitaen(), laderaum: () => this.vLaderaum(), werft: () => this.vWerft(), waffen: () => this.vWaffen(), labor: () => this.vLabor(),
       crew: () => this.vCrew(), gilde: () => this.vGilde(), bestiarium: () => this.vBestiarium(), karte: () => this.vKarte() }[this.tab];
     const harborBanner = !this.d.inHarbor() && ['werft', 'waffen', 'labor', 'crew'].includes(this.tab)
       ? `<div class="banner sea"><span>Du bist auf See. Ausbauen, Forschen, Herstellen und Anheuern geht nur im Hafen von Ankerstadt.</span><button class="btn-brass" data-act="harbor">Kurs auf Ankerstadt</button></div>` : '';
     this.body.innerHTML = `<div class="m-view">${harborBanner}${view()}</div>`;
+    this.mountPreview();
+    this.fillThumbs();
+  }
+
+  /** SVG-Platzhalter der Flotte nach und nach durch echte 3D-Standbilder ersetzen */
+  private thumbTimer = 0;
+  private fillThumbs() {
+    clearTimeout(this.thumbTimer);
+    const next = () => {
+      const el = this.body.querySelector('[data-thumb]:not(.shot)') as HTMLElement | null;
+      if (!el || !this.isOpen) return;
+      const k = el.dataset.thumb as ShipKey;
+      const url = this.preview.snapshot(k, SAILS[this.p.sail], this.p.sail);
+      el.classList.add('shot');
+      if (url) {
+        const img = new Image();
+        img.src = url; img.alt = SHIPS[k].name; img.className = 'thumb';
+        if (!(this.p.ships.includes(k) || SHIPS[k].event)) img.classList.add('locked');
+        el.appendChild(img);
+      }
+      this.thumbTimer = window.setTimeout(next, 40);
+    };
+    this.thumbTimer = window.setTimeout(next, 60);
+  }
+
+  /** 3D-Vorschau in den Platzhalter setzen (falls die Seite einen hat) */
+  private mountPreview() {
+    const slot = this.body.querySelector('.prev-slot') as HTMLElement | null;
+    if (!slot) { this.preview.hide(); return; }
+    const key = slot.dataset.ship as ShipKey;
+    const ok = this.preview.show(slot, key, SAILS[this.p.sail], key === 'irrlicht' ? 1 : 0);
+    if (!ok) slot.classList.remove('live');
+  }
+
+  /** Zahl im Geldbeutel hochzählen statt springen */
+  private tick(el: HTMLElement, k: 'gold' | 'glimmer', to: number) {
+    const from = this.shown[k];
+    this.shown[k] = to;
+    if (from < 0 || from === to || !this.isOpen) { el.textContent = fmt(to); return; }
+    const pe = el.parentElement!;
+    pe.classList.remove('bump', 'up', 'down'); void pe.offsetWidth; pe.classList.add('bump', to < from ? 'down' : 'up');
+    const t0 = performance.now(), dur = 550;
+    const step = (now: number) => {
+      const k2 = Math.min(1, (now - t0) / dur), e = 1 - (1 - k2) ** 3;
+      el.textContent = fmt(Math.round(from + (to - from) * e));
+      if (k2 < 1 && this.shown[k] === to) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
 
   private guildInfo(): { name: string; tag: string; color: string; color2: string; symbol: Sym } | null {
@@ -264,6 +390,9 @@ export class Menu {
   }
 
   private head(title: string, lead: string) { return `<div class="v-head"><h3>${title}</h3><p>${lead}</p></div>`; }
+  private banner(kind: string, title: string, lead: string, extra = '') {
+    return `<header class="vban ban-${kind}"><div class="vban-t"><span class="kicker">Logbuch · ${TABS.find((t) => t.id === kind)?.name ?? ''}</span><h3>${title}</h3><p>${lead}</p>${extra}</div><div class="vban-art">${bannerArt(kind)}</div></header>`;
+  }
 
   // --- Kapitän ---------------------------------------------------------------
   private vKapitaen() {
@@ -280,15 +409,16 @@ export class Menu {
     return `
       <section class="hero">
         <div class="hero-ship card">
-          <div class="hero-sky"></div>
-          ${shipProfile(p.ship, SAILS[p.sail])}
+          <div class="hero-sky ${p.ship === 'irrlicht' ? 'night' : ''}"><i class="sun"></i><i class="cloud c1"></i><i class="cloud c2"></i></div>
+          <div class="prev-slot" data-ship="${p.ship}">${shipProfile(p.ship, SAILS[p.sail])}</div>
           <div class="hero-cap">
             <span class="kicker">${ship.name} · ${ship.role}</span>
             <h3>Flutwerk ${g ? `<span class="gtag">[${g.tag}]</span>` : ''}</h3>
           </div>
+          <span class="hero-hint">Ziehen zum Drehen</span>
         </div>
         <div class="hero-lvl card">
-          <svg class="ring" viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="ring-bg"/><circle cx="60" cy="60" r="52" class="ring-fg" style="stroke-dasharray:${C};stroke-dashoffset:${C * (1 - k)}"/></svg>
+          <svg class="ring" viewBox="0 0 120 120"><defs><linearGradient id="ringG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe7a8"/><stop offset=".5" stop-color="#c2a8ff"/><stop offset="1" stop-color="#7fe8d8"/></linearGradient></defs><circle cx="60" cy="60" r="52" class="ring-bg"/><circle cx="60" cy="60" r="52" class="ring-tk"/><circle cx="60" cy="60" r="52" class="ring-fg" style="stroke-dasharray:${C};stroke-dashoffset:${C * (1 - k)}"/></svg>
           <div class="lvl-n"><small>Stufe</small><b>${p.level}</b></div>
           <p class="lvl-xp">${fmt(p.xp)} / ${fmt(need)} EP</p>
           <p class="lvl-pts ${pts ? 'has' : ''}">${pts ? `${pts} Talentpunkt${pts > 1 ? 'e' : ''} frei` : 'Talentpunkte gibt es mit jeder Stufe'}</p>
@@ -303,11 +433,11 @@ export class Menu {
         ${bar('Reichweite', `${st.range} m`, st.range / 64, 'Wie weit die Kanonen tragen')}
       </section>
       <section class="grid records">
-        <div class="rec card"><b>${fmt(kills)}</b><span>Gegner besiegt</span></div>
-        <div class="rec card"><b>${fmt(p.stats.goldEarned)}</b><span>Gold erbeutet</span></div>
-        <div class="rec card"><b>${acc} %</b><span>Trefferquote</span></div>
-        <div class="rec card"><b>${fmt(p.stats.crafted)}</b><span>Kugeln hergestellt</span></div>
-        <div class="rec card"><b>${fmt(p.stats.sunk)}</b><span>Mal gesunken</span></div>
+        <div class="rec card"><i class="rec-ic">${RI.kills}</i><b>${fmt(kills)}</b><span>Gegner besiegt</span></div>
+        <div class="rec card"><i class="rec-ic">${iconGold()}</i><b>${fmt(p.stats.goldEarned)}</b><span>Gold erbeutet</span></div>
+        <div class="rec card"><i class="rec-ic">${RI.aim}</i><b>${acc} %</b><span>Trefferquote</span></div>
+        <div class="rec card"><i class="rec-ic">${iconAmmo('fire')}</i><b>${fmt(p.stats.crafted)}</b><span>Kugeln hergestellt</span></div>
+        <div class="rec card"><i class="rec-ic">${RI.sunk}</i><b>${fmt(p.stats.sunk)}</b><span>Mal gesunken</span></div>
       </section>
       ${this.head('Talente', 'Jede Stufe bringt einen Punkt. Innerhalb eines Pfads lernst du von oben nach unten.')}
       <section class="talents">
@@ -340,7 +470,8 @@ export class Menu {
     ];
     const all = groups.flatMap(([, l]) => l);
     const sel = all.find((x) => x.k === this.sel) ?? all[0];
-    return `${this.head('Laderaum', 'Alles, was du erbeutet hast. Tippe auf einen Gegenstand für Details.')}
+    const worth = RES_ORDER.reduce((a, r) => a + p.res[r], 0);
+    return `${this.banner('laderaum', 'Laderaum', 'Alles, was du erbeutet hast. Tippe auf einen Gegenstand für Details.', `<div class="vban-chips"><span class="badge">${worth} Rohstoffe</span><span class="badge">${Object.values(p.trophies).reduce((a, n) => a + n, 0)} Trophäen</span></div>`)}
       <div class="hold">
         <div class="hold-grid">${groups.map(([title, list]) => `<h4>${title}</h4><div class="slots">${list.map((it) =>
           `<button class="islot ${it.k === sel.k ? 'sel' : ''} ${it.dim ? 'dim' : ''}" data-act="item" data-k="${it.k}" title="${it.name}">${it.icon}<span class="in">${it.n}</span><span class="nm">${it.name}</span></button>`).join('')}</div>`).join('')}</div>
@@ -357,35 +488,31 @@ export class Menu {
   private upCard(k: UpKey) {
     const d = UPGRADES[k], lvl = this.p.up[k], max = lvl >= d.max, c = max ? {} : upgradeCost(k, lvl);
     const ok = !max && this.can(c) && this.d.inHarbor();
-    return `<div class="up card ${max ? 'max' : ''}">
-      <div class="up-icon">${iconUp(k)}</div>
+    const now = computeStats(this.p);
+    const cmp = max ? `<span class="cmp"><small>${UP_LABEL[k]}</small><b>${UP_SHOW[k](now)}</b></span>`
+      : `<span class="cmp"><small>${UP_LABEL[k]}</small><b>${UP_SHOW[k](now)}</b><i>→</i><b class="nx">${UP_SHOW[k](computeStats({ ...this.p, up: { ...this.p.up, [k]: lvl + 1 } }))}</b></span>`;
+    return `<div class="up card ${max ? 'max' : ''} ${ok ? 'can' : ''}">
+      <div class="up-icon"><span class="up-lv">${lvl}</span>${iconUp(k)}</div>
       <div class="up-main"><h4>${d.name}</h4><p>${d.desc}</p>
         <div class="pips">${Array.from({ length: d.max }, (_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}<span>${d.per} pro Stufe</span></div></div>
-      <div class="up-buy">${max ? '<span class="maxed">Voll ausgebaut</span>' : `${this.costChips(c)}<button class="btn-brass" data-act="up" data-k="${k}" ${ok ? '' : 'disabled'} ${this.harborLock()}>Ausbauen</button>`}</div>
+      <div class="up-buy">${cmp}${max ? '<span class="maxed">Voll ausgebaut</span>' : `<div class="up-pay">${this.costChips(c)}<button class="btn-brass" data-act="up" data-k="${k}" ${ok ? '' : 'disabled'} ${this.harborLock()}>Ausbauen</button></div>`}</div>
     </div>`;
   }
 
   // --- Werft -------------------------------------------------------------------
   private vWerft() {
     const p = this.p;
-    return `${this.head('Werft', 'Planken, Bleche und Tuch – und neue Schiffe, wenn die Stufe stimmt.')}
+    return `${this.banner('werft', 'Werft', 'Planken, Bleche und Tuch – und neue Schiffe, wenn die Stufe stimmt.')}
       <div class="stack">${(['hull', 'armor', 'sails'] as UpKey[]).map((k) => this.upCard(k)).join('')}</div>
-      ${this.head('Flotte', 'Jedes Schiff hat eigene Werte und Plätze für die Crew.')}
+      ${this.head('Flotte', 'Wähle ein Schiff, um es anzusehen. Jedes hat eigene Werte, Kanonen und Kojen.')}
+      ${this.showcase()}
       <div class="grid fleet">${SHIP_ORDER.map((k) => {
-        const s = SHIPS[k], own = p.ships.includes(k), active = p.ship === k;
-        const lockLvl = p.level < s.level;
-        let action = '';
-        if (s.retired) action = '<span class="tagline">Liegt als Erinnerung am Steg</span>';
-        else if (active) action = '<span class="badge on">Aktiv</span>';
-        else if (own) action = `<button class="btn-ghost" data-act="useship" data-k="${k}" ${this.harborLock()}>Einsetzen</button>`;
-        else if (s.event) action = `<span class="badge event">Event: ${s.event}</span>`;
-        else if (lockLvl) action = `<span class="badge lock">Ab Stufe ${s.level}</span>`;
-        else action = `${this.costChips(s.cost)}<button class="btn-brass" data-act="buyship" data-k="${k}" ${this.can(s.cost) && this.d.inHarbor() ? '' : 'disabled'}>Kaufen</button>`;
-        return `<div class="ship card ${active ? 'active' : ''} ${k === 'irrlicht' ? 'ghost' : ''}">
-          <div class="ship-art">${shipProfile(k, SAILS[p.sail], own || active || !!s.event)}</div>
-          <h4>${s.name}</h4><p class="role">${s.role}</p><p class="desc">${s.desc}</p>
-          <ul class="mini"><li><span>Rumpf</span><b>${fmt(s.hp)}</b></li><li><span>Tempo</span><b>${s.speed}</b></li><li><span>Feuer</span><b>×${s.dmg}</b></li><li><span>Crew</span><b>${s.slots}</b></li></ul>
-          <div class="ship-act">${action}</div></div>`;
+        const s = SHIPS[k], own = p.ships.includes(k), active = p.ship === k, picked = this.pickedShip() === k;
+        const tag = s.retired ? '<span class="badge">Erinnerung</span>' : active ? '<span class="badge on">Aktiv</span>' : own ? '<span class="badge">Im Hafen</span>'
+          : s.event ? '<span class="badge event">Event</span>' : p.level < s.level ? `<span class="badge lock">Ab Stufe ${s.level}</span>` : this.can(s.cost) ? '<span class="badge gold">Kaufbar</span>' : '<span class="badge lock">Zu teuer</span>';
+        return `<button class="ship card ${active ? 'active' : ''} ${picked ? 'picked' : ''} ${k === 'irrlicht' ? 'ghost' : ''}" data-act="pick" data-k="${k}">
+          <div class="ship-art" data-thumb="${k}">${shipProfile(k, SAILS[p.sail], own || active || !!s.event)}</div>
+          <span class="ship-row"><b>${s.name}</b>${tag}</span><span class="role">${s.role}</span></button>`;
       }).join('')}</div>
       ${this.head('Segel', 'Kosmetik für dein Schiff – reine Optik, bezahlt mit Glimmer.')}
       <div class="grid sails">${Object.entries(SAILS).map(([k, s]) => {
@@ -396,11 +523,43 @@ export class Menu {
       }).join('')}</div>`;
   }
 
+  private pickedShip(): ShipKey { const s = this.sel as ShipKey; return s && SHIPS[s] ? s : this.p.ship; }
+  /** Grosse Vorschau des gewählten Schiffs mit Werten im Vergleich zum aktiven */
+  private showcase() {
+    const p = this.p, k = this.pickedShip(), s = SHIPS[k], cur = SHIPS[p.ship];
+    const own = p.ships.includes(k), active = p.ship === k;
+    let action = '';
+    if (s.retired) action = '<span class="tagline">Liegt als Erinnerung am Steg – damit fing alles an.</span>';
+    else if (active) action = '<span class="badge on big">Du segelst dieses Schiff</span>';
+    else if (own) action = `<button class="btn-brass" data-act="useship" data-k="${k}" ${this.harborLock()}>In See stechen mit der ${s.name}</button>`;
+    else if (s.event) action = `<span class="badge event big">Nur aus dem Event «${s.event}»</span>`;
+    else if (p.level < s.level) action = `<span class="badge lock big">Ab Stufe ${s.level} · du bist Stufe ${p.level}</span>`;
+    else action = `${this.costChips(s.cost)}<button class="btn-brass" data-act="buyship" data-k="${k}" ${this.can(s.cost) && this.d.inHarbor() ? '' : 'disabled'}>Kaufen</button>`;
+    const row = (label: string, v: number, c: number, max: number, show: string, inv = false) => {
+      const diff = inv ? c - v : v - c;
+      return `<li><span>${label}</span><div class="cbar"><i style="width:${Math.min(100, (v / max) * 100)}%"></i><em style="left:${Math.min(100, (c / max) * 100)}%"></em></div><b>${show}</b>${!active && diff ? `<small class="${diff > 0 ? 'up' : 'dn'}">${diff > 0 ? '▲' : '▼'}</small>` : '<small></small>'}</li>`;
+    };
+    return `<div class="showcase card ${k === 'irrlicht' ? 'ghost' : ''}">
+      <div class="sc-stage"><div class="prev-slot" data-ship="${k}">${shipProfile(k, SAILS[p.sail], true)}</div><span class="hero-hint">Ziehen zum Drehen</span></div>
+      <div class="sc-info">
+        <span class="kicker">${s.role}</span><h3>${s.name}</h3><p class="desc">${s.desc}</p>
+        <ul class="cmp-list">
+          ${row('Rumpf', s.hp, cur.hp, 2600, fmt(s.hp))}
+          ${row('Tempo', s.speed, cur.speed, 22, `${s.speed} kn`)}
+          ${row('Feuerkraft', s.dmg, cur.dmg, 1.4, `×${s.dmg}`)}
+          ${row('Panzerung', s.armor, cur.armor, 0.2, `${Math.round(s.armor * 100)} %`)}
+          ${row('Kojen', s.slots, cur.slots, 6, String(s.slots))}
+        </ul>
+        <div class="sc-act">${action}</div>
+      </div>
+    </div>`;
+  }
+
   // --- Waffenkammer --------------------------------------------------------------
   private vWaffen() {
     const st = computeStats(this.p);
     const live = (label: string, v: string) => `<div class="live"><span>${label}</span><b>${v}</b></div>`;
-    return `${this.head('Waffenkammer', 'Mehr Wucht, schneller laden, weiter schiessen – und die Harpune schärfen.')}
+    return `${this.banner('waffen', 'Waffenkammer', 'Mehr Wucht, schneller laden, weiter schiessen – und die Harpune schärfen.')}
       <div class="arm-hero card">
         <div class="arm-art">${iconUp('cannons')}</div>
         <div class="lives">${live('Schaden pro Eisenkugel', String(Math.round(34 * st.dmgMul)))}${live('Breitseite (3 Kugeln)', String(Math.round(34 * 3 * st.dmgMul)))}${live('Nachladen', `${st.reload.toFixed(2)} s`)}${live('Reichweite', `${st.range} m`)}</div>
@@ -450,7 +609,7 @@ export class Menu {
     const p = this.p, slots = crewSlots(p);
     const hired = p.crew.map((id) => CREW.find((c) => c.id === id)!).filter(Boolean);
     const free = CREW.filter((c) => !p.crew.includes(c.id));
-    return `${this.head('Deine Crew', `${hired.length} von ${slots} Plätzen besetzt – grössere Schiffe haben mehr Kojen.`)}
+    return `${this.banner('crew', 'Deine Crew', `${hired.length} von ${slots} Kojen besetzt – grössere Schiffe haben mehr Platz.`, `<div class="vban-chips">${Array.from({ length: slots }, (_, i) => `<i class="bunk ${i < hired.length ? 'on' : ''}"></i>`).join('')}</div>`)}
       <div class="grid crew-grid">${hired.map((c) => `<div class="mate card hired">
           ${portrait(c.seed, c.role)}<div><h4>${c.name} <span>«${c.nick}»</span></h4><p class="role">${c.role}</p><p class="bonus">${c.bonus}</p><p class="quote">«${c.quote}»</p>
           <button class="btn-ghost" data-act="dismiss" data-k="${c.id}">Entlassen</button></div></div>`).join('')}
@@ -491,7 +650,7 @@ export class Menu {
         ${note}<button class="btn-ghost danger" data-act="leave">Gilde verlassen</button>`;
     }
     const d = this.guildDraft;
-    return `${this.head('Gilden', 'Gemeinsam auf Jagd, Konvois fahren, Häfen verteidigen. Jede Gilde bringt einen Bonus.')}
+    return `${this.banner('gilde', 'Gilden', 'Gemeinsam auf Jagd, Konvois fahren, Häfen verteidigen. Jede Gilde bringt einen Bonus.')}
       <div class="grid guilds">${GUILDS.map((x) => `<div class="guild card" style="--gc:${x.color};--gc2:${x.color2}">
           <div class="g-crest">${crest(x.color, x.color2, x.symbol)}</div>
           <h4>${x.name} <span class="gtag">[${x.tag}]</span></h4><p class="role">${x.focus}</p><p class="desc">${x.desc}</p>
@@ -515,7 +674,8 @@ export class Menu {
   // --- Bestiarium ------------------------------------------------------------------
   private vBestiarium() {
     const p = this.p;
-    return `${this.head('Bestiarium', 'Je öfter du ein Wesen besiegst, desto mehr verrät es. Ab 10 Siegen kennst du es so gut, dass du +5 % Schaden machst.')}
+    const known = BEASTS.filter((b) => p.kills[b.kind as 'jelly'] > 0).length;
+    return `${this.banner('bestiarium', 'Bestiarium', 'Je öfter du ein Wesen besiegst, desto mehr verrät es. Ab 10 Siegen kennst du es so gut, dass du +5 % Schaden machst.', `<div class="vban-chips"><span class="badge">${known} von ${BEASTS.length + LOCKED_BEASTS.length} Wesen entdeckt</span></div>`)}
       <div class="grid beasts">${BEASTS.map((b) => {
         const n = p.kills[b.kind as 'jelly'], tier = bestiaryTier(n);
         const row = (need: number, label: string, text: string) => `<li class="${tier >= need ? 'open' : ''}"><span>${label}</span><p>${tier >= need ? text : `Nach ${[0, 1, 5, 10][need]} Sieg${need > 1 ? 'en' : ''} sichtbar`}</p></li>`;
@@ -541,14 +701,14 @@ export class Menu {
     next.setHours(20, 0, 0, 0);
     const ms = next.getTime() - now.getTime();
     const dd = Math.floor(ms / 864e5), hh = Math.floor((ms % 864e5) / 36e5);
-    return `${this.head('Seekarte', 'Die Welt nach der Grossen Flut. Neue Zonen öffnen sich mit deiner Stufe und den nächsten Meilensteinen.')}
+    return `${this.banner('karte', 'Seekarte', 'Die Welt nach der Grossen Flut. Neue Zonen öffnen sich mit deiner Stufe und den nächsten Meilensteinen.')}
       <div class="wchart card">${worldChart(ZONES)}</div>
       <div class="grid zones">${ZONES.map((z) => `<div class="zone card ${z.open ? '' : 'locked'}" style="--zc:${z.color}">
           <div class="zone-top"><h4>${z.name}</h4><span class="badge ${z.open ? 'on' : 'lock'}">${z.open ? z.danger : `Ab Stufe ${z.level}`}</span></div>
           <dl><dt>PvP</dt><dd>${z.pvp}</dd><dt>Gegner</dt><dd>${z.foes}</dd><dt>Chemie</dt><dd>${z.chem}</dd></dl></div>`).join('')}</div>
       ${this.head('Events', 'Zeitlich begrenzt – wer dabei ist, bekommt Seltenes.')}
-      <div class="event card">
-        <div class="event-art">${shipProfile('irrlicht', SAILS.klassisch, true)}</div>
+      <div class="evcard card">
+        <div class="event-art" data-thumb="irrlicht">${shipProfile('irrlicht', SAILS.klassisch, true)}</div>
         <div><span class="kicker">Nächstes Event · Vorschau</span><h3>Nebelnacht</h3>
           <p>Dichter Nebel zieht über die Bucht, Geisterschiffe erscheinen. Wer sie versenkt, sammelt Nebelmarken – und mit Glück taucht das <b>Irrlicht</b> auf: ein halb durchsichtiges Geisterschiff, das nur aus diesem Event zu haben ist.</p>
           <div class="countdown"><span><b>${dd}</b>Tage</span><span><b>${hh}</b>Std.</span><span class="ev-when">Samstag, 20:00</span></div>

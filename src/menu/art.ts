@@ -288,3 +288,77 @@ export function worldChart(zones: ZoneInfo[]) {
     <pattern id="${g}f" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#0b2232" opacity=".4"/><path d="M0 0 V10" stroke="#9fb4c4" stroke-width="1.5" opacity=".25"/></pattern></defs>
     <rect width="800" height="500" fill="url(#${g})"/>${grid}${islands}${route}${zs}${rose}`, 'world-chart');
 }
+
+// ------------------------------------------------------------------ Reiter-Banner (rechte Bildhälfte des Kopfbereichs)
+export function bannerArt(kind: string) {
+  const g = id('bn');
+  const vb = '0 0 360 150';
+  switch (kind) {
+    case 'laderaum': {
+      const crate = (x: number, y: number, w: number, h: number, c: string) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="${c}" stroke="#2a180c" stroke-width="2"/>
+        <path d="M${x + 4} ${y + 4} L${x + w - 4} ${y + h - 4} M${x + w - 4} ${y + 4} L${x + 4} ${y + h - 4}" stroke="#3e2614" stroke-width="3" opacity=".55"/><rect x="${x}" y="${y}" width="${w}" height="6" fill="#00000030"/>`;
+      return svg(vb, `<defs><radialGradient id="${g}" cx="62%" cy="18%" r="60%"><stop offset="0" stop-color="#ffcf7a" stop-opacity=".7"/><stop offset="1" stop-color="#ffcf7a" stop-opacity="0"/></radialGradient></defs>
+        <rect width="360" height="150" fill="url(#${g})"/>
+        <path d="M0 132 H360" stroke="#3e2614" stroke-width="6"/>
+        ${crate(150, 70, 62, 62, '#9a6a3a')}${crate(212, 88, 46, 44, '#8a5e34')}${crate(166, 30, 44, 40, '#a8773e')}
+        <ellipse cx="292" cy="130" rx="26" ry="6" fill="#00000040"/>
+        <path d="M268 84 Q266 108 270 130 H314 Q318 108 316 84 Q292 76 268 84 Z" fill="#7a5230" stroke="#2a180c" stroke-width="2"/>
+        <path d="M267 96 H317 M268 118 H316" stroke="#2b2e33" stroke-width="5"/>
+        <path d="M100 132 Q96 108 112 98 Q128 92 136 104 Q144 120 136 132 Z" fill="#c8b48a" stroke="#6a5430" stroke-width="2"/><path d="M110 98 Q118 90 128 96" stroke="#6a5430" stroke-width="3" fill="none"/>
+        <g class="swing"><path d="M232 0 V22" stroke="#2b2e33" stroke-width="2"/><rect x="224" y="22" width="16" height="22" rx="3" fill="#ffcf7a" stroke="#2b2e33" stroke-width="2.5"/><circle cx="232" cy="33" r="16" fill="#ffcf7a" opacity=".25"/></g>
+        ${[[120, 128], [132, 130], [144, 127], [262, 131]].map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="7" ry="3" fill="#f2b631" stroke="#a8700c" stroke-width="1"/>`).join('')}
+        <path d="M60 40 l4 -9 l4 9 l9 4 l-9 4 l-4 9 l-4 -9 l-9 -4 Z" fill="#fff2c0" class="twinkle"/><path d="M330 50 l3 -6 l3 6 l6 3 l-6 3 l-3 6 l-3 -6 l-6 -3 Z" fill="#fff2c0" class="twinkle t2"/>`);
+    }
+    case 'werft': return svg(vb, `<defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffcf9a" stop-opacity=".55"/><stop offset="1" stop-color="#ffcf9a" stop-opacity="0"/></linearGradient></defs>
+        <circle cx="300" cy="44" r="26" fill="#ffd68a" opacity=".55"/><rect width="360" height="110" fill="url(#${g})"/>
+        <path d="M0 128 H360 V150 H0 Z" fill="#0c2a3c"/><path d="M0 128 H360" stroke="#5a3b22" stroke-width="5"/>
+        <path d="M70 130 L118 20 L166 130" stroke="#3e2614" stroke-width="7" fill="none" stroke-linejoin="round"/><path d="M84 100 H152 M96 72 H140 M106 48 H130" stroke="#3e2614" stroke-width="4"/>
+        <path d="M118 20 L250 14" stroke="#3e2614" stroke-width="6"/><path d="M236 15 V58" stroke="#2b2e33" stroke-width="2"/><path d="M230 58 q6 12 12 0" stroke="#2b2e33" stroke-width="3" fill="none"/>
+        <g class="swing s2"><rect x="222" y="62" width="28" height="18" rx="2" fill="#8a5e34" stroke="#2a180c" stroke-width="2"/></g>
+        <path d="M190 118 Q230 136 300 118" stroke="#6b4a2e" stroke-width="7" fill="none" stroke-linecap="round"/>
+        ${[200, 222, 244, 266, 288].map((x, i) => `<path d="M${x} ${120 + (i === 0 || i === 4 ? -2 : 4)} Q${x - 14} ${96} ${x - 4} ${70 + Math.abs(i - 2) * 6}" stroke="#7b4b2a" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M${x} ${120 + (i === 0 || i === 4 ? -2 : 4)} Q${x + 14} ${96} ${x + 4} ${70 + Math.abs(i - 2) * 6}" stroke="#7b4b2a" stroke-width="5" fill="none" stroke-linecap="round"/>`).join('')}
+        <path d="M184 76 Q244 60 306 76" stroke="#8a5e34" stroke-width="4" fill="none"/>
+        <path d="M30 128 V96 H46 V128 M38 96 V84" stroke="#3e2614" stroke-width="4" fill="none"/><circle cx="38" cy="80" r="5" fill="#ffcf7a" class="twinkle"/>`);
+    case 'waffen': return svg(vb, `<defs><radialGradient id="${g}" cx="40%" cy="40%"><stop offset="0" stop-color="#5a6a78"/><stop offset="1" stop-color="#1a2028"/></radialGradient></defs>
+        <path d="M150 30 L330 120 M330 30 L150 120" stroke="#6b4a2e" stroke-width="6" stroke-linecap="round" opacity=".9"/>
+        <path d="M322 26 l14 -6 l-6 14 Z M158 26 l-14 -6 l6 14 Z" fill="#c9cfd6"/>
+        <path d="M60 104 L160 88 Q174 86 176 96 L178 104 Q178 112 166 114 L66 122 Q52 122 52 112 Q52 106 60 104 Z" fill="url(#${g})" stroke="#0c1014" stroke-width="2"/>
+        <rect x="58" y="100" width="12" height="26" rx="3" fill="#c9a25a"/><rect x="142" y="90" width="8" height="26" rx="2" fill="#c9a25a"/>
+        <path d="M74 122 H170 L176 134 H68 Z" fill="#5a3b22" stroke="#2a180c" stroke-width="2"/>
+        <circle cx="92" cy="136" r="10" fill="#3e2614" stroke="#c9a25a" stroke-width="2"/><circle cx="150" cy="136" r="10" fill="#3e2614" stroke="#c9a25a" stroke-width="2"/>
+        ${[[230, 136], [250, 136], [270, 136], [290, 136], [240, 119], [260, 119], [280, 119], [250, 102], [270, 102], [260, 85]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="9.5" fill="url(#${g})" stroke="#0c1014" stroke-width="1.5"/><circle cx="${x - 3}" cy="${y - 3}" r="2.5" fill="#ffffff" opacity=".35"/>`).join('')}
+        <path d="M176 96 l18 -8 l-4 10 l18 2 l-18 6 l6 10 l-20 -8" fill="#ffcf7a" opacity=".85" class="twinkle"/>`);
+    case 'crew': return svg(vb, `<defs><radialGradient id="${g}" cx="50%" cy="20%"><stop offset="0" stop-color="#ffcf7a" stop-opacity=".6"/><stop offset="1" stop-color="#ffcf7a" stop-opacity="0"/></radialGradient></defs>
+        <rect width="360" height="150" fill="url(#${g})"/>
+        <path d="M40 30 Q130 92 220 30" stroke="#c8a46e" stroke-width="3" fill="none"/><path d="M48 36 Q130 112 212 36 Q130 84 48 36 Z" fill="#d8c39a" stroke="#8a6a3e" stroke-width="2"/>
+        <path d="M200 50 Q280 104 350 46" stroke="#c8a46e" stroke-width="3" fill="none"/><path d="M208 56 Q280 124 342 52 Q280 98 208 56 Z" fill="#c9b08a" stroke="#8a6a3e" stroke-width="2"/>
+        <path d="M0 138 H360" stroke="#5a3b22" stroke-width="8"/>
+        <path d="M92 138 V112 Q92 104 100 104 H118 Q126 104 126 112 V138" fill="#c9a25a" stroke="#6b5020" stroke-width="2"/><path d="M126 114 Q138 114 138 122 Q138 130 126 130" stroke="#c9a25a" stroke-width="4" fill="none"/>
+        <path d="M94 104 Q104 96 112 102 Q120 94 126 104" fill="#fff6e0"/>
+        <path d="M250 138 V118 H266 V138 M248 118 H268" stroke="#3e2614" stroke-width="3" fill="#7a5230"/>
+        <circle cx="300" cy="126" r="11" fill="#3a5a7a" stroke="#c8a46e" stroke-width="2"/><path d="M300 115 L300 104" stroke="#3a5a7a" stroke-width="3"/>`);
+    case 'gilde': {
+      const flag = (x: number, c: string, c2: string, d: number) => `<g class="swing" style="animation-delay:${d}s;transform-origin:${x + 24}px 18px"><path d="M${x} 18 H${x + 48}" stroke="#3e2614" stroke-width="4" stroke-linecap="round"/>
+        <path d="M${x + 4} 20 H${x + 44} V100 L${x + 24} 88 L${x + 4} 100 Z" fill="${c}" stroke="#d6b26a" stroke-width="2"/>
+        <circle cx="${x + 24}" cy="52" r="12" fill="none" stroke="${c2}" stroke-width="4"/><path d="M${x + 24} 40 V64 M${x + 12} 52 H${x + 36}" stroke="${c2}" stroke-width="3"/></g>`;
+      return svg(vb, `${flag(120, '#1f8a87', '#e8fbf6', 0)}${flag(190, '#7a2a1a', '#f2c230', 0.6)}${flag(260, '#2a3a66', '#e8c878', 1.2)}
+        <path d="M100 140 H340" stroke="#5a3b22" stroke-width="6"/><path d="M60 140 L60 60 M50 70 L70 70" stroke="#c9a25a" stroke-width="4"/><circle cx="60" cy="54" r="7" fill="#ffcf7a" class="twinkle"/>`);
+    }
+    case 'bestiarium': return svg(vb, `<defs><radialGradient id="${g}" cx="70%" cy="60%"><stop offset="0" stop-color="#2ff5d8" stop-opacity=".35"/><stop offset="1" stop-color="#2ff5d8" stop-opacity="0"/></radialGradient></defs>
+        <rect width="360" height="150" fill="url(#${g})"/>
+        <path d="M360 150 Q300 120 290 80 Q284 50 310 40 Q330 34 330 56 Q330 70 316 70" stroke="#0a1a24" stroke-width="16" fill="none" stroke-linecap="round"/>
+        ${[0, 1, 2, 3, 4].map((k) => `<circle cx="${304 + k * 6}" cy="${112 - k * 16}" r="3.4" fill="#2a5a6a"/>`).join('')}
+        <g class="bobg"><ellipse cx="200" cy="58" rx="30" ry="22" fill="#e8a0ff" opacity=".85"/><ellipse cx="200" cy="62" rx="30" ry="10" fill="#b060d8" opacity=".6"/>
+        ${[-18, -9, 0, 9, 18].map((dx) => `<path d="M${200 + dx} 70 q4 14 -2 26 q-4 12 2 22" stroke="#e8a0ff" stroke-width="2.5" fill="none" opacity=".7"/>`).join('')}<circle cx="200" cy="56" r="40" fill="#e8a0ff" opacity=".12"/></g>
+        <path d="M60 120 q20 -18 40 0 t40 0 t40 0" stroke="#3a6a4a" stroke-width="10" fill="none" stroke-linecap="round"/><circle cx="180" cy="116" r="7" fill="#3a6a4a"/><circle cx="183" cy="114" r="2" fill="#ffe14a"/>
+        ${[[120, 40, 4], [140, 20, 3], [250, 30, 5], [90, 70, 3]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="#9fe4ff" stroke-width="1.5" opacity=".6" class="bub"/>`).join('')}`);
+    case 'karte': return svg(vb, `<defs><linearGradient id="${g}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#e8d8b0"/><stop offset="1" stop-color="#c8b48a"/></linearGradient></defs>
+        <path d="M110 40 L250 30 L262 128 L118 136 Z" fill="url(#${g})" stroke="#8a6a3e" stroke-width="2"/>
+        <path d="M140 70 Q170 50 190 74 Q210 96 236 80" stroke="#c94a32" stroke-width="2.5" stroke-dasharray="5 5" fill="none"/><path d="M232 74 l8 8 m0 -8 l-8 8" stroke="#c94a32" stroke-width="3"/>
+        <path d="M130 100 q10 -10 22 -2 q10 8 20 0" fill="#9fb48a" opacity=".8"/><path d="M200 112 q12 -8 24 0 q-12 10 -24 0" fill="#9fb48a" opacity=".8"/>
+        <ellipse cx="108" cy="88" rx="10" ry="48" fill="#b89a6a" stroke="#6a5430" stroke-width="2"/><ellipse cx="264" cy="79" rx="9" ry="50" fill="#b89a6a" stroke="#6a5430" stroke-width="2"/>
+        <g class="spin" style="transform-origin:310px 60px"><circle cx="310" cy="60" r="34" fill="#0c2234" stroke="#d6b26a" stroke-width="3"/><path d="M310 30 L316 60 L310 90 L304 60 Z" fill="#d6b26a"/><path d="M280 60 L310 54 L340 60 L310 66 Z" fill="#8a6a3e"/><path d="M310 30 L316 60 L304 60 Z" fill="#c94a32"/></g>
+        <path d="M40 130 L70 40 L80 130" stroke="#c9a25a" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="70" cy="40" r="5" fill="#c9a25a"/>`);
+    default: return '';
+  }
+}

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Unit, newId } from './types';
 import { Ship, RAIDER_LOOK } from '../world/ship';
+import type { ShipKey } from '../game/progress';
 import { Heightmap } from '../world/heightmap';
 import { Particles } from '../gfx/particles';
 import { Wake } from '../gfx/wake';
@@ -339,9 +340,9 @@ export class Raider extends Enemy {
   private patrol = Math.random() * 6;
   private sunk = false;
 
-  constructor(x: number, z: number) {
+  constructor(x: number, z: number, design: ShipKey = 'kutter') {
     super(x, z);
-    this.ship = new Ship(x, z, Math.random() * 6, RAIDER_LOOK);
+    this.ship = new Ship(x, z, Math.random() * 6, RAIDER_LOOK, design);
     this.level = 3;
     this.isCreature = false;
     this.radius = 4;
