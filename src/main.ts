@@ -294,7 +294,7 @@ async function start(saved: Saved = {}) {
     ld.classList.remove('done');
     $('loaderSub').textContent = `Kurs auf ${target.name} …`;
     const q = new URLSearchParams(location.search);
-    q.delete('zone'); q.delete('x'); q.delete('z');
+    q.set('zone', id); q.delete('x'); q.delete('z');
     setTimeout(() => { location.href = location.pathname + (q.toString() ? `?${q}` : ''); }, 500);
   };
   const menu = new Menu({
