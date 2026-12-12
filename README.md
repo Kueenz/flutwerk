@@ -76,6 +76,9 @@ node scripts/to-artifact.cjs
 - `scripts/mptest.cjs`: drei Spieler gegen den lokalen Server – sehen, Chat, PvP-Treffer, Neulingsschutz, Kopfgeld (vorher `npm run server`)
 - `scripts/coop.cjs`: zwei Spieler jagen gemeinsam einen Server-Gegner – gleiche Position, Treffer, Beute für beide, Uhr synchron
 - `scripts/wsprobe.mjs`: kurzer Verbindungstest (Gegner, Uhr, Sturm aus den Schnappschüssen)
+- `scripts/jitter.mjs`: Netz-Ruckler (gebündelte Pakete) – der Server muss der Position weiter folgen
+- `scripts/foehits.mjs [jelly|serpent|raider]`: Breitseiten ohne Browser, zählt Treffer an einem Server-Gegner
+- `scripts/pvpfresh.cjs`: zwei frische Spieler (Stufe 1) – zeigt Hafen und Neulingsschutz
 - `scripts/playthrough.cjs`: Autopilot spielt einige Minuten (Kampf, Aufträge, Logbuch, Nacht, Geist, Schwarm, Boss)
 - `scripts/music.cjs`: rendert die Musik offline als WAV und misst die Pegel
 - URL-Parameter für Tests: `fresh`, `demo`, `ship=fregatte`, `fight=raider`, `ghost`, `elite`, `storm`, `swarm`, `menu=werft`

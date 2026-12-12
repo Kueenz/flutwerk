@@ -40,6 +40,11 @@ async function main() {
   console.log('ruhiger Platz:', JSON.stringify(spot));
   const go = (p, dx, dz) => p.evaluate(([x, z]) => { const f = window.__fw; f.ship.x = x; f.ship.z = z; f.ship.heading = 0; f.ship.speed = 0; f.ship.target = null; f.ship.hp = f.ship.maxHp; f.step(0.1); }, [spot.at[0] + dx, spot.at[1] + dz]);
   await go(A, 0, 0); await go(B, 20, 0); await go(C, 0, -30);
+  // Teleport im Test: der Server fährt der neuen Position mit begrenztem Tempo nach – ein paar Meldungen abwarten
+  for (let k = 0; k < 6; k++) {
+    await Promise.all([A, B, C].map((p) => p.evaluate(() => { const f = window.__fw; f.net.flush({ x: f.ship.x, z: f.ship.z, h: f.ship.heading, s: 0, hp: f.ship.hp, mhp: f.ship.maxHp, alive: f.ship.alive }); })));
+    await A.waitForTimeout(1000);
+  }
 
   // Chat
   await A.evaluate(() => window.__fw.net.send({ t: 'chat', text: 'Ahoi <b>zusammen</b>!' }));

@@ -23,6 +23,8 @@ interface Player {
   reload: { [side: number]: number }; harpoonAt: number;
   hits: Map<number, number>; // wer hat mich wann zuletzt getroffen
   chatAt: number; chatN: number;
+  /** schon eine Position vom Spiel erhalten? (die erste wird direkt übernommen) */
+  placed: boolean;
 }
 interface Pending { at: number; fn: () => void }
 
@@ -63,7 +65,7 @@ class Room {
   join(ws: WebSocket, info: PlayerInfo) {
     const p: Player = {
       id: nextId++, ws, info, st: { x: -30, z: 26, h: Math.PI / 2, s: 0, hp: 1000, mhp: 1000, alive: true },
-      vx: 0, vz: 0, lastSt: now(), reload: { 1: 0, [-1]: 0 }, harpoonAt: 0, hits: new Map(), chatAt: 0, chatN: 0,
+      vx: 0, vz: 0, lastSt: now(), reload: { 1: 0, [-1]: 0 }, harpoonAt: 0, hits: new Map(), chatAt: 0, chatN: 0, placed: false,
     };
     this.players.set(p.id, p);
     this.send(p, { t: 'welcome', id: p.id, room: this.no, time: now(), players: [...this.players.values()].filter((o) => o !== p).map((o) => ({ id: o.id, info: o.info, st: o.st })) });
@@ -93,15 +95,19 @@ class Room {
     switch (m.t) {
       case 'info': p.info = sanitizeInfo(m.info, p.info.name); this.broadcast({ t: 'info', id: p.id, info: p.info }, p.id); return;
       case 'st': {
-        const t = now(), dt = Math.max(0.03, (t - p.lastSt) / 1000);
+        const t = now(), since = Math.max(0.05, (t - p.lastSt) / 1000);
         const x = clampN(m.x, -320, 320, p.st.x), z = clampN(m.z, -320, 320, p.st.z);
-        // Plausibel? (keine Sprünge über ~35 m/s hinaus, ausser beim Wiederauftauchen im Hafen)
-        const jump = Math.hypot(x - p.st.x, z - p.st.z) / dt;
+        // Plausibel? Ein Schiff kommt höchstens ~40 m/s weit (plus etwas Spielraum).
+        // Kommen Pakete gebündelt an (Netz-Ruckler), wird die Position NICHT verworfen – sonst friert sie ein
+        // und alle Schüsse gehen ins Leere. Stattdessen läuft der Server der Meldung begrenzt hinterher.
         const respawn = !p.st.alive && m.alive === true;
-        if (jump < 35 || respawn || dt > 2) { p.vx = (x - p.st.x) / dt; p.vz = (z - p.st.z) / dt; p.st.x = x; p.st.z = z; }
-        if (jump >= 35 && !respawn && dt <= 2) { p.vx = 0; p.vz = 0; }
+        const dx = x - p.st.x, dz = z - p.st.z, d = Math.hypot(dx, dz), allowed = 40 * since + 3;
+        if (respawn || !p.placed || d <= allowed) { p.st.x = x; p.st.z = z; p.placed = true; }
+        else { p.st.x += (dx / d) * allowed; p.st.z += (dz / d) * allowed; }
         p.st.h = clampN(m.h, -1e4, 1e4, p.st.h);
         p.st.s = clampN(m.s, 0, 30, 0);
+        // Fahrt für das Vorhalten aus Kurs und Geschwindigkeit (ruhiger als Positionsdifferenzen)
+        p.vx = Math.sin(p.st.h) * p.st.s; p.vz = Math.cos(p.st.h) * p.st.s;
         p.st.mhp = clampN(m.mhp, 1, 20000, p.st.mhp);
         p.st.hp = clampN(m.hp, 0, p.st.mhp, p.st.hp);
         p.st.alive = m.alive !== false;
