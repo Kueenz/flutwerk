@@ -150,13 +150,13 @@ export class World {
   }
 
   /** Schaden eines Spielers an einem Gegner (Munitionseffekte, Volltreffer, Aggro) */
-  damage(f: Foe, from: number, dmg: number, ammo: string, x: number, z: number, burnTime = 0, hold = 0) {
+  damage(f: Foe, from: number, dmg: number, ammo: string, x: number, z: number, burnTime = 0, hold = 0, critChance = 0.1) {
     if (!f.alive) return;
     let n = dmg;
     if (f.corroded > 0) n *= 1.25;
     if (ammo === 'lime' && f.kind !== 'raider') n *= 1.8;
     if (f.kind === 'crab') n *= ammo === 'acid' ? 1.6 : ammo === 'burn' ? 1 : 0.6;
-    const crit = ammo !== 'burn' && R() < 0.1;
+    const crit = ammo !== 'burn' && R() < critChance;
     if (crit) n *= 1.6;
     n = Math.max(1, Math.round(n));
     f.hp -= n;
@@ -509,4 +509,4 @@ export class World {
   }
 }
 
-export const DESIGN_CODE: Record<ShipKind, number> = { floss: 0, kutter: 1, schoner: 2, fregatte: 3, panzerbarke: 4, irrlicht: 5 };
+export const DESIGN_CODE: Record<ShipKind, number> = { floss: 0, kutter: 1, schoner: 2, fregatte: 3, panzerbarke: 4, irrlicht: 5, sturmvogel: 6, flutbrecher: 7, glimmerklipper: 8 };

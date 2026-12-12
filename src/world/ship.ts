@@ -31,6 +31,8 @@ export interface ShipDesign {
   masts: MastDef[]; flagMast: number;
   jibs: { y: number; z: number; c: number }[]; bowsprit: number;
   cannons: number[]; hatch: number | null; ports?: boolean; ram?: boolean;
+  /** leuchtende Kristalle und Segel (Glimmerklipper) */
+  glow?: string;
   chimney: 'small' | 'big' | null;
   barrels: [number, number][]; crates: [number, number][]; coils: [number, number][];
 }
@@ -84,6 +86,39 @@ export const DESIGNS: Record<ShipKey, ShipDesign> = {
     jibs: [{ y: 7.7, z: 4.85, c: 0.92 }], bowsprit: 2.2, cannons: [-1.9, -0.1, 1.9, 3.5], hatch: 2.9, chimney: 'big',
     barrels: [[1.6, -1.2], [-1.6, -1.0]], crates: [[1.5, 2.9], [-1.5, 3.1]], coils: [[-1.3, 5.2], [1.2, 0.0]],
   },
+  sturmvogel: {
+    shape: { L: 15, B: 4.3, keel: -1.4, sheerMid: 1.0 }, deckY: 0.6, kind: 'wood', ports: true,
+    cabin: { z: -5.5, w: 2.6, h: 1.4, d: 2.8 },
+    masts: [
+      { z: -3.0, h: 10.6, r: 0.15, gaff: { yTop: 8.8, yBot: 2.4, len: 3.6, slope: 0.85 } },
+      { z: 0.6, h: 13.2, r: 0.19, nest: 11.0, square: [{ yTop: 5.2, wTop: 5.2, yBot: 2.3, wBot: 5.8, emblem: true }, { yTop: 8.8, wTop: 4.2, yBot: 5.5, wBot: 5.0 }, { yTop: 12.4, wTop: 3.0, yBot: 9.1, wBot: 3.9 }] },
+      { z: 4.1, h: 11.2, r: 0.17, square: [{ yTop: 4.9, wTop: 4.4, yBot: 2.3, wBot: 4.9 }, { yTop: 8.2, wTop: 3.5, yBot: 5.2, wBot: 4.3 }, { yTop: 10.8, wTop: 2.5, yBot: 8.5, wBot: 3.2 }] },
+    ], flagMast: 1,
+    jibs: [{ y: 9.6, z: 4.25, c: 0.6 }, { y: 10.9, z: 4.25, c: 1 }], bowsprit: 4.6, cannons: [-2.8, -0.9, 1.0, 2.9], hatch: 2.3, chimney: null,
+    barrels: [[1.2, -1.6], [-1.2, -1.9]], crates: [[1.1, 2.4]], coils: [[-1.0, 5.3], [0.95, -0.3], [-1.05, -0.1]],
+  },
+  flutbrecher: {
+    shape: { L: 18, B: 6.0, keel: -1.7, sheerMid: 1.3 }, deckY: 0.85, kind: 'iron', ports: true, ram: true,
+    cabin: { z: -6.7, w: 4.2, h: 2.2, d: 4.2 },
+    masts: [
+      { z: -3.4, h: 10.8, r: 0.19, nest: 9.2, square: [{ yTop: 5.6, wTop: 4.8, yBot: 3.0, wBot: 5.4 }, { yTop: 9.6, wTop: 3.7, yBot: 6.0, wBot: 4.5 }] },
+      { z: 1.0, h: 14.0, r: 0.24, nest: 11.8, square: [{ yTop: 6.0, wTop: 6.8, yBot: 2.6, wBot: 7.4, emblem: true }, { yTop: 10.0, wTop: 5.4, yBot: 6.3, wBot: 6.5 }, { yTop: 13.3, wTop: 3.8, yBot: 10.3, wBot: 4.9 }] },
+      { z: 5.3, h: 12.0, r: 0.21, nest: 10.0, square: [{ yTop: 5.5, wTop: 5.8, yBot: 2.6, wBot: 6.4 }, { yTop: 9.2, wTop: 4.6, yBot: 5.8, wBot: 5.6 }, { yTop: 11.6, wTop: 3.2, yBot: 9.5, wBot: 4.0 }] },
+    ], flagMast: 1,
+    jibs: [{ y: 10.8, z: 5.45, c: 0.6 }, { y: 11.9, z: 5.45, c: 1 }], bowsprit: 3.4, cannons: [-3.6, -1.6, 0.4, 2.4, 4.3], hatch: 3.2, chimney: 'big',
+    barrels: [[1.9, -1.4], [-1.9, -1.2], [1.8, -2.2]], crates: [[1.8, 2.6], [-1.8, 2.8]], coils: [[-1.5, 6.6], [1.4, -0.4], [-1.5, -0.2]],
+  },
+  glimmerklipper: {
+    shape: { L: 16.5, B: 4.0, keel: -1.45, sheerMid: 0.9 }, deckY: 0.55, kind: 'wood', glow: '#6fffe0',
+    cabin: { z: -6.1, w: 2.4, h: 1.3, d: 2.8 },
+    masts: [
+      { z: -2.6, h: 12.4, r: 0.16, square: [{ yTop: 5.0, wTop: 4.6, yBot: 2.4, wBot: 5.0 }, { yTop: 8.6, wTop: 3.8, yBot: 5.3, wBot: 4.4 }, { yTop: 11.8, wTop: 2.8, yBot: 8.9, wBot: 3.5 }] },
+      { z: 1.2, h: 14.6, r: 0.19, nest: 12.2, square: [{ yTop: 5.3, wTop: 5.4, yBot: 2.3, wBot: 5.9, emblem: true }, { yTop: 9.2, wTop: 4.5, yBot: 5.6, wBot: 5.2 }, { yTop: 13.9, wTop: 3.1, yBot: 9.5, wBot: 4.2 }] },
+      { z: 4.8, h: 12.8, r: 0.17, square: [{ yTop: 5.0, wTop: 4.4, yBot: 2.3, wBot: 4.8 }, { yTop: 8.6, wTop: 3.6, yBot: 5.3, wBot: 4.2 }, { yTop: 12.2, wTop: 2.6, yBot: 8.9, wBot: 3.3 }] },
+    ], flagMast: 1,
+    jibs: [{ y: 10.6, z: 4.95, c: 0.55 }, { y: 12.1, z: 4.95, c: 1 }], bowsprit: 5.0, cannons: [-3.4, -1.2, 1.0, 3.2], hatch: 3.0, chimney: null,
+    barrels: [[0.95, -3.6], [-0.95, -3.9]], crates: [[0.9, 2.2]], coils: [[-0.85, 6.2], [0.8, -0.2], [-0.85, -0.3]],
+  },
   irrlicht: {
     shape: { L: 13, B: 4.3, keel: -1.3, sheerMid: 1.05 }, deckY: 0.6, kind: 'ghost',
     cabin: { z: -4.5, w: 2.5, h: 1.5, d: 2.9 },
@@ -132,6 +167,7 @@ export class Ship {
   private windowMat!: THREE.MeshStandardMaterial;
   private sternMat: THREE.MeshStandardMaterial | null = null;
   private sailMats: THREE.MeshStandardMaterial[] = [];
+  private glowMat: THREE.MeshStandardMaterial | null = null;
   private smokeT = 0; private sprayT = 0;
   chimney: THREE.Vector3 | null = null;
   lanternPos = new THREE.Vector3();
@@ -185,6 +221,7 @@ export class Ship {
   private build() {
     const D = this.design, S = D.shape, look = this.look;
     const DY = D.deckY;
+    this.glowMat = null;
     const ghost = D.kind === 'ghost', raft = D.kind === 'raft', iron = D.kind === 'iron';
     const sternZ = -S.L / 2, bowZ = S.L / 2;
     const W = (t: number) => (S.B / 2) * widthProfile(t);
@@ -256,6 +293,21 @@ export class Ship {
       const deck = new THREE.Mesh(deckGeo, deckMat);
       deck.receiveShadow = true;
       M.add(deck);
+      if (D.glow) {
+        // Glimmerkristalle entlang der Bordwand – leuchten von innen, nachts heller
+        const gm = new THREE.MeshStandardMaterial({ color: D.glow, emissive: D.glow, emissiveIntensity: 1.2, roughness: 0.25, transparent: true, opacity: 0.92 });
+        const N = 9, inst = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.24, 0), gm, N * 2);
+        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+        let i = 0;
+        for (const sgn of [-1, 1]) for (let k = 0; k < N; k++) {
+          const z = -S.L / 2 + 1.8 + (k / (N - 1)) * (S.L - 4);
+          e.set(0, k * 0.7, 0.35 * sgn); q.setFromEuler(e);
+          m4.compose(new THREE.Vector3(sgn * (W(tOf(z)) + 0.05), DY - 0.3, z), q, new THREE.Vector3(0.8, 1.5, 0.8));
+          inst.setMatrixAt(i++, m4);
+        }
+        M.add(inst);
+        this.glowMat = gm;
+      }
     }
 
     // Kajüte
@@ -482,6 +534,7 @@ export class Ship {
       const m = ghost
         ? ghostMat({ map: tex, side: THREE.DoubleSide, alphaTest: 0.4, opacity: 0.78, emissiveIntensity: 0.6 })
         : addWorldFX(new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.92 }));
+      if (D.glow && !ghost) { m.emissive = new THREE.Color(D.glow); m.emissiveMap = tex; m.emissiveIntensity = 0.22; }
       this.sailMats.push(m);
       return m;
     };
@@ -604,6 +657,8 @@ export class Ship {
     if (ghost) this.lanternCore.color.setRGB(0.45, 1, 0.85).multiplyScalar(0.8 + l * 4);
     else this.lanternCore.color.setRGB(1, 0.75, 0.42).multiplyScalar(0.6 + l * 5);
     this.windowMat.emissiveIntensity = l * 2.4;
+    if (this.glowMat) this.glowMat.emissiveIntensity = 1.1 + l * 2.2;
+    if (this.design.glow) for (const m of this.sailMats) m.emissiveIntensity = 0.18 + l * 0.35;
     if (this.sternMat) this.sternMat.emissiveIntensity = l * 2.0;
   }
 
@@ -783,6 +838,7 @@ export class Ship {
     plain.map?.dispose(); emblem.map?.dispose();
     plain.map = sailTexture(false, 5, { ...look, emblem: this.look.sail.emblem });
     emblem.map = sailTexture(true, 5, { ...look, emblem: this.look.sail.emblem });
+    if (this.design.glow) { plain.emissiveMap = plain.map; emblem.emissiveMap = emblem.map; }
     plain.needsUpdate = emblem.needsUpdate = true;
   }
 

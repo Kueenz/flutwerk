@@ -2,7 +2,7 @@
 import './menu.css';
 import {
   Progress, RES, ResKey, AMMO_DEFS, AMMO_ORDER, AmmoKey, UPGRADES, UpKey, SHIPS, SHIP_ORDER, ShipKey, SAILS, CREW, TALENTS, GUILDS, Sym,
-  Cost, upgradeCost, researchCost, have, pay, craftBatch, crewSlots, talentPoints, computeStats, xpNext, bestiaryTier, saveProgress, Stats,
+  Cost, upgradeCost, UP_REQ, ShipDef, researchCost, have, pay, craftBatch, crewSlots, talentPoints, computeStats, xpNext, bestiaryTier, saveProgress, Stats,
 } from '../game/progress';
 import { iconGold, iconGlimmer, iconRes, iconAmmo, iconTrophy, iconUp, portrait, crest, shipProfile, monster, worldChart, ZoneInfo, bannerArt, medal } from './art';
 import { ShipPreview } from './preview';
@@ -15,8 +15,9 @@ const UP_SHOW: Record<UpKey, (s: Stats) => string> = {
   hull: (s) => fmt(s.maxHp), armor: (s) => `${Math.round(s.armor * 100)} %`, sails: (s) => `${s.speed.toFixed(1)} kn`,
   cannons: (s) => `${Math.round(34 * 3 * s.dmgMul)}`, reload: (s) => `${s.reload.toFixed(2)} s`, range: (s) => `${s.range} m`,
   harpoonDmg: (s) => `${Math.round(120 * s.harpoonMul)}`, harpoonHold: (s) => `${s.harpoonHold.toFixed(1)} s`, harpoonCd: (s) => `${s.harpoonCd.toFixed(1)} s`,
+  pumps: (s) => `${(s.seaRegen * 100).toFixed(2)} %/s`, salvage: (s) => `+${Math.round((s.resMul - 1) * 100)} %`, powder: (s) => `${Math.round(s.crit * 100)} %`,
 };
-const UP_LABEL: Record<UpKey, string> = { hull: 'Rumpf', armor: 'Panzerung', sails: 'Tempo', cannons: 'Breitseite', reload: 'Nachladen', range: 'Reichweite', harpoonDmg: 'Harpune', harpoonHold: 'Haltezeit', harpoonCd: 'Abklingzeit' };
+const UP_LABEL: Record<UpKey, string> = { hull: 'Rumpf', armor: 'Panzerung', sails: 'Tempo', cannons: 'Breitseite', reload: 'Nachladen', range: 'Reichweite', harpoonDmg: 'Harpune', harpoonHold: 'Haltezeit', harpoonCd: 'Abklingzeit', pumps: 'Selbstreparatur', salvage: 'Mehr Beute', powder: 'Volltreffer' };
 
 export interface MenuDeps {
   prog: Progress;
@@ -49,7 +50,7 @@ const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: 'karte', name: 'Seekarte', icon: '<path d="M3 6 L9 4 L15 6 L21 4 V18 L15 20 L9 18 L3 20 Z"/><path d="M9 4 V18 M15 6 V20"/>' },
 ];
 
-const RES_ORDER: ResKey[] = ['schwefel', 'kalk', 'salz', 'schrott', 'algen'];
+const RES_ORDER: ResKey[] = ['schwefel', 'kalk', 'salz', 'schrott', 'algen', 'perlmutt', 'kupfer', 'salpeter'];
 // Chemie hinter jedem Gegenstand (Formel und ein Satz dazu)
 const CHEM: Record<string, [string, string]> = {
   schwefel: ['S₈', 'Gelbe Kristalle aus ringförmigen Molekülen mit acht Schwefelatomen. Schmilzt bei 115 °C.'],
@@ -57,6 +58,9 @@ const CHEM: Record<string, [string, string]> = {
   salz: ['NaCl', 'Ein Ionengitter aus Na⁺ und Cl⁻ – deshalb die würfelförmigen Kristalle.'],
   schrott: ['Fe, Fe₂O₃·nH₂O', 'Eisen rostet, wenn Sauerstoff und Wasser zusammenkommen – Salzwasser beschleunigt das als Elektrolyt.'],
   algen: ['(C₆H₇NaO₆)ₙ', 'Natriumalginat aus Braunalgen: ein Polysaccharid, das mit Wasser zäh und klebrig wird.'],
+  perlmutt: ['CaCO₃ (Aragonit) + Conchiolin', 'Hauchdünne Kalkplättchen, verklebt mit Eiweiss – wie Ziegel mit Mörtel. Darum ist Perlmutt 3000-mal bruchfester als reiner Kalk.'],
+  kupfer: ['2 Cu + O₂ + CO₂ + H₂O → Cu₂(OH)₂CO₃', 'Kupfer rostet nicht, es bildet Patina: eine grüne Schutzschicht aus basischem Kupfercarbonat, die das Metall darunter schützt.'],
+  salpeter: ['KNO₃', 'Kaliumnitrat liefert den Sauerstoff im Schwarzpulver: 75 % Salpeter, 15 % Holzkohle, 10 % Schwefel – es brennt sogar ohne Luft.'],
   'ammo-iron': ['Fe', 'Dichte 7,9 g/cm³ – schwer und billig.'],
   'ammo-fire': ['S + O₂ → SO₂', 'Exotherm: Die Verbrennung setzt Wärme frei.'],
   'ammo-acid': ['H₂SO₄', 'Schwefelsäure, über SO₂ → SO₃ aus Schwefel gewonnen.'],
@@ -207,6 +211,11 @@ export class Menu {
       return `<span class="cchip ${own >= (n as number) ? '' : 'short'}" title="${k === 'gold' ? 'Gold' : k === 'glimmer' ? 'Glimmer' : RES[k as ResKey].name}: ${fmt(own)} vorhanden">${icon}${fmt(n as number)}</span>`;
     }).join('')}</span>`;
   }
+  /** Schiff kaufbar: Kosten und (beim Glimmerklipper) Herrscherkronen */
+  private canShip(s: ShipDef) { return this.can(s.cost) && Object.entries(s.trophies ?? {}).every(([k, n]) => (this.p.trophies[k] ?? 0) >= n); }
+  private trophyChips(t?: Record<string, number>) {
+    return t ? Object.entries(t).map(([k, n]) => `<span class="cchip ${(this.p.trophies[k] ?? 0) >= n ? '' : 'short'}" title="${TROPHIES[k]?.name ?? k}: ${this.p.trophies[k] ?? 0} vorhanden">${iconTrophy(k)}${n}</span>`).join('') : '';
+  }
   private harborLock() { return this.d.inHarbor() ? '' : `disabled title="Nur im sicheren Hafen (${zone().port})"`; }
   private origin: DOMRect | null = null;
   private lastKey = '';
@@ -264,12 +273,12 @@ export class Menu {
   }
   private badges(): Partial<Record<Tab, number>> {
     const p = this.p, harbor = this.d.inHarbor();
-    const upOk = (keys: UpKey[]) => harbor ? keys.filter((k) => p.up[k] < UPGRADES[k].max && this.can(upgradeCost(k, p.up[k]))).length : 0;
+    const upOk = (keys: UpKey[]) => harbor ? keys.filter((k) => p.up[k] < UPGRADES[k].max && p.level >= UP_REQ[p.up[k] + 1] && this.can(upgradeCost(k, p.up[k]))).length : 0;
     const res = harbor ? AMMO_ORDER.filter((k) => !p.research[k] && p.level >= (AMMO_DEFS[k].research.level ?? 1) && this.can(researchCost(p, k))).length : 0;
-    const ships = harbor ? SHIP_ORDER.filter((k) => !p.ships.includes(k) && !SHIPS[k].event && !SHIPS[k].retired && p.level >= SHIPS[k].level && this.can(SHIPS[k].cost)).length
+    const ships = harbor ? SHIP_ORDER.filter((k) => !p.ships.includes(k) && !SHIPS[k].event && !SHIPS[k].retired && p.level >= SHIPS[k].level && this.canShip(SHIPS[k])).length
       + ((p.trophies.nebelmarke ?? 0) >= 10 && !p.ships.includes('irrlicht') ? 1 : 0) : 0;
     return {
-      kapitaen: talentPoints(p), werft: upOk(['hull', 'armor', 'sails']) + ships, waffen: upOk(['cannons', 'reload', 'range', 'harpoonDmg', 'harpoonHold', 'harpoonCd']),
+      kapitaen: talentPoints(p), werft: upOk(['hull', 'armor', 'sails', 'pumps', 'salvage']) + ships, waffen: upOk(['cannons', 'reload', 'range', 'powder', 'harpoonDmg', 'harpoonHold', 'harpoonCd']),
       auftraege: p.quests.filter(questDone).length,
       labor: res, gilde: !p.guild && GUILDS.some((g) => p.level >= g.minLevel) ? 1 : 0,
     };
@@ -304,7 +313,7 @@ export class Menu {
       case 'item': this.d.sound('tab'); this.sel = k; this.render(); return;
       case 'up': {
         const key = k as UpKey, lvl = p.up[key], c = upgradeCost(key, lvl);
-        if (lvl >= UPGRADES[key].max || !this.can(c)) return;
+        if (lvl >= UPGRADES[key].max || p.level < UP_REQ[lvl + 1] || !this.can(c)) return;
         this.spend(c); p.up[key]++;
         this.done(`${UPGRADES[key].name} auf Stufe ${p.up[key]} ausgebaut`);
         return;
@@ -326,8 +335,9 @@ export class Menu {
       }
       case 'buyship': {
         const key = k as ShipKey, c = SHIPS[key].cost;
-        if (!this.can(c) || p.level < SHIPS[key].level) return;
+        if (!this.canShip(SHIPS[key]) || p.level < SHIPS[key].level) return;
         this.spend(c); p.ships.push(key); p.ship = key;
+        for (const [t, n] of Object.entries(SHIPS[key].trophies ?? {})) p.trophies[t] -= n;
         if (p.crew.length > crewSlots(p)) p.crew.length = crewSlots(p);
         this.done(`Die ${SHIPS[key].name} gehört dir – sie liegt seeklar am Steg`);
         return;
@@ -611,7 +621,7 @@ export class Menu {
         { k: 'gold', name: 'Gold', n: fmt(p.gold), icon: iconGold(), desc: 'Das Zahlungsmittel von Ankerstadt.', from: 'Beute aus Kämpfen', use: 'Werft, Labor, Crew, Gilde', rar: 'gold' },
         { k: 'glimmer', name: 'Glimmer', n: fmt(this.gl()), icon: iconGlimmer(), desc: 'Leuchtende Kristalle aus den versunkenen Laboren. Blauglimmer zählen dreifach.', from: 'Treibt auf dem Wasser, Beute', use: 'Forschung, Segel, Lafetten', rar: 'gold' },
       ]],
-      ['Rohstoffe', RES_ORDER.map((r) => ({ k: r, name: RES[r].name, n: fmt(p.res[r]), icon: iconRes(r), desc: RES[r].desc, from: RES[r].from, use: uses(r), rar: r === 'algen' ? 'uncommon' : 'common' }))],
+      ['Rohstoffe', RES_ORDER.map((r) => ({ k: r, name: RES[r].name, n: fmt(p.res[r]), icon: iconRes(r), desc: RES[r].desc, from: RES[r].from, use: uses(r), rar: r === 'algen' ? 'uncommon' : ['perlmutt', 'kupfer', 'salpeter'].includes(r) ? 'rare' : 'common' }))],
       ['Munition', AMMO_ORDER.map((a) => ({ k: `ammo-${a}`, name: AMMO_DEFS[a].name, n: a === 'iron' ? '∞' : fmt(p.ammo[a]), icon: iconAmmo(a), desc: `${AMMO_DEFS[a].desc}`, from: a === 'iron' ? 'Immer an Bord' : 'Labor, Beute', use: AMMO_DEFS[a].effect, dim: !p.research[a], rar: a === 'iron' ? 'common' : a === 'fire' ? 'uncommon' : 'rare' }))],
       ['Trophäen', Object.entries(TROPHIES).map(([k, t]) => ({ k, name: t.name, n: fmt(p.trophies[k] ?? 0), icon: iconTrophy(k), desc: t.desc, from: k === 'nebelmarke' ? 'Nebelfahrer (nachts)' : k === 'rostzahnsaebel' ? 'Kapitän Rostzahn (bei den Ruinen)' : k === 'bosskrone' ? 'Bosse der fernen Gewässer' : 'Seltene Beute, Elite-Gegner', use: k === 'nebelmarke' ? '10 Stück rufen das Irrlicht' : 'Sammlung', dim: !(p.trophies[k] > 0), rar: k === 'nebelmarke' || k === 'rostzahnsaebel' || k === 'bosskrone' ? 'legend' : 'epic' }))],
     ];
@@ -636,15 +646,17 @@ export class Menu {
   // --- Upgrade-Karte ---------------------------------------------------------
   private upCard(k: UpKey) {
     const d = UPGRADES[k], lvl = this.p.up[k], max = lvl >= d.max, c = max ? {} : upgradeCost(k, lvl);
-    const ok = !max && this.can(c) && this.d.inHarbor();
+    const need = max ? 0 : UP_REQ[lvl + 1], locked = this.p.level < need;
+    const ok = !max && !locked && this.can(c) && this.d.inHarbor();
     const now = computeStats(this.p);
     const cmp = max ? `<span class="cmp"><small>${UP_LABEL[k]}</small><b>${UP_SHOW[k](now)}</b></span>`
       : `<span class="cmp"><small>${UP_LABEL[k]}</small><b>${UP_SHOW[k](now)}</b><i>→</i><b class="nx">${UP_SHOW[k](computeStats({ ...this.p, up: { ...this.p.up, [k]: lvl + 1 } }))}</b></span>`;
     return `<div class="up card ${max ? 'max' : ''} ${ok ? 'can' : ''}">
       <div class="up-icon"><span class="up-lv">${lvl}</span>${iconUp(k)}</div>
       <div class="up-main"><h4>${d.name}</h4><p>${d.desc}</p>
-        <div class="pips">${Array.from({ length: d.max }, (_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}<span>${d.per} pro Stufe</span></div></div>
-      <div class="up-buy">${cmp}${max ? '<span class="maxed">Voll ausgebaut</span>' : `<div class="up-pay">${this.costChips(c)}<button class="btn-brass" data-act="up" data-k="${k}" ${ok ? '' : 'disabled'} ${this.harborLock()}>Ausbauen</button></div>`}</div>
+        <div class="pips">${Array.from({ length: d.max }, (_, i) => `<i class="${i < lvl ? 'on' : ''} ${i >= 5 ? 'r' : ''}"></i>`).join('')}<span>${lvl >= 5 && d.per2 ? d.per2 : d.per} pro Stufe</span></div>
+        ${lvl >= 4 && !max ? `<p class="rare-note">Ab Stufe 6: ${RES[d.rare].name} aus ${RES[d.rare].from.replace(/ \(.*\)/, '')}</p>` : ''}</div>
+      <div class="up-buy">${cmp}${max ? '<span class="maxed">Voll ausgebaut</span>' : `<div class="up-pay">${this.costChips(c)}<button class="btn-brass" data-act="up" data-k="${k}" ${ok ? '' : 'disabled'} ${this.harborLock()}>${locked ? `Ab Stufe ${need}` : 'Ausbauen'}</button></div>`}</div>
     </div>`;
   }
 
@@ -652,13 +664,13 @@ export class Menu {
   private vWerft() {
     const p = this.p;
     return `${this.banner('werft', 'Werft', 'Planken, Bleche und Tuch – und neue Schiffe, wenn die Stufe stimmt.')}
-      <div class="stack">${(['hull', 'armor', 'sails'] as UpKey[]).map((k) => this.upCard(k)).join('')}</div>
+      <div class="stack">${(['hull', 'armor', 'sails', 'pumps', 'salvage'] as UpKey[]).map((k) => this.upCard(k)).join('')}</div>
       ${this.head('Flotte', 'Wähle ein Schiff, um es anzusehen. Jedes hat eigene Werte, Kanonen und Kojen.')}
       ${this.showcase()}
       <div class="grid fleet">${SHIP_ORDER.map((k) => {
         const s = SHIPS[k], own = p.ships.includes(k), active = p.ship === k, picked = this.pickedShip() === k;
         const tag = s.retired ? '<span class="badge">Erinnerung</span>' : active ? '<span class="badge on">Aktiv</span>' : own ? '<span class="badge">Im Hafen</span>'
-          : k === 'irrlicht' ? `<span class="badge event">${p.trophies.nebelmarke ?? 0}/10 Marken</span>` : s.event ? '<span class="badge event">Event</span>' : p.level < s.level ? `<span class="badge lock">Ab Stufe ${s.level}</span>` : this.can(s.cost) ? '<span class="badge gold">Kaufbar</span>' : '<span class="badge lock">Zu teuer</span>';
+          : k === 'irrlicht' ? `<span class="badge event">${p.trophies.nebelmarke ?? 0}/10 Marken</span>` : s.event ? '<span class="badge event">Event</span>' : p.level < s.level ? `<span class="badge lock">Ab Stufe ${s.level}</span>` : this.canShip(s) ? '<span class="badge gold">Kaufbar</span>' : '<span class="badge lock">Zu teuer</span>';
         return `<button class="ship card ${active ? 'active' : ''} ${picked ? 'picked' : ''} ${k === 'irrlicht' ? 'ghost' : ''}" data-act="pick" data-k="${k}">
           <div class="ship-art" data-thumb="${k}">${shipProfile(k, SAILS[p.sail], own || active || !!s.event)}</div>
           <span class="ship-row"><b>${s.name}</b>${tag}</span><span class="role">${s.role}</span></button>`;
@@ -688,7 +700,8 @@ export class Menu {
     }
     else if (s.event) action = `<span class="badge event big">Nur aus dem Event «${s.event}»</span>`;
     else if (p.level < s.level) action = `<span class="badge lock big">Ab Stufe ${s.level} · du bist Stufe ${p.level}</span>`;
-    else action = `${this.costChips(s.cost)}<button class="btn-brass" data-act="buyship" data-k="${k}" ${this.can(s.cost) && this.d.inHarbor() ? '' : 'disabled'}>Kaufen</button>`;
+    else action = `${this.costChips(s.cost)}${this.trophyChips(s.trophies)}<button class="btn-brass" data-act="buyship" data-k="${k}" ${this.canShip(s) && this.d.inHarbor() ? '' : 'disabled'}>Kaufen</button>`;
+    if (s.trophies && !own && p.level >= s.level) action += `<span class="tagline">Herrscherkronen erbeutest du von den Bossen in Leuchtalgen-Meer, Rostsee und Schwefelgraben.</span>`;
     const row = (label: string, v: number, c: number, max: number, show: string, inv = false) => {
       const diff = inv ? c - v : v - c;
       return `<li><span>${label}</span><div class="cbar"><i style="width:${Math.min(100, (v / max) * 100)}%"></i><em style="left:${Math.min(100, (c / max) * 100)}%"></em></div><b>${show}</b>${!active && diff ? `<small class="${diff > 0 ? 'up' : 'dn'}">${diff > 0 ? '▲' : '▼'}</small>` : '<small></small>'}</li>`;
@@ -698,11 +711,11 @@ export class Menu {
       <div class="sc-info">
         <span class="kicker">${s.role}</span><h3>${s.name}</h3><p class="desc">${s.desc}</p>
         <ul class="cmp-list">
-          ${row('Rumpf', s.hp, cur.hp, 2600, fmt(s.hp))}
-          ${row('Tempo', s.speed, cur.speed, 22, `${s.speed} kn`)}
-          ${row('Feuerkraft', s.dmg, cur.dmg, 1.4, `×${s.dmg}`)}
-          ${row('Panzerung', s.armor, cur.armor, 0.2, `${Math.round(s.armor * 100)} %`)}
-          ${row('Kojen', s.slots, cur.slots, 6, String(s.slots))}
+          ${row('Rumpf', s.hp, cur.hp, 3600, fmt(s.hp))}
+          ${row('Tempo', s.speed, cur.speed, 24, `${s.speed} kn`)}
+          ${row('Feuerkraft', s.dmg, cur.dmg, 1.6, `×${s.dmg}`)}
+          ${row('Panzerung', s.armor, cur.armor, 0.25, `${Math.round(s.armor * 100)} %`)}
+          ${row('Kojen', s.slots, cur.slots, 7, String(s.slots))}
         </ul>
         <div class="sc-act">${action}</div>
       </div>
@@ -716,10 +729,10 @@ export class Menu {
     return `${this.banner('waffen', 'Waffenkammer', 'Mehr Wucht, schneller laden, weiter schiessen – und die Harpune schärfen.')}
       <div class="arm-hero card">
         <div class="arm-art">${iconUp('cannons')}</div>
-        <div class="lives">${live('Schaden pro Eisenkugel', String(Math.round(34 * st.dmgMul)))}${live('Breitseite (3 Kugeln)', String(Math.round(34 * 3 * st.dmgMul)))}${live('Nachladen', `${st.reload.toFixed(2)} s`)}${live('Reichweite', `${st.range} m`)}</div>
+        <div class="lives">${live('Schaden pro Eisenkugel', String(Math.round(34 * st.dmgMul)))}${live('Breitseite (3 Kugeln)', String(Math.round(34 * 3 * st.dmgMul)))}${live('Nachladen', `${st.reload.toFixed(2)} s`)}${live('Reichweite', `${st.range} m`)}${live('Volltreffer', `${Math.round(st.crit * 100)} %`)}</div>
       </div>
       <h4 class="sub">Breitseite</h4>
-      <div class="stack">${(['cannons', 'reload', 'range'] as UpKey[]).map((k) => this.upCard(k)).join('')}</div>
+      <div class="stack">${(['cannons', 'reload', 'range', 'powder'] as UpKey[]).map((k) => this.upCard(k)).join('')}</div>
       <div class="arm-hero card">
         <div class="arm-art">${iconUp('harpoonDmg')}</div>
         <div class="lives">${live('Harpune gegen Wesen', String(Math.round(120 * st.harpoonMul)))}${live('gegen Schiffe', String(Math.round(55 * st.harpoonMul)))}${live('Haltezeit', `${st.harpoonHold.toFixed(1)} s`)}${live('Abklingzeit', `${st.harpoonCd.toFixed(1)} s`)}</div>

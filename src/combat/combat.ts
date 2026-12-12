@@ -10,7 +10,7 @@ import { PlayerUnit, Enemy, Serpent, Jelly, Raider, Crab, EnemyCtx } from './uni
 import { zone } from '../world/zones';
 import { inSafe } from '../shared/rules';
 import { Unit, AmmoKind, DamageKind } from './types';
-import { Progress, Stats, computeStats, AMMO_DEFS, xpNext, EnemyKind, ResKey, ShipKey } from '../game/progress';
+import { Progress, Stats, computeStats, AMMO_DEFS, xpNext, EnemyKind, ResKey, ShipKey, RES, ZONE_RES } from '../game/progress';
 import { HARBOR, SHIP_SPAWN, RUIN_CRANE } from '../world/layout';
 import { rng } from '../noise';
 
@@ -453,8 +453,8 @@ export class Combat {
     // Rostkrebs: dicker Panzer – Säure frisst ihn auf, alles andere prallt teilweise ab
     if ((u as Enemy).kind === 'crab') n *= kind === 'acid' ? 1.6 : kind === 'burn' ? 1 : 0.6;
     if (from === this.player && u !== this.player) n *= this.beastMul(u);
-    // Volltreffer: jede zehnte Kugel trifft eine Schwachstelle
-    const crit = from === this.player && u !== this.player && kind !== 'burn' && this.R() < 0.1;
+    // Volltreffer: jede zehnte Kugel trifft eine Schwachstelle (Pulvermischung erhöht die Chance)
+    const crit = from === this.player && u !== this.player && kind !== 'burn' && this.R() < this.stats.crit;
     if (crit) n *= 1.6;
     n = Math.max(1, Math.round(n));
     if (u === this.player) {
@@ -578,6 +578,9 @@ export class Combat {
     const r = (a: number, b: number) => Math.round((a + this.R() * (b - a)) * this.stats.resMul);
     const res: Partial<Record<ResKey, number>> = e.kind === 'crab' ? { schrott: r(2, 4), kalk: r(1, 3) } : e.kind === 'worm' ? { schwefel: r(2, 4), algen: r(1, 2) } : e.kind === 'jelly' ? { algen: r(1, 2), salz: r(0, 1) }
       : e.kind === 'serpent' ? { kalk: r(1, 2), salz: r(0, 1) } : { schwefel: r(2, 3), schrott: r(2, 3), salz: r(0, 1) };
+    // seltener Rohstoff des Seegebiets (Perlmutt, Kupfer, Salpeter)
+    const rare = ZONE_RES[zone().id];
+    if (rare) res[rare] = (res[rare] ?? 0) + r(1, 3);
     if (special) for (const k of Object.keys(res) as ResKey[]) res[k] = (res[k] ?? 0) * 2 + 1 + (e.boss ? 3 : 0);
     const content: LootContent = {
       gold: Math.round(gold * this.stats.goldMul),
@@ -647,7 +650,7 @@ export class Combat {
     for (const [k, n] of Object.entries(c.res ?? {})) {
       if (!n) continue;
       this.prog.res[k as ResKey] += n;
-      const name = { schwefel: 'Schwefel', kalk: 'Kalk', salz: 'Salz', schrott: 'Schrott', algen: 'Algenextrakt' }[k];
+      const name = RES[k as ResKey]?.name ?? k;
       setTimeout(() => this.ev.number(x, y + 1.5, z, `+${n} ${name}`, 'info'), delay);
       delay += 250;
     }

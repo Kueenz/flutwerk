@@ -386,7 +386,7 @@ async function start(saved: Saved = {}) {
     net.flush(myState());
     const foe = (u as Enemy).foeId;
     const base = { side, ammo: combat.ammo, dmg: AMMO_DEFS[combat.ammo].dmg * combat.stats.dmgMul, range: combat.stats.range, reload: combat.stats.reload };
-    if (foe) net.send({ t: 'fire', ...base, foe, burn: combat.stats.burnTime, beast: combat.stats.beast[(u as Enemy).kind] ?? 1 });
+    if (foe) net.send({ t: 'fire', ...base, foe, burn: combat.stats.burnTime, beast: combat.stats.beast[(u as Enemy).kind] ?? 1, crit: combat.stats.crit });
     else net.send({ t: 'fire', ...base, target: (u as unknown as { netId: number }).netId });
   };
   combat.onNetHarpoon = (u) => {

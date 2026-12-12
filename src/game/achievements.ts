@@ -21,6 +21,12 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'nebel', name: 'Nebelbrecher', desc: 'Versenke den Nebelfahrer.', tier: 'gold', reward: 15, prog: (p) => [p.stats.ghosts ?? 0, 1] },
   { id: 'boss', name: 'Rostzahns Ende', desc: 'Versenke Kapitän Rostzahn.', tier: 'gold', reward: 20, prog: (p) => [p.stats.bosses ?? 0, 1] },
   { id: 'seebaer', name: 'Seebär', desc: 'Erreiche Stufe 10.', tier: 'gold', reward: 20, prog: (p) => [p.level, 10] },
+  { id: 'krebse', name: 'Scherenbrecher', desc: 'Besiege 15 Rostkrebse.', tier: 'silber', reward: 10, prog: (p) => [p.kills.crab ?? 0, 15] },
+  { id: 'wuermer', name: 'Säurefest', desc: 'Besiege 15 Säurewürmer.', tier: 'silber', reward: 12, prog: (p) => [p.kills.worm ?? 0, 15] },
+  { id: 'werft10', name: 'Meisterwerft', desc: 'Baue eine Werft- oder Waffenlinie auf Stufe 10 aus.', tier: 'gold', reward: 20, prog: (p) => [Math.max(...Object.values(p.up)), 10] },
+  { id: 'herrscher', name: 'Herrscherjäger', desc: 'Versenke 5 Bosse.', tier: 'gold', reward: 25, prog: (p) => [p.stats.bosses ?? 0, 5] },
+  { id: 'admiral', name: 'Flottenadmiral', desc: 'Besitze 8 Schiffe.', tier: 'gold', reward: 30, prog: (p) => [p.ships.length, 8] },
+  { id: 'legende', name: 'Legende der Flut', desc: 'Erreiche Stufe 20.', tier: 'gold', reward: 30, prog: (p) => [p.level, 20] },
 ];
 
 /** Neu erreichte Erfolge eintragen und zurückgeben */

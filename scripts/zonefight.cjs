@@ -9,7 +9,7 @@ const CASES = process.env.CASES ? process.env.CASES.split(',').map((c) => c.spli
   p.on('pageerror', (e) => errs.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 200)); });
   for (const [zone, kind] of CASES) {
-    await p.goto(`http://localhost:5173/?shot=1&hour=12&paused=1&ui=0&demo=1&zone=${zone}&fight=${kind}&quality=1`);
+    await p.goto(`http://localhost:5173/?shot=1&hour=12&paused=1&ui=0&demo=1&zone=${zone}&fight=${kind}&quality=1${process.env.SHIP ? `&ship=${process.env.SHIP}` : ""}`);
     await p.waitForFunction(() => window.__fw && window.__fw.ready, null, { timeout: 120000 });
     const r = await p.evaluate(async ([zone, kind]) => {
       const fw = window.__fw, c = fw.combat;

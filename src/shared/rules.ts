@@ -1,7 +1,7 @@
 // Gemeinsame Regeln für Client und Server (ohne three.js): Schiffsmasse, Hafen, Feuerwinkel, Vorhalt, Treffer.
 import { zone, ZoneDef } from '../world/zones';
 
-export type ShipKind = 'floss' | 'kutter' | 'schoner' | 'fregatte' | 'panzerbarke' | 'irrlicht';
+export type ShipKind = 'floss' | 'kutter' | 'schoner' | 'fregatte' | 'panzerbarke' | 'sturmvogel' | 'flutbrecher' | 'glimmerklipper' | 'irrlicht';
 export type ShotAmmo = 'iron' | 'fire' | 'acid' | 'lime' | 'frost';
 
 /** halbe Breite und halbe Länge je Schiffsklasse (B/2 und L/2 der 3D-Baupläne in world/ship.ts) */
@@ -11,6 +11,9 @@ export const SHIP_DIMS: Record<ShipKind, { hb: number; hl: number }> = {
   schoner: { hb: 2.0, hl: 6.75 },
   fregatte: { hb: 2.6, hl: 8.0 },
   panzerbarke: { hb: 2.8, hl: 7.25 },
+  sturmvogel: { hb: 2.15, hl: 7.5 },
+  flutbrecher: { hb: 3.0, hl: 9.0 },
+  glimmerklipper: { hb: 2.0, hl: 8.25 },
   irrlicht: { hb: 2.15, hl: 6.5 },
 };
 
@@ -67,4 +70,5 @@ export function lead(sx: number, sz: number, tx: number, tz: number, tvx: number
 /** Kanonen-Positionen entlang des Rumpfs je Klasse (lokal z) */
 export const CANNONS: Record<ShipKind, number[]> = {
   floss: [0.4], kutter: [-1.3, 0.9, 2.7], schoner: [-2.6, -0.1, 2.2], fregatte: [-2.3, -0.3, 1.7, 3.6], panzerbarke: [-1.9, -0.1, 1.9, 3.5], irrlicht: [-1.5, 0.8, 2.8],
+  sturmvogel: [-2.8, -0.9, 1.0, 2.9], flutbrecher: [-3.6, -1.6, 0.4, 2.4, 4.3], glimmerklipper: [-3.4, -1.2, 1.0, 3.2],
 };

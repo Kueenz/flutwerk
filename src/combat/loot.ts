@@ -1,11 +1,12 @@
 // Beute: treibende Kisten mit Gold, Brandkugeln und Glimmer. Wird wie Glimmer eingesammelt.
 import * as THREE from 'three';
+import type { ResKey } from '../game/progress';
 import { merge, box, cyl } from '../gfx/geo';
 import { flatMat } from '../gfx/materials';
 import { waveHeight } from '../gfx/waves';
 import { Particles, Billboards } from '../gfx/particles';
 
-export interface LootContent { gold: number; fire: number; glimmer: number; res?: Partial<Record<'schwefel' | 'kalk' | 'salz' | 'schrott' | 'algen', number>>; trophy?: string; trophyN?: number; tier?: 'elite' | 'ghost' | 'boss' }
+export interface LootContent { gold: number; fire: number; glimmer: number; res?: Partial<Record<ResKey, number>>; trophy?: string; trophyN?: number; tier?: 'elite' | 'ghost' | 'boss' }
 interface Drop { x: number; z: number; vx: number; vz: number; content: LootContent; big: boolean; life: number; pull: number; mesh: THREE.Mesh; ph: number; beam?: THREE.Mesh }
 
 export class Loot {

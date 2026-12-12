@@ -14,7 +14,7 @@ async function main() {
     await page.waitForFunction(() => window.__fw && window.__fw.ready, null, { timeout: 120000 });
     return page;
   };
-  const A = await open('Anna', 'demo=1&ship=fregatte&x=0&z=0');
+  const A = await open('Anna', 'demo=1&ship=' + (process.env.SHIP_A || 'fregatte') + '&x=0&z=0');
   const B = await open('Bruno', 'demo=1&ship=schoner&x=10&z=0');
   // warten, bis beide die Server-Gegner haben
   for (let i = 0; i < 40; i++) {

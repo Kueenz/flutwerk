@@ -49,6 +49,19 @@ export function iconRes(k: string) {
       <circle cx="32" cy="40" r="26" fill="url(#${g}g)"/>
       <rect x="27" y="8" width="10" height="8" rx="2" fill="#a0784a"/><path d="M26 16 H38 V26 Q50 32 48 46 Q46 58 32 58 Q18 58 16 46 Q14 32 26 26 Z" fill="#dff8ff" opacity=".35" stroke="#e8f8ff" stroke-width="2"/>
       <path d="M18 40 Q32 34 46 40 Q46 56 32 56 Q18 56 18 40 Z" fill="url(#${g})"/><circle cx="26" cy="46" r="2" fill="#fff" opacity=".7"/><circle cx="36" cy="50" r="1.4" fill="#fff" opacity=".6"/>`);
+    case 'perlmutt': return svg('0 0 64 64', `<defs><linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fdf6ff"/><stop offset=".35" stop-color="#c8e8ff"/><stop offset=".6" stop-color="#ffd8f0"/><stop offset="1" stop-color="#b8f0e0"/></linearGradient></defs>
+      <path d="M32 54 Q8 50 8 30 Q8 14 32 10 Q56 14 56 30 Q56 50 32 54 Z" fill="url(#${g})" stroke="#9ab8c8" stroke-width="1.5"/>
+      ${[0, 1, 2, 3, 4].map((i) => `<path d="M32 52 L${14 + i * 9} ${16 + Math.abs(2 - i) * 3}" stroke="#a8c0d0" stroke-width="1.2" opacity=".7"/>`).join('')}
+      <ellipse cx="24" cy="24" rx="6" ry="3" fill="#fff" opacity=".6"/>`);
+    case 'kupfer': return svg('0 0 64 64', `<defs><linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f0a070"/><stop offset=".55" stop-color="#c06a3a"/><stop offset="1" stop-color="#7a3a1a"/></linearGradient></defs>
+      <rect x="8" y="18" width="40" height="28" rx="3" fill="url(#${g})" transform="rotate(-10 28 32)"/>
+      <path d="M12 40 Q20 34 26 42 Q32 48 40 40" fill="#4ab89a" opacity=".75" transform="rotate(-10 28 32)"/>
+      <rect x="20" y="30" width="36" height="22" rx="3" fill="url(#${g})" stroke="#6a2e12" stroke-width="1.2"/>
+      <path d="M22 46 Q30 40 38 48 L50 50 L52 44 Q44 40 40 44" fill="#5ac8a8" opacity=".8"/>${[26, 34, 42, 50].map((x) => `<circle cx="${x}" cy="34" r="1.5" fill="#6a2e12"/>`).join('')}`);
+    case 'salpeter': return svg('0 0 64 64', `<defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d8dce8"/></linearGradient></defs>
+      <path d="M6 54 H58" stroke="#8a8478" stroke-width="3" stroke-linecap="round"/>
+      ${[[14, 54, 7, 26], [24, 54, 6, 38], [33, 54, 8, 30], [43, 54, 6, 22], [50, 54, 5, 32]].map(([x, y, w, h]) => `<path d="M${x - w / 2} ${y} L${x - w / 2} ${y - h + w} L${x} ${y - h} L${x + w / 2} ${y - h + w} L${x + w / 2} ${y} Z" fill="url(#${g})" stroke="#a8acb8" stroke-width="1"/>`).join('')}
+      <path d="M22 22 L24 18 M31 28 L34 25" stroke="#fff" stroke-width="1.5"/>`);
   }
   return '';
 }
@@ -105,6 +118,9 @@ export function iconUp(k: string) {
     harpoonDmg: `<path d="M10 54 L46 18" ${s}/><path d="M54 10 L42 14 L50 22 Z" fill="#f4ead2"/><path d="M40 24 L34 22 M40 24 L42 30" ${s}/>`,
     harpoonHold: `<path d="M8 40 Q20 20 32 40 T56 40" ${s}/><circle cx="8" cy="40" r="3" fill="#f4ead2"/><circle cx="56" cy="40" r="3" fill="#f4ead2"/>`,
     harpoonCd: `<circle cx="32" cy="34" r="20" ${s}/><path d="M32 22 V34 L40 40" ${s}/><path d="M26 8 H38" ${s}/>`,
+    pumps: `<path d="M20 56 V22 H38 V56" ${s}/><path d="M29 22 V10 H46" ${s}/><path d="M46 10 V16" ${s}/><path d="M38 34 H50 Q56 34 56 42 V48" ${s}/><path d="M53 52 q3 4 0 6 q-3 -2 0 -6" fill="#f4ead2"/>`,
+    salvage: `<path d="M8 14 Q32 26 56 14" ${s}/><path d="M10 16 L18 52 H46 L54 16" ${s}/><path d="M14 30 H50 M16 42 H48 M24 18 L26 52 M32 20 V52 M40 18 L38 52" stroke="#f4ead2" stroke-width="1.6" fill="none"/>`,
+    powder: `<path d="M22 14 H42 L46 22 Q54 30 52 44 Q48 56 32 56 Q16 56 12 44 Q10 30 18 22 Z" ${s}/><path d="M26 8 H38 V14 H26 Z" ${s}/><path d="M24 40 l4 -6 l4 6 l4 -6 l4 6" ${s}/>`,
   };
   return svg('0 0 64 64', m[k] ?? '');
 }
@@ -196,12 +212,12 @@ export function crest(color: string, color2: string, sym: Sym, small = false) {
 // ------------------------------------------------------------ Schiffsprofil
 export function shipProfile(key: ShipKey, sail: SailDef, owned = true, raider = false) {
   const g = id('s');
-  const p = { floss: [0.55, 1], kutter: [0.8, 2], schoner: [0.92, 2], fregatte: [1.05, 3], panzerbarke: [1.12, 3], irrlicht: [0.95, 2] }[key] as [number, number];
+  const p = { floss: [0.55, 1], kutter: [0.8, 2], schoner: [0.92, 2], fregatte: [1.05, 3], panzerbarke: [1.12, 3], sturmvogel: [1.02, 3], flutbrecher: [1.25, 3], glimmerklipper: [1.12, 3], irrlicht: [0.95, 2] }[key] as [number, number];
   const [len, masts] = p;
   const W = 320, cx = 160, wl = 120;
   const half = 120 * len;
   const ghost = key === 'irrlicht';
-  const armored = key === 'panzerbarke';
+  const armored = key === 'panzerbarke' || key === 'flutbrecher';
   const hullC = ghost ? '#6fe8ff' : armored ? '#4a5058' : raider ? '#4a2e20' : '#7b4b2a';
   const stripe = ghost ? '#c8fbff' : raider ? '#8a2a20' : '#2e8b88';
   const sTop = raider ? '#c47a58' : ghost ? '#c8fbff' : sail.top, sBot = raider ? '#8f4c38' : ghost ? '#6fe8ff' : sail.bottom;
@@ -229,7 +245,7 @@ export function shipProfile(key: ShipKey, sail: SailDef, owned = true, raider = 
     if (i === 0) rig += `<path d="M${mx} ${top} l-22 6 l22 6 Z" fill="${raider ? '#1e1614' : '#2a8a87'}"/>`;
   });
   if (key === 'floss') rig = `<path d="M${cx} ${wl - 8} V${wl - 70}" stroke="#5a3a22" stroke-width="3"/><path d="M${cx} ${wl - 66} Q${cx + 34} ${wl - 44} ${cx} ${wl - 16} Z" fill="url(#${g})"/>`;
-  const glow = ghost ? `<ellipse cx="${cx}" cy="${wl - 40}" rx="${half + 30}" ry="70" fill="#6fe8ff" opacity=".12"/>` : '';
+  const glow = ghost ? `<ellipse cx="${cx}" cy="${wl - 40}" rx="${half + 30}" ry="70" fill="#6fe8ff" opacity=".12"/>` : key === 'glimmerklipper' ? `<ellipse cx="${cx}" cy="${wl - 50}" rx="${half + 20}" ry="80" fill="#6fffe0" opacity=".16"/>${Array.from({ length: 6 }, (_, i) => `<path d="M${x0 + 30 + i * (half * 2 - 60) / 5} ${wl + 2} l4 -7 l4 7 l-4 7 Z" fill="#6fffe0"/>`).join('')}` : '';
   return svg(`0 0 ${W} 150`, `<defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sTop}"/><stop offset="1" stop-color="${sBot}"/></linearGradient>
     <linearGradient id="${g}w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fb7b0" stop-opacity=".9"/><stop offset="1" stop-color="#0d4a72" stop-opacity="0"/></linearGradient></defs>
     ${glow}<g ${owned ? '' : 'opacity=".38" style="filter:grayscale(1)"'}>${rig}${hull}</g>

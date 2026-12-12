@@ -26,7 +26,7 @@ export type ClientMsg =
   | { t: 'info'; info: PlayerInfo }
   | ({ t: 'st' } & PlayerState)
   /** target = Spieler-ID, foe = Gegner-ID (eins von beiden) */
-  | { t: 'fire'; side: number; target?: number; foe?: number; ammo: ShotAmmo; dmg: number; range: number; reload: number; burn?: number; beast?: number }
+  | { t: 'fire'; side: number; target?: number; foe?: number; ammo: ShotAmmo; dmg: number; range: number; reload: number; burn?: number; beast?: number; crit?: number }
   | { t: 'harpoon'; target?: number; foe?: number; dmg: number; hold: number }
   | { t: 'sunk'; by: number | null }
   | { t: 'chat'; text: string }
@@ -61,5 +61,5 @@ export const bounty = (level: number) => ({ gold: 80 + level * 25, xp: 60 + leve
 export type FoeKind = 'jelly' | 'serpent' | 'raider' | 'crab' | 'worm';
 export const FOE_CODE: Record<FoeKind, number> = { jelly: 0, serpent: 1, raider: 2, crab: 3, worm: 4 };
 export const FOE_KIND: FoeKind[] = ['jelly', 'serpent', 'raider', 'crab', 'worm'];
-export const DESIGN_LIST: ShipKind[] = ['floss', 'kutter', 'schoner', 'fregatte', 'panzerbarke', 'irrlicht'];
+export const DESIGN_LIST: ShipKind[] = ['floss', 'kutter', 'schoner', 'fregatte', 'panzerbarke', 'irrlicht', 'sturmvogel', 'flutbrecher', 'glimmerklipper'];
 export const FoeFlag = { alive: 1, elite: 2, ghost: 4, boss: 8, warn: 16, lunge: 32, burn: 64, escort: 128, starboard: 256 } as const;
