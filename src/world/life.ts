@@ -4,6 +4,7 @@ import { box, cyl, merge, ico, paint, place } from '../gfx/geo';
 import { Particles, Billboards } from '../gfx/particles';
 import { rng } from '../noise';
 import { WRECK, TOWERS } from './layout';
+import { zone } from './zones';
 import { flatMat } from '../gfx/materials';
 import { smallBoat } from './ship';
 import { waveHeight } from '../gfx/waves';
@@ -71,7 +72,8 @@ export class Life {
       [[-30, 60], [20, 50], [40, 10], [10, -20], [-25, 0]],
       [[60, 40], [100, 70], [150, 62], [95, -10], [50, 0]],
     ];
-    routes.forEach((r, i) => {
+    // Fischerboote gibt es nur rund um Ankerstadt
+    (zone().id === 'bucht' ? routes : []).forEach((r, i) => {
       const g = smallBoat(i ? '#e3b13c' : '#e0704f', 40 + i, true);
       this.group.add(g);
       const path = r.map(([x, z]) => new THREE.Vector2(x, z));
@@ -109,7 +111,7 @@ export class Life {
     const barrel = merge([cyl(0.38, 0.38, 1.0, 10, '#7a5230', {}, 0.08), cyl(0.4, 0.4, 0.07, 10, '#2b2e33', { y: 0.3 }, 0), cyl(0.4, 0.4, 0.07, 10, '#2b2e33', { y: -0.3 }, 0)]);
     const plank = box(2.6, 0.14, 0.45, '#8a6a48', {}, 0.1);
     const crate = merge([box(0.9, 0.9, 0.9, '#a07a4a', {}, 0.06), box(0.95, 0.12, 0.95, '#7a5a34', { y: 0.2 }, 0)]);
-    const centers = [{ x: WRECK.x, z: WRECK.z, r: 16, n: 9 }, ...TOWERS.slice(0, 5).map((t) => ({ x: t.x, z: t.z, r: 14, n: 3 }))];
+    const centers = zone().id === 'bucht' ? [{ x: WRECK.x, z: WRECK.z, r: 16, n: 9 }, ...TOWERS.slice(0, 5).map((t) => ({ x: t.x, z: t.z, r: 14, n: 3 }))] : zone().debris;
     const kinds = [barrel, plank, crate];
     const lists: { x: number; z: number; ph: number; rot: number; s: number }[][] = [[], [], []];
     for (const c of centers) {

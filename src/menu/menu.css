@@ -296,6 +296,9 @@ details p { font-size: 14px; color: var(--paper); }
 .zone { border-left: 4px solid var(--zc); }
 .zone-top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .zone.locked { opacity: 0.75; }
+.zone { display: flex; flex-direction: column; }
+.zone-act { margin-top: auto; padding-top: 10px; display: flex; justify-content: flex-end; }
+.zone.here { box-shadow: 0 0 0 2px var(--zc), 0 0 24px color-mix(in srgb, var(--zc) 35%, transparent); }
 .evcard { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 18px; align-items: center; overflow: hidden; background: linear-gradient(120deg, rgba(10, 26, 48, 0.9), rgba(30, 60, 90, 0.6)); border-color: rgba(111, 232, 255, 0.4); }
 .event-art { height: 180px; border-radius: 12px; overflow: hidden; background: radial-gradient(circle at 50% 60%, #1a3a5a, #050c18); }
 .event-art svg { width: 100%; height: 100%; animation: ghost 3.5s ease-in-out infinite; }

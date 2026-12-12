@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { rng, fbm } from '../noise';
 import { Heightmap } from './heightmap';
-import { ISLANDS, HARBOR } from './layout';
+import { zone } from './zones';
 import { paint, place, merge, cyl, ico } from '../gfx/geo';
 import { flatMat } from '../gfx/materials';
 
@@ -109,8 +109,10 @@ export function buildVegetation(hm: Heightmap, exclude: (x: number, z: number) =
     const dz = hm.heightAt(x, z + e) - hm.heightAt(x, z - e);
     return Math.hypot(dx, dz) / (2 * e);
   };
-  for (const is of ISLANDS) {
-    const tries = Math.floor(is.r * is.r * 0.32);
+  const zn = zone();
+  const karg = zn.veg === 'karg';
+  for (const is of zn.islands) {
+    const tries = Math.floor(is.r * is.r * (karg ? 0.12 : 0.32));
     for (let n = 0; n < tries; n++) {
       const ang = R() * Math.PI * 2, rad = Math.sqrt(R()) * is.r * 1.25;
       const x = is.x + Math.cos(ang) * rad, z = is.z + Math.sin(ang) * rad;
@@ -120,6 +122,8 @@ export function buildVegetation(hm: Heightmap, exclude: (x: number, z: number) =
       const grove = fbm(x * 0.03, z * 0.03, 3, 21);
       const spot = { x, y: h - 0.1, z, s: 0.8 + R() * 0.45, r: R() * Math.PI * 2 };
       if (sl > 0.75) { if (R() < 0.35) rocks.push({ ...spot, s: 0.8 + R() * 1.6 }); continue; }
+      // karge Inseln (Rostsee, Schwefelgraben): nur Felsen und dürres Gebüsch
+      if (karg) { if (R() < 0.5) rocks.push({ ...spot, s: 0.7 + R() * 1.8 }); else if (R() < 0.5) bushes.push(spot); continue; }
       if (h < 3.2) { if (R() < 0.55 + grove * 0.4) palms.push(spot); else if (R() < 0.25) bushes.push(spot); }
       else if (grove > -0.05) { if (R() < 0.7) trees.push(spot); else if (R() < 0.5) palms.push(spot); }
       else if (R() < 0.3) bushes.push(spot);
@@ -164,5 +168,7 @@ export function buildVegetation(hm: Heightmap, exclude: (x: number, z: number) =
 // Einzelne Palme für den Hafen
 export const makePalm = palmGeometry;
 export { place };
-export const harborExclude = (x: number, z: number) =>
-  x > -128 && x < -40 && z > -22 && z < 62 && Math.hypot(x - HARBOR.x, z - HARBOR.z) < 70;
+export const harborExclude = (x: number, z: number) => {
+  const H = zone().harbor;
+  return !!H && x > -128 && x < -40 && z > -22 && z < 62 && Math.hypot(x - H.x, z - H.z) < 70;
+};

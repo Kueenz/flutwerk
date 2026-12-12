@@ -8,6 +8,7 @@ import { iconGold, iconGlimmer, iconRes, iconAmmo, iconTrophy, iconUp, portrait,
 import { ShipPreview } from './preview';
 import { ACHIEVEMENTS } from '../game/achievements';
 import { Quest, QuestKind, QuestReward, makeQuest, questDone } from '../game/quests';
+import { zone } from '../world/zones';
 
 // Was ein Ausbau an den Werten ändert: Anzeige «jetzt → danach»
 const UP_SHOW: Record<UpKey, (s: Stats) => string> = {
@@ -27,6 +28,10 @@ export interface MenuDeps {
   toast(t: string): void;
   onOpenChange(open: boolean): void;
   quest(k: QuestKind, n: number): void;
+  /** in ein anderes Seegebiet reisen */
+  travel(id: string): void;
+  /** aktuelles Seegebiet */
+  zoneId: string;
   grant(r: QuestReward): void;
 }
 
@@ -61,6 +66,9 @@ const CHEM: Record<string, [string, string]> = {
   quallenkern: ['Luciferin + O₂ → Licht', 'Biolumineszenz: Das Enzym Luciferase gibt die Energie als Licht ab.'],
   plundererflagge: ['Fe₂O₃', 'Rostrotes Pigment – Hämatit, eines der ältesten Farbmittel der Welt.'],
   rostzahnsaebel: ['4 Fe + 3 O₂ + n H₂O → 2 Fe₂O₃·nH₂O', 'Rost: Eisen oxidiert in feuchter, salziger Luft – die Klinge ist mehr Rost als Stahl.'],
+  krebsschere: ['CaCO₃ + Chitin', 'Kalkpanzer mit Chitin verstärkt – Säure löst ihn: CaCO₃ + 2 H⁺ → Ca²⁺ + H₂O + CO₂.'],
+  saeuredruese: ['H₂SO₄ (verd.)', 'Der Wurm frisst Schwefelbakterien – die oxidieren H₂S zu Schwefelsäure, die er in der Drüse sammelt.'],
+  bosskrone: ['Au + Cu', 'Rotgold: Kupfer macht Gold härter und färbt es rötlich – ideal für eine Krone, die Kämpfe übersteht.'],
   nebelmarke: ['P₂H₄ + PH₃', 'Selbstentzündliche Phosphorwasserstoffe – die Chemie hinter Irrlichtern.'],
   glimmer: ['?', 'Niemand weiss genau, woraus Glimmer bestehen. Prof. Q arbeitet daran.'],
   gold: ['Au', 'Edel: reagiert kaum mit Sauerstoff, deshalb glänzt es auch nach Jahren im Meer.'],
@@ -71,6 +79,9 @@ const TROPHIES: Record<string, { name: string; desc: string }> = {
   quallenkern: { name: 'Quallenkern', desc: 'Pulsiert noch leise. Enthält Luciferin, den Stoff, der Quallen leuchten lässt.' },
   plundererflagge: { name: 'Plündererflagge', desc: 'Schwarzes Tuch, rote Sägezähne. Beweis eines gewonnenen Gefechts.' },
   rostzahnsaebel: { name: 'Rostzahns Säbel', desc: 'Schartig, rostig, gefürchtet. Wer ihn besitzt, hat den Schrecken der Bucht versenkt.' },
+  krebsschere: { name: 'Krebsschere', desc: 'Schwer wie ein Anker. Die Schere eines Rostkrebses – Rost und Kalk sind darin zusammengewachsen.' },
+  saeuredruese: { name: 'Säuredrüse', desc: 'Prall gefüllt und warm. Vorsicht beim Anfassen – sie ätzt noch.' },
+  bosskrone: { name: 'Herrscherkrone', desc: 'Jeder Herrscher der fernen Gewässer trägt eine. Nur wer ihn versenkt, nimmt sie mit.' },
   nebelmarke: { name: 'Nebelmarke', desc: 'Kühl und leicht wie Dunst. Der Nebelfahrer lässt sie fallen, wenn er zerfällt. Zehn davon rufen das Irrlicht an deinen Steg.' },
 };
 const BEASTS = [
@@ -86,18 +97,24 @@ const BEASTS = [
     t1: 'Schrottschiffe mit rostroten Segeln. Umkreisen ihr Ziel und zeigen ihm die Breitseite.',
     t2: 'Säurekugeln machen ihre Panzerbleche mürbe. Wer eng wendet, weicht ihren Salven aus.',
     t3: 'Ihre Segel sind mit Eisenoxid (Rost, Fe₂O₃) gefärbt – billig, wetterfest und weithin sichtbar.' },
+  { kind: 'crab', name: 'Rostkrebs', level: 4, zone: 'Rostsee, Schwefelgraben',
+    t1: 'Läuft schnell auf dich zu, hebt die Scheren kurz an – dann kneift er zu. Wer im richtigen Moment abdreht, entkommt.',
+    t2: 'Eisenkugeln prallen am Panzer ab. Säure frisst sich hindurch: über anderthalbfacher Schaden.',
+    t3: 'Der Panzer ist Calciumcarbonat mit eingelagertem Eisenoxid. Säure löst Kalk unter Aufschäumen: CaCO₃ + 2 H⁺ → Ca²⁺ + H₂O + CO₂↑.' },
+  { kind: 'worm', name: 'Säurewurm', level: 6, zone: 'Schwefelgraben',
+    t1: 'Hält Abstand und spuckt ätzende Säure. Kommst du zu nah, beisst er zu. Fahr auf ihn zu, statt ihn zu umkreisen.',
+    t2: 'Kalkkugeln neutralisieren seine Säure – und treffen ihn schwer. Frost bremst ihn aus.',
+    t3: 'Neutralisation: Ca(OH)₂ + H₂SO₄ → CaSO₄ + 2 H₂O. Aus Säure und Lauge entstehen Gips und Wasser – darum hilft Kalk.' },
 ];
 const LOCKED_BEASTS = [
-  { kind: 'crab', name: 'Rostkrebs', zone: 'Rostsee · ab Stufe 6' },
-  { kind: 'worm', name: 'Säurewurm', zone: 'Schwefelgraben · ab Stufe 10' },
   { kind: 'kraken', name: 'Mutter der Tiefe', zone: 'Der Abgrund · Weltboss' },
 ];
 const ZONES: (ZoneInfo & { pvp: string; foes: string; chem: string })[] = [
   { id: 'anker', name: 'Ankerstadt', x: 170, y: 250, r: 55, color: '#3fb7b0', danger: 'Sicher', level: 1, open: true, pvp: 'Kein PvP', foes: 'Händler, Werft, Labor', chem: '–' },
-  { id: 'delta', name: 'Startbucht', x: 320, y: 200, r: 75, color: '#62b07a', danger: 'Niedrig', level: 1, open: true, pvp: 'Neulingsschutz bis Stufe 10', foes: 'Leuchtquallen, Schlammaale, Plünderer', chem: 'Brackwasser: Salz trifft Süss' },
-  { id: 'leucht', name: 'Leuchtalgen-Meer', x: 470, y: 120, r: 70, color: '#4a7aff', danger: 'Mittel', level: 4, open: false, pvp: 'Offen', foes: 'Quallenschwärme, Glimmer-Schwärme', chem: 'Biolumineszenz' },
-  { id: 'rost', name: 'Rostsee', x: 560, y: 290, r: 70, color: '#c2562f', danger: 'Mittel bis hoch', level: 6, open: false, pvp: 'Offen', foes: 'Rostkrebse, alte Drohnen', chem: 'Eisenoxid, Korrosion' },
-  { id: 'schwefel', name: 'Schwefelgraben', x: 420, y: 390, r: 60, color: '#e0b02a', danger: 'Hoch · gesetzlos', level: 10, open: false, pvp: 'Offen, kein Schutz', foes: 'Säurewürmer, Kraken', chem: 'Säure, pH-Wert' },
+  { id: 'delta', name: 'Startbucht', x: 320, y: 200, r: 75, color: '#62b07a', danger: 'Niedrig', level: 1, open: true, pvp: 'Offen (Neulingsschutz bis Stufe 3)', foes: 'Leuchtquallen, Schlammaale, Plünderer', chem: 'Brackwasser: Salz trifft Süss' },
+  { id: 'leucht', name: 'Leuchtalgen-Meer', x: 470, y: 120, r: 70, color: '#4a7aff', danger: 'Mittel', level: 4, open: false, pvp: 'Offen', foes: 'Quallenschwärme, Plünderer · Boss: Admiralin Nesselfang', chem: 'Biolumineszenz' },
+  { id: 'rost', name: 'Rostsee', x: 560, y: 290, r: 70, color: '#c2562f', danger: 'Mittel bis hoch', level: 6, open: false, pvp: 'Offen', foes: 'Rostkrebse, Plünderer-Flotten · Boss: Der Schrottkönig', chem: 'Eisenoxid, Korrosion' },
+  { id: 'schwefel', name: 'Schwefelgraben', x: 420, y: 390, r: 60, color: '#e0b02a', danger: 'Hoch · gesetzlos', level: 10, open: false, pvp: 'Offen, kein Schutz', foes: 'Säurewürmer, Rostkrebse, schwere Plünderer · Boss: Die Schwefelhexe', chem: 'Säure, pH-Wert' },
   { id: 'abgrund', name: 'Der Abgrund', x: 660, y: 140, r: 58, color: '#5a2a8a', danger: 'Endgame', level: 15, open: false, pvp: 'Offen, kein Schutz', foes: 'Bosse, Tiefseewesen', chem: 'Druck, Kälte, Dunkelheit' },
 ];
 const MEMBERS = [['Kapitänin Rhea', 'Admiralin', 1], ['Torge Salzbart', 'Offizier', 1], ['Mila Funkenflug', 'Offizierin', 0], ['Jasper Dunst', 'Matrose', 1], ['Ylva Tang', 'Matrosin', 0], ['Okko Wellenreiter', 'Matrose', 1], ['Nele Kompass', 'Rekrutin', 0]] as const;
@@ -190,7 +207,7 @@ export class Menu {
       return `<span class="cchip ${own >= (n as number) ? '' : 'short'}" title="${k === 'gold' ? 'Gold' : k === 'glimmer' ? 'Glimmer' : RES[k as ResKey].name}: ${fmt(own)} vorhanden">${icon}${fmt(n as number)}</span>`;
     }).join('')}</span>`;
   }
-  private harborLock() { return this.d.inHarbor() ? '' : 'disabled title="Nur im Hafen von Ankerstadt"'; }
+  private harborLock() { return this.d.inHarbor() ? '' : `disabled title="Nur im sicheren Hafen (${zone().port})"`; }
   private origin: DOMRect | null = null;
   private lastKey = '';
   private done(msg: string, snd = 'coin', burst: 'coin' | 'spark' | 'none' = 'coin') {
@@ -268,6 +285,7 @@ export class Menu {
     this.lastKey = k;
     switch (act) {
       case 'close': this.close(); return;
+      case 'travel': this.close(); this.d.travel(k); return;
       case 'settings': {
         const box = this.root.querySelector('#mSet') as HTMLElement;
         box.hidden = !box.hidden;
@@ -405,7 +423,7 @@ export class Menu {
     const g = this.guildInfo();
     (this.root.querySelector('#mCrest') as HTMLElement).innerHTML = g ? crest(g.color, g.color2, g.symbol, true) : crest('#1f8a87', '#f4ead2', 'wave', true);
     (this.root.querySelector('#mWhere') as HTMLElement).innerHTML = this.d.inHarbor()
-      ? '<span class="dot ok"></span>Im Hafen von Ankerstadt – Werft, Labor und Kneipe sind offen'
+      ? `<span class="dot ok"></span>${zone().harbor ? 'Im Hafen von Ankerstadt' : `Am ${zone().port}`} – Werft, Labor und Kneipe sind offen`
       : '<span class="dot sea"></span>Auf See – Ausbauen und Anheuern nur im Hafen';
     const purse = this.root.querySelector('#mPurse') as HTMLElement;
     if (!purse.firstChild) purse.innerHTML = `<span class="purse-i" title="Gold">${iconGold()}<b id="mGold"></b></span><span class="purse-i" title="Glimmer">${iconGlimmer()}<b id="mGlim"></b></span>`;
@@ -424,7 +442,7 @@ export class Menu {
     const view = { kapitaen: () => this.vKapitaen(), auftraege: () => this.vAuftraege(), laderaum: () => this.vLaderaum(), werft: () => this.vWerft(), waffen: () => this.vWaffen(), labor: () => this.vLabor(),
       crew: () => this.vCrew(), gilde: () => this.vGilde(), bestiarium: () => this.vBestiarium(), karte: () => this.vKarte() }[this.tab];
     const harborBanner = !this.d.inHarbor() && ['werft', 'waffen', 'labor', 'crew'].includes(this.tab)
-      ? `<div class="banner sea"><span>Du bist auf See. Ausbauen, Forschen, Herstellen und Anheuern geht nur im Hafen von Ankerstadt.</span><button class="btn-brass" data-act="harbor">Kurs auf Ankerstadt</button></div>` : '';
+      ? `<div class="banner sea"><span>Du bist auf See. Ausbauen, Forschen, Herstellen und Anheuern geht nur ${zone().harbor ? 'im Hafen von Ankerstadt' : `am ${zone().port}`}.</span><button class="btn-brass" data-act="harbor">${zone().harbor ? 'Kurs auf Ankerstadt' : 'Kurs auf den Ankerplatz'}</button></div>` : '';
     this.body.innerHTML = `<div class="m-view">${harborBanner}${view()}</div>`;
     this.mountPreview();
     this.fillThumbs();
@@ -595,7 +613,7 @@ export class Menu {
       ]],
       ['Rohstoffe', RES_ORDER.map((r) => ({ k: r, name: RES[r].name, n: fmt(p.res[r]), icon: iconRes(r), desc: RES[r].desc, from: RES[r].from, use: uses(r), rar: r === 'algen' ? 'uncommon' : 'common' }))],
       ['Munition', AMMO_ORDER.map((a) => ({ k: `ammo-${a}`, name: AMMO_DEFS[a].name, n: a === 'iron' ? '∞' : fmt(p.ammo[a]), icon: iconAmmo(a), desc: `${AMMO_DEFS[a].desc}`, from: a === 'iron' ? 'Immer an Bord' : 'Labor, Beute', use: AMMO_DEFS[a].effect, dim: !p.research[a], rar: a === 'iron' ? 'common' : a === 'fire' ? 'uncommon' : 'rare' }))],
-      ['Trophäen', Object.entries(TROPHIES).map(([k, t]) => ({ k, name: t.name, n: fmt(p.trophies[k] ?? 0), icon: iconTrophy(k), desc: t.desc, from: k === 'nebelmarke' ? 'Nebelfahrer (nachts)' : k === 'rostzahnsaebel' ? 'Kapitän Rostzahn (bei den Ruinen)' : 'Seltene Beute, Elite-Gegner', use: k === 'nebelmarke' ? '10 Stück rufen das Irrlicht' : 'Sammlung', dim: !(p.trophies[k] > 0), rar: k === 'nebelmarke' || k === 'rostzahnsaebel' ? 'legend' : 'epic' }))],
+      ['Trophäen', Object.entries(TROPHIES).map(([k, t]) => ({ k, name: t.name, n: fmt(p.trophies[k] ?? 0), icon: iconTrophy(k), desc: t.desc, from: k === 'nebelmarke' ? 'Nebelfahrer (nachts)' : k === 'rostzahnsaebel' ? 'Kapitän Rostzahn (bei den Ruinen)' : k === 'bosskrone' ? 'Bosse der fernen Gewässer' : 'Seltene Beute, Elite-Gegner', use: k === 'nebelmarke' ? '10 Stück rufen das Irrlicht' : 'Sammlung', dim: !(p.trophies[k] > 0), rar: k === 'nebelmarke' || k === 'rostzahnsaebel' || k === 'bosskrone' ? 'legend' : 'epic' }))],
     ];
     const all = groups.flatMap(([, l]) => l);
     const sel = all.find((x) => x.k === this.sel) ?? all[0];
@@ -854,10 +872,21 @@ export class Menu {
     const ms = next.getTime() - now.getTime();
     const dd = Math.floor(ms / 864e5), hh = Math.floor((ms % 864e5) / 36e5);
     return `${this.banner('karte', 'Seekarte', 'Die Welt nach der Grossen Flut. Neue Zonen öffnen sich mit deiner Stufe und den nächsten Meilensteinen.')}
-      <div class="wchart card">${worldChart(ZONES)}</div>
-      <div class="grid zones">${ZONES.map((z) => `<div class="zone card ${z.open ? '' : 'locked'}" style="--zc:${z.color}">
-          <div class="zone-top"><h4>${z.name}</h4><span class="badge ${z.open ? 'on' : 'lock'}">${z.open ? z.danger : `Ab Stufe ${z.level}`}</span></div>
-          <dl><dt>PvP</dt><dd>${z.pvp}</dd><dt>Gegner</dt><dd>${z.foes}</dd><dt>Chemie</dt><dd>${z.chem}</dd></dl></div>`).join('')}</div>
+      <div class="wchart card">${worldChart(ZONES.map((z) => ({ ...z, open: z.id !== 'abgrund' && p.level >= z.level })))}</div>
+      <div class="grid zones">${ZONES.map((z) => {
+        // Kartenbereich → bereisbares Seegebiet (Ankerstadt und Startbucht liegen auf derselben Karte)
+        const world = z.id === 'anker' || z.id === 'delta' ? 'bucht' : z.id === 'abgrund' ? null : z.id;
+        const here = world === this.d.zoneId;
+        const open = !!world && p.level >= z.level;
+        const act = !world ? '<span class="badge lock">Kommt bald</span>'
+          : here ? '<span class="badge on">Du bist hier</span>'
+          : open ? `<button class="btn-brass" data-act="travel" data-k="${world}">Segel setzen</button>`
+          : `<span class="badge lock">Ab Stufe ${z.level}</span>`;
+        return `<div class="zone card ${open ? '' : 'locked'} ${here ? 'here' : ''}" style="--zc:${z.color}">
+          <div class="zone-top"><h4>${z.name}</h4><span class="badge ${open ? 'on' : 'lock'}">${open ? z.danger : `Ab Stufe ${z.level}`}</span></div>
+          <dl><dt>PvP</dt><dd>${z.pvp}</dd><dt>Gegner</dt><dd>${z.foes}</dd><dt>Chemie</dt><dd>${z.chem}</dd></dl>
+          <div class="zone-act">${act}</div></div>`;
+      }).join('')}</div>
       ${this.head('Events', 'Zeitlich begrenzt – wer dabei ist, bekommt Seltenes.')}
       <div class="evcard card">
         <div class="event-art" data-thumb="irrlicht">${shipProfile('irrlicht', SAILS.klassisch, true)}</div>

@@ -6,7 +6,7 @@ export type ResKey = 'schwefel' | 'kalk' | 'salz' | 'schrott' | 'algen';
 export type AmmoKey = 'iron' | 'fire' | 'acid' | 'lime' | 'frost';
 export type UpKey = 'hull' | 'armor' | 'sails' | 'cannons' | 'reload' | 'range' | 'harpoonDmg' | 'harpoonHold' | 'harpoonCd';
 export type ShipKey = 'floss' | 'kutter' | 'schoner' | 'fregatte' | 'panzerbarke' | 'irrlicht';
-export type EnemyKind = 'jelly' | 'serpent' | 'raider';
+export type EnemyKind = 'jelly' | 'serpent' | 'raider' | 'crab' | 'worm';
 export type Cost = Partial<Record<ResKey | 'gold' | 'glimmer', number>>;
 
 export const RES: Record<ResKey, { name: string; desc: string; from: string }> = {
@@ -127,11 +127,15 @@ export interface Progress {
   gq: number;
   ownGuild: { name: string; tag: string; color: string; color2: string; symbol: Sym } | null;
   kills: Record<EnemyKind, number>;
+  /** aktuelles Seegebiet (world/zones.ts) */
+  zone: string;
   trophies: Record<string, number>;
   stats: { goldEarned: number; shotsFired: number; hits: number; sunk: number; crafted: number; ghosts: number; elites: number; bosses: number; glimmer: number; crits: number };
   achievements: string[];
   /** offene Aufträge vom Kopfgeld-Brett */
   quests: Quest[]; questN: number; questsDone: number;
+  /** eingesammelte Glimmer (Kristalle) */
+  glimmer: number;
 }
 
 export function newProgress(): Progress {
@@ -144,11 +148,12 @@ export function newProgress(): Progress {
     ships: ['floss', 'kutter'], ship: 'kutter',
     sails: ['klassisch'], sail: 'klassisch',
     crew: [], talents: [], guild: null, ownGuild: null, gq: 0,
-    kills: { jelly: 0, serpent: 0, raider: 0 },
+    kills: { jelly: 0, serpent: 0, raider: 0, crab: 0, worm: 0 },
+    zone: 'bucht',
     trophies: {},
     stats: { goldEarned: 0, shotsFired: 0, hits: 0, sunk: 0, crafted: 0, ghosts: 0, elites: 0, bosses: 0, glimmer: 0, crits: 0 },
     achievements: [],
-    quests: [], questN: 0, questsDone: 0,
+    quests: [], questN: 0, questsDone: 0, glimmer: 0,
   };
 }
 
@@ -245,7 +250,7 @@ export function computeStats(p: Progress): Stats {
     enemySpread: tal('n3') ? 1.12 : 1,
     seaRegen: crew('fenna') ? 0.002 : 0,
     scale: ship.scale,
-    beast: { jelly: bestiaryTier(p.kills.jelly) >= 3 ? 1.05 : 1, serpent: bestiaryTier(p.kills.serpent) >= 3 ? 1.05 : 1, raider: bestiaryTier(p.kills.raider) >= 3 ? 1.05 : 1 },
+    beast: Object.fromEntries((['jelly', 'serpent', 'raider', 'crab', 'worm'] as EnemyKind[]).map((k) => [k, bestiaryTier(p.kills[k] ?? 0) >= 3 ? 1.05 : 1])) as Record<EnemyKind, number>,
   };
 }
 

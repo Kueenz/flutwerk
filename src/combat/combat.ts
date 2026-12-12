@@ -6,7 +6,9 @@ import { Particles } from '../gfx/particles';
 import { U } from '../gfx/uniforms';
 import { Projectiles, Impact, leadAim } from './projectiles';
 import { Loot, LootContent } from './loot';
-import { PlayerUnit, Enemy, Serpent, Jelly, Raider, EnemyCtx } from './units';
+import { PlayerUnit, Enemy, Serpent, Jelly, Raider, Crab, EnemyCtx } from './units';
+import { zone } from '../world/zones';
+import { inSafe } from '../shared/rules';
 import { Unit, AmmoKind, DamageKind } from './types';
 import { Progress, Stats, computeStats, AMMO_DEFS, xpNext, EnemyKind, ResKey, ShipKey } from '../game/progress';
 import { HARBOR, SHIP_SPAWN, RUIN_CRANE } from '../world/layout';
@@ -26,18 +28,7 @@ export interface CombatEvents {
 
 interface Pending { at: number; fn: () => void }
 
-const SAFE = { x: HARBOR.x - 8, z: HARBOR.z, r: 58 };
-const SPAWNS: { kind: 'serpent' | 'jelly' | 'raider'; x: number; z: number; design?: ShipKey }[] = [
-  { kind: 'jelly', x: 20, z: -20 },
-  { kind: 'jelly', x: 60, z: 40 },
-  { kind: 'jelly', x: -20, z: -105 },
-  { kind: 'jelly', x: 120, z: 20 },
-  { kind: 'serpent', x: 30, z: 75 },
-  { kind: 'serpent', x: 85, z: -20 },
-  { kind: 'serpent', x: -70, z: -100 },
-  { kind: 'raider', x: 110, z: -70 },
-  { kind: 'raider', x: 150, z: 100, design: 'schoner' },
-];
+// Gegner und Boss kommen aus dem aktiven Seegebiet (world/zones.ts)
 
 export class Combat {
   readonly group = new THREE.Group();
@@ -100,18 +91,22 @@ export class Combat {
     this.group.add(this.projectiles.group, this.loot.group);
     this.loot.onPickup = (c, x, y, z) => this.pickup(c, x, y, z);
     // Gegner an tiefen Stellen verteilen
-    for (const s of SPAWNS) {
+    const zn = zone();
+    for (const s of zn.foes) {
       const p = this.deepNear(s.x, s.z);
-      const e = s.kind === 'serpent' ? new Serpent(p.x, p.z) : s.kind === 'jelly' ? new Jelly(p.x, p.z) : new Raider(p.x, p.z, s.design);
+      const e = s.kind === 'serpent' || s.kind === 'worm' ? new Serpent(p.x, p.z, s.kind === 'worm') : s.kind === 'jelly' ? new Jelly(p.x, p.z) : s.kind === 'crab' ? new Crab(p.x, p.z) : new Raider(p.x, p.z, s.design);
+      e.tier = zn.tier;
       this.enemies.push(e);
       this.group.add(e.object3d);
       if (e instanceof Raider) { this.group.add(e.wake.mesh); e.ship.fire = fx.sparks; }
       this.rollElite(e);
     }
     // Zwischenboss bei den Ruinen
-    {
-      const bp = this.deepNear(RUIN_CRANE.x - 30, RUIN_CRANE.z + 40);
-      const boss = new Raider(bp.x, bp.z, 'fregatte', 'boss');
+    if (zn.boss) {
+      const B = zn.boss;
+      const bp = this.deepNear(B.x, B.z);
+      const boss = new Raider(bp.x, bp.z, B.design, 'boss');
+      Object.assign(boss, { name: B.name, level: B.level, hp: B.hp, maxHp: B.hp, xp: B.xp, gold: [...B.gold], dmgMul: B.dmgMul });
       boss.ship.fire = fx.sparks;
       this.enemies.push(boss);
       this.group.add(boss.object3d, boss.wake.mesh);
@@ -206,6 +201,10 @@ export class Combat {
       if (Math.abs(x) < 300 && Math.abs(z) < 300 && this.hm.heightAt(x, z) < -6 && !this.safe(x, z)) { pos = { x, z }; break; }
     }
     const g = new Raider(pos.x, pos.z, 'irrlicht', 'ghost');
+    const T = zone().tier;
+    g.tier = T;
+    g.maxHp = g.hp = Math.round(g.maxHp * T.hp); g.level += T.lvl; g.xp = Math.round(g.xp * T.reward);
+    g.gold = [g.gold[0] * T.reward, g.gold[1] * T.reward]; g.dmgMul *= T.dmg;
     g.ship.fire = this.fx.sparks;
     this.enemies.push(g);
     this.group.add(g.object3d, g.wake.mesh);
@@ -222,7 +221,7 @@ export class Combat {
     if (r) { this.group.remove(r.warn, r.aura); this.rings.delete(e.id); }
     if (this.target === e) this.target = null;
   }
-  safe(x: number, z: number) { return Math.hypot(x - SAFE.x, z - SAFE.z) < SAFE.r; }
+  safe(x: number, z: number) { return inSafe(x, z); }
 
   private deepNear(x: number, z: number) {
     for (let r = 0; r < 60; r += 3) {
@@ -451,6 +450,8 @@ export class Combat {
     if (u.corroded > 0) n *= 1.25;
     if (u === this.player) n *= 1 - this.stats.armor;
     if (kind === 'lime' && u.isCreature) n *= 1.8;
+    // Rostkrebs: dicker Panzer – Säure frisst ihn auf, alles andere prallt teilweise ab
+    if ((u as Enemy).kind === 'crab') n *= kind === 'acid' ? 1.6 : kind === 'burn' ? 1 : 0.6;
     if (from === this.player && u !== this.player) n *= this.beastMul(u);
     // Volltreffer: jede zehnte Kugel trifft eine Schwachstelle
     const crit = from === this.player && u !== this.player && kind !== 'burn' && this.R() < 0.1;
@@ -538,7 +539,7 @@ export class Combat {
 
   private ichor(u: Unit, x: number, y: number, z: number, n: number) {
     const e = u as Enemy;
-    const col = e.kind === 'jelly' ? [2.2, 0.8, 1.8] : [0.9, 2.2, 0.6];
+    const col = e.kind === 'jelly' ? [2.2, 0.8, 1.8] : e.kind === 'crab' ? [2.4, 1.0, 0.5] : e.kind === 'worm' ? [1.6, 2.4, 0.3] : [0.9, 2.2, 0.6];
     for (let k = 0; k < n; k++) {
       const a = this.R() * Math.PI * 2, sp = 1.5 + this.R() * 4;
       this.fx.sparks.emit({ x, y, z, vx: Math.cos(a) * sp, vy: 2 + this.R() * 4, vz: Math.sin(a) * sp, grav: 9, drag: 0.8,
@@ -549,7 +550,7 @@ export class Combat {
   private killed(e: Enemy) {
     e.kill();
     if (this.target === e) this.target = null;
-    e.respawnT = e.boss ? 300 + this.R() * 120 : 35 + this.R() * 20;
+    e.respawnT = e.boss ? 300 + this.R() * 120 : e.kind === 'serpent' ? 110 + this.R() * 60 : 35 + this.R() * 20;
     this.reward(e, true);
   }
 
@@ -575,22 +576,22 @@ export class Combat {
     const gold = Math.round(e.gold[0] + this.R() * (e.gold[1] - e.gold[0]));
     const fireChance = e.kind === 'raider' ? 0.7 : 0.3;
     const r = (a: number, b: number) => Math.round((a + this.R() * (b - a)) * this.stats.resMul);
-    const res: Partial<Record<ResKey, number>> = e.kind === 'jelly' ? { algen: r(1, 2), salz: r(0, 1) }
+    const res: Partial<Record<ResKey, number>> = e.kind === 'crab' ? { schrott: r(2, 4), kalk: r(1, 3) } : e.kind === 'worm' ? { schwefel: r(2, 4), algen: r(1, 2) } : e.kind === 'jelly' ? { algen: r(1, 2), salz: r(0, 1) }
       : e.kind === 'serpent' ? { kalk: r(1, 2), salz: r(0, 1) } : { schwefel: r(2, 3), schrott: r(2, 3), salz: r(0, 1) };
     if (special) for (const k of Object.keys(res) as ResKey[]) res[k] = (res[k] ?? 0) * 2 + 1 + (e.boss ? 3 : 0);
     const content: LootContent = {
       gold: Math.round(gold * this.stats.goldMul),
       fire: this.R() < fireChance ? 3 + Math.floor(this.R() * (e.kind === 'raider' ? 9 : 4)) : 0,
-      glimmer: Math.round((e.ghost ? 15 : (e.kind === 'raider' ? 4 : e.kind === 'serpent' ? 2 : 1) * (e.elite ? 3 : 1)) * this.stats.glimmerMul),
+      glimmer: Math.round((e.ghost ? 15 : (e.kind === 'raider' ? 4 : e.kind === 'jelly' ? 1 : e.kind === 'serpent' ? 2 : 3) * (e.elite ? 3 : 1) * Math.sqrt(e.tier.reward)) * this.stats.glimmerMul),
       res,
-      trophy: e.boss ? 'rostzahnsaebel' : e.ghost ? 'nebelmarke' : this.R() < (e.elite ? 1 : 0.35) ? (e.kind === 'jelly' ? 'quallenkern' : e.kind === 'serpent' ? 'aalzahn' : 'plundererflagge') : undefined,
+      trophy: e.boss ? (e.name === 'Kapitän Rostzahn' ? 'rostzahnsaebel' : 'bosskrone') : e.ghost ? 'nebelmarke' : this.R() < (e.elite ? 1 : 0.35) ? ({ jelly: 'quallenkern', serpent: 'aalzahn', raider: 'plundererflagge', crab: 'krebsschere', worm: 'saeuredruese' } as const)[e.kind] : undefined,
       trophyN: e.ghost ? 1 + (this.R() < 0.4 ? 1 : 0) : 1,
       tier: e.boss ? 'boss' : e.ghost ? 'ghost' : e.elite ? 'elite' : undefined,
     };
     this.prog.kills[e.kind]++;
     this.onKill?.(e.kind, e);
     this.loot.spawn(e.x, e.z, content, e.kind === 'raider' || special);
-    if (e.boss) { this.prog.stats.bosses = (this.prog.stats.bosses ?? 0) + 1; this.ev.toast('Kapitän Rostzahn ist versenkt! Die Bucht atmet auf – seine Kiste treibt im Wasser.'); this.ev.shake(0.8); }
+    if (e.boss) { this.prog.stats.bosses = (this.prog.stats.bosses ?? 0) + 1; this.ev.toast(`${e.name} ist versenkt! Die Beutekiste treibt im Wasser.`); this.ev.shake(0.8); }
     if (e.ghost) this.prog.stats.ghosts++;
     else if (e.elite) this.prog.stats.elites++;
     if (e.ghost) this.ev.toast('Der Nebelfahrer zerfällt zu Nebel – er hinterlässt Nebelmarken!');
@@ -670,7 +671,8 @@ export class Combat {
     this.prog.gold -= lost;
     this.prog.stats.sunk++;
     this.player.ship.onSunk = () => {
-      this.player.ship.respawn(SHIP_SPAWN.x - 8, SHIP_SPAWN.z, SHIP_SPAWN.heading);
+      const sp = zone().spawn;
+      this.player.ship.respawn(sp.x - 8, sp.z, sp.heading);
       this.ev.respawned();
       if (lost > 0) this.ev.toast(`${lost} Gold sind mit dem Schiff versunken`);
     };
@@ -755,14 +757,14 @@ export class Combat {
         this.splash(from.x, from.z, 0.8);
         this.ev.sound('bite');
       },
-      spit: (from, tx, tz) => {
+      spit: (from, tx, tz, acid) => {
         const sy = 1.6;
         const a = leadAim(from.x, from.z, p, 19);
         const d = Math.hypot(a.x - from.x, a.z - from.z);
         const sp = (1.0 + d * 0.03) * Math.sqrt(this.R()), ang = this.R() * Math.PI * 2;
         void tx; void tz;
         this.projectiles.fire({ kind: 'spit', faction: 'enemy', owner: from, p0: new THREE.Vector3(from.x, sy, from.z),
-          p1: new THREE.Vector3(a.x + Math.cos(ang) * sp, p.aimY, a.z + Math.sin(ang) * sp), arc: 3.5, dur: d / 19, dmg: Math.round(26 * from.dmgMul), burn: 0, dmgKind: 'spit' });
+          p1: new THREE.Vector3(a.x + Math.cos(ang) * sp, p.aimY, a.z + Math.sin(ang) * sp), arc: 3.5, dur: d / 19, dmg: Math.round((acid ? 30 : 26) * from.dmgMul), burn: 0, dmgKind: acid ? 'acid' : 'spit', tint: acid ? 'acid' : undefined });
         this.ev.sound('spit', this.volumeAt(from.x, from.z));
       },
       broadside: (from, side) => this.fireBroadside(from.ship, side, p, from, false),

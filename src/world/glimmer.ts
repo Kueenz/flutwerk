@@ -52,7 +52,7 @@ export class Glimmer {
   /** laufender Glimmerschwarm (für Seekarte und Hinweise) */
   swarm: { x: number; z: number; left: number } | null = null;
 
-  constructor(private hm: Heightmap, private cx: number, private cz: number, n = 34) {
+  constructor(private hm: Heightmap, private cx: number, private cz: number, n = 34, private blue = 0.22) {
     const base = n;
     n += SWARM;
     const geo = crystalGeometry();
@@ -98,7 +98,7 @@ export class Glimmer {
       this.group.add(bm);
     }
     for (let i = 0; i < base; i++) {
-      const g: G = { x: 0, z: 0, kind: this.R() < 0.22 ? 1 : 0, state: 'alive', respawn: 0, ph: this.R() * 10, pull: 0, fade: 1 };
+      const g: G = { x: 0, z: 0, kind: this.R() < this.blue ? 1 : 0, state: 'alive', respawn: 0, ph: this.R() * 10, pull: 0, fade: 1 };
       this.spawn(g, true);
       this.items.push(g);
     }

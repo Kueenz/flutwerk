@@ -15,6 +15,8 @@ const FOE = {
   jelly: { one: 'Leuchtqualle', many: 'Leuchtquallen' },
   serpent: { one: 'Schlammaal', many: 'Schlammaale' },
   raider: { one: 'Plünderer', many: 'Plünderer' },
+  crab: { one: 'Rostkrebs', many: 'Rostkrebse' },
+  worm: { one: 'Säurewurm', many: 'Säurewürmer' },
 } as const;
 
 type Tpl = (lvl: number, r: () => number) => Omit<Quest, 'id' | 'have'> | null;
@@ -28,7 +30,7 @@ const TEMPLATES: Tpl[] = [
       reward: { gold: 60 + lvl * 30, xp: 50 + lvl * 25, res: { algen: 2 } } };
   },
   (lvl, r) => {
-    const n = 2 + Math.floor(r() * 2) + Math.floor(lvl / 4);
+    const n = 2 + Math.floor(r() * 2) + (lvl >= 6 ? 1 : 0);
     return { kind: 'kill', foe: 'serpent', need: n, title: 'Aaljagd im Delta', short: `${n} Schlammaale besiegen`, seal: '#3a7a4a',
       text: `Schlammaale bedrohen die Fähre nach Ankerstadt. Besiege ${n} – die Harpune hält sie fest.`,
       reward: { gold: 80 + lvl * 35, xp: 70 + lvl * 30, res: { kalk: 2 } } };
@@ -38,6 +40,20 @@ const TEMPLATES: Tpl[] = [
     return { kind: 'kill', foe: 'raider', need: n, title: 'Kopfgeld: Plünderer', short: `${n} Plünderer versenken`, seal: '#8a2a20',
       text: `Der Hafenmeister zahlt für jedes versenkte Rostschiff. Versenke ${n} ${n > 1 ? 'davon' : ''} – und halte Abstand zu ihren Breitseiten.`,
       reward: { gold: 140 + lvl * 50, xp: 110 + lvl * 40, res: { schrott: 3 } } };
+  },
+  (lvl, r) => {
+    if (lvl < 6) return null;
+    const n = 3 + Math.floor(r() * 3);
+    return { kind: 'kill', foe: 'crab', need: n, title: 'Scherenbruch in der Rostsee', short: `${n} Rostkrebse besiegen`, seal: '#a8502f',
+      text: pick(['Rostkrebse zerschneiden die Ankerketten der Bergungsschiffe.', 'Die Schrottsammler trauen sich nicht mehr ins Wrackfeld.'], r) + ` Besiege ${n} – Säurekugeln fressen sich durch ihren Panzer.`,
+      reward: { gold: 220 + lvl * 60, xp: 180 + lvl * 55, res: { schrott: 4, kalk: 2 } } };
+  },
+  (lvl, r) => {
+    if (lvl < 10) return null;
+    const n = 3 + Math.floor(r() * 2);
+    return { kind: 'kill', foe: 'worm', need: n, title: 'Säure im Graben', short: `${n} Säurewürmer besiegen`, seal: '#b8b020',
+      text: `Prof. Q will wissen, wie die Würmer ihre Säure herstellen. Besiege ${n} und bring Proben mit – Kalk neutralisiert ihre Spucke.`,
+      reward: { gold: 300 + lvl * 70, xp: 240 + lvl * 65, res: { schwefel: 4 }, glimmer: 4 } };
   },
   (lvl) => ({ kind: 'elite', need: 1, title: 'Goldener Schrecken', short: '1 Elite-Gegner besiegen', seal: '#c9932a',
     text: 'Ein golden umrandeter Gegner wurde gesichtet. Besiege einen Elite-Gegner – nachts zeigen sie sich häufiger.',

@@ -36,6 +36,8 @@ export class Net {
   private retryT = 0;
   private wanted = false;
   url = '';
+  /** Seegebiet: jedes hat eigene Räume auf dem Server */
+  zone = 'bucht';
   info: PlayerInfo | null = null;
   onMsg?: (m: ServerMsg) => void;
   onStatus?: (s: NetStatus, why?: string) => void;
@@ -61,7 +63,7 @@ export class Net {
     let ws: WebSocket;
     try { ws = new WebSocket(this.url); } catch { this.setStatus('getrennt', 'Adresse ungültig'); return; }
     this.ws = ws;
-    ws.onopen = () => { this.retry = 0; this.send({ t: 'hello', v: PROTO, info: this.info! }); };
+    ws.onopen = () => { this.retry = 0; this.send({ t: 'hello', v: PROTO, info: this.info!, zone: this.zone }); };
     ws.onmessage = (e) => {
       let m: ServerMsg;
       try { m = JSON.parse(String(e.data)); } catch { return; }

@@ -2,6 +2,7 @@
 import { Heightmap } from '../world/heightmap';
 import { WORLD, HALF } from '../config';
 import { LIGHTHOUSE, HARBOR } from '../world/layout';
+import { zone } from '../world/zones';
 
 const VIEW = 300; // sichtbarer Ausschnitt in Metern (Durchmesser)
 
@@ -86,8 +87,17 @@ export class Minimap {
     const dot = (x: number, z: number, r: number, fill: string) => {
       c.beginPath(); c.arc((x - shipX) * scale, (z - shipZ) * scale, r, 0, Math.PI * 2); c.fillStyle = fill; c.fill();
     };
-    dot(LIGHTHOUSE.x, LIGHTHOUSE.z, 3.2, '#d23a2e');
-    dot(HARBOR.x - 24, HARBOR.z, 3.2, '#3b2c1e');
+    const zn = zone();
+    if (zn.id === 'bucht') {
+      dot(LIGHTHOUSE.x, LIGHTHOUSE.z, 3.2, '#d23a2e');
+      dot(HARBOR.x - 24, HARBOR.z, 3.2, '#3b2c1e');
+    } else {
+      // Ankerplatz: sicherer Bereich als gestrichelter Kreis
+      c.setLineDash([4, 4]); c.strokeStyle = 'rgba(184,255,212,0.8)'; c.lineWidth = 1.5;
+      c.beginPath(); c.arc((zn.safe.x - shipX) * scale, (zn.safe.z - shipZ) * scale, zn.safe.r * scale, 0, Math.PI * 2); c.stroke();
+      c.setLineDash([]);
+      dot(zn.safe.x, zn.safe.z, 3.2, '#3b2c1e');
+    }
     // Glimmer
     for (const g of glims) {
       if (!g.alive) continue;

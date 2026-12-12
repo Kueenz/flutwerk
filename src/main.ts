@@ -15,7 +15,8 @@ import { Particles } from './gfx/particles';
 import { DayNight } from './gfx/daynight';
 import { Post } from './gfx/post';
 import { CameraRig } from './gfx/camera';
-import { SHIP_SPAWN } from './world/layout';
+import { setZone, ZONES, ZoneId } from './world/zones';
+import { buildZoneMarks } from './world/zonemarks';
 import { clamp } from './config';
 import { Minimap } from './ui/minimap';
 import { Sound } from './ui/sound';
@@ -37,6 +38,7 @@ import { Rain } from './gfx/rain';
 import { SEA } from './gfx/waves';
 import { Menu } from './menu/menu';
 import { HARBOR } from './world/layout';
+import { loadProgress as loadProgress0 } from './game/progress';
 
 declare global {
   interface Window { claude?: any; __fw?: any }
@@ -65,16 +67,21 @@ async function start(saved: Saved = {}) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#b6dcf2');
 
-  await step(15, 'Die Flut weicht …');
+  // Seegebiet: aus dem Spielstand (Reisen über die Seekarte) oder ?zone= zum Testen
+  const zn = setZone(params.get('zone') ?? loadProgress0().zone);
+  const SHIP_SPAWN = zn.spawn;
+  await step(15, zn.id === 'bucht' ? 'Die Flut weicht …' : `Kurs auf ${zn.name} …`);
   const hm = new Heightmap();
   await step(35, 'Inseln tauchen auf …');
   const terrain = buildTerrain(hm);
   terrain.visible = params.get('hide') !== 'terrain';
   scene.add(terrain);
-  await step(50, 'Ankerstadt wird gebaut …');
-  const town = buildTown(hm);
+  await step(50, zn.id === 'bucht' ? 'Ankerstadt wird gebaut …' : `${zn.name} taucht auf …`);
+  const bay = zn.id === 'bucht';
+  const town = bay ? buildTown(hm) : { group: new THREE.Group(), obstacles: [], exclude: () => false, update: (_t: number, _l: number) => {} };
   scene.add(town.group);
-  const marks = buildLandmarks(hm);
+  const zoneFx: { smoke?: Particles; sparks?: Particles } = {};
+  const marks = bay ? buildLandmarks(hm) : buildZoneMarks(hm, zn, zoneFx);
   scene.add(marks.group);
   hm.stamp([...town.obstacles, ...marks.obstacles]);
   U.uHM.value = hm.buildTexture();
@@ -92,7 +99,8 @@ async function start(saved: Saved = {}) {
   const smoke = new Particles(400, false);
   const spray = new Particles(500, false);
   scene.add(sparks.points, smoke.points, spray.points);
-  const glimmer = new Glimmer(hm, SHIP_SPAWN.x + 20, SHIP_SPAWN.z - 10);
+  zoneFx.smoke = smoke; zoneFx.sparks = sparks;
+  const glimmer = new Glimmer(hm, bay ? SHIP_SPAWN.x + 20 : 0, bay ? SHIP_SPAWN.z - 10 : 0, zn.glimmer.n, zn.glimmer.blue);
   glimmer.count = saved.glimmer ?? (params.has('demo') ? 46 : 0);
   if (params.has('nearglim')) {
     // Testhilfe: Schiff neben einen Glimmer stellen
@@ -236,8 +244,12 @@ async function start(saved: Saved = {}) {
   ship.setSails(SAILS[prog.sail] ?? SAILS.klassisch);
   // regelmässig speichern
   let resetting = false;
-  setInterval(() => { if (!resetting) saveProgress(prog); }, 5000);
-  addEventListener('pagehide', () => { if (!resetting) saveProgress(prog); });
+  // Glimmer gehören zum Spielstand (vor jedem Speichern übernehmen)
+  if (!params.has('demo')) glimmer.count = saved.glimmer ?? prog.glimmer ?? 0;
+  lootN.textContent = String(glimmer.count);
+  const save = () => { if (resetting) return; prog.glimmer = glimmer.count; saveProgress(prog); };
+  setInterval(save, 5000);
+  addEventListener('pagehide', save);
   combat.onGlimmer = (n) => { glimmer.count += n; lootN.textContent = String(glimmer.count); onQuest?.('glimmer', n); };
   if (params.has('fight')) {
     // Testhilfe: neben einen Gegner stellen und ihn anvisieren
@@ -271,11 +283,30 @@ async function start(saved: Saved = {}) {
       saveProgress(prog);
     }
   }, 1500);
+  // Reisen in ein anderes Seegebiet: Spielstand sichern, Ladebildschirm, neu laden
+  const travel = (id: ZoneId) => {
+    const target = ZONES[id];
+    if (!target || id === zn.id) return;
+    if (prog.level < target.level) { toast(`${target.name} erst ab Stufe ${target.level}`); return; }
+    prog.zone = id;
+    save();
+    const ld = $('loader');
+    ld.classList.remove('done');
+    $('loaderSub').textContent = `Kurs auf ${target.name} …`;
+    const q = new URLSearchParams(location.search);
+    q.delete('zone'); q.delete('x'); q.delete('z');
+    setTimeout(() => { location.href = location.pathname + (q.toString() ? `?${q}` : ''); }, 500);
+  };
   const menu = new Menu({
     prog,
     glimmer: { get: () => glimmer.count, set: (n) => { glimmer.count = n; lootN.textContent = String(n); } },
     inHarbor: () => combat.safe(ship.x, ship.z),
-    goHarbor: () => { ship.setTarget(HARBOR.x + 6, HARBOR.z); toast('Kurs auf Ankerstadt'); },
+    goHarbor: () => {
+      if (zn.harbor) { ship.setTarget(HARBOR.x + 6, HARBOR.z); toast('Kurs auf Ankerstadt'); }
+      else { ship.setTarget(zn.safe.x, zn.safe.z); toast(`Kurs auf den ${zn.port}`); }
+    },
+    travel: (id) => travel(id as ZoneId),
+    zoneId: zn.id,
     applied: () => { combat.refresh(); ship.setSails(SAILS[prog.sail] ?? SAILS.klassisch); syncNames(); renderQuests(); },
     quest: (k, n) => onQuest?.(k, n),
     grant: (r) => {
@@ -325,6 +356,7 @@ async function start(saved: Saved = {}) {
 
   // --- Mehrspieler ---
   const net = new Net();
+  net.zone = zn.id;
   const remotes = new Remotes(net, { smoke, spray, sparks });
   scene.add(remotes.group);
   const mp = new MpUi(net);
@@ -346,7 +378,7 @@ async function start(saved: Saved = {}) {
   combat.netBlock = (u) => {
     if (prog.level < PVP_MIN_LEVEL) return `Neulingsschutz: PvP ab Stufe ${PVP_MIN_LEVEL}`;
     if (u.level < PVP_MIN_LEVEL) return `${u.name} steht unter Neulingsschutz`;
-    if (inSafe(ship.x, ship.z) || inSafe(u.x, u.z)) return 'Im Hafen von Ankerstadt wird nicht geschossen';
+    if (inSafe(ship.x, ship.z) || inSafe(u.x, u.z)) return zn.harbor ? 'Im Hafen von Ankerstadt wird nicht geschossen' : 'Am Ankerplatz wird nicht geschossen';
     return null;
   };
   const myState = () => ({ x: ship.x, z: ship.z, h: ship.heading, s: ship.speed, hp: ship.hp, mhp: ship.maxHp, alive: ship.alive });
@@ -615,7 +647,7 @@ async function start(saved: Saved = {}) {
     gold: combat.gold, level: combat.player.level, xp: combat.xp, fire: combat.fireAmmo }));
 
   // Hilfen für automatische Tests und Screenshots
-  window.__fw = { barks, net, ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), ready: false };
+  window.__fw = { zone: zn.id, barks, net, ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), ready: false };
 
   await step(100, 'Leinen los!');
   let t = Number(params.get('t') ?? 0);
@@ -654,7 +686,7 @@ async function start(saved: Saved = {}) {
       if (inH !== wasHarbor) {
         wasHarbor = inH;
         $('btnLog').classList.toggle('harbor', inH);
-        if (inH) { toast('Willkommen in Ankerstadt – Werft, Labor und Kneipe sind offen (B)'); barks.say('harbor', 0.7); }
+        if (inH) { toast(zn.harbor ? 'Willkommen in Ankerstadt – Werft, Labor und Kneipe sind offen (B)' : `${zn.port} – Werft, Labor und Kneipe sind offen (B)`); barks.say('harbor', 0.7); }
         syncNames();
       }
       // Crew meldet besondere Gegner und kritischen Rumpf
@@ -717,6 +749,19 @@ async function start(saved: Saved = {}) {
     focus.set(ship.x + Math.sin(ship.heading) * lead, 0, ship.z + Math.cos(ship.heading) * lead);
     dayNight.update(dt, rig.target);
     const mood = dayNight.mood;
+    // Farben des Seegebiets (Rostsee rostbraun, Schwefelgraben giftig gelbgrün, Leuchtalgen-Meer tiefblau)
+    if (zonePal) {
+      const k = zn.palette.mix;
+      U.uDeep.value.lerp(zonePal.water[0], k); U.uMid.value.lerp(zonePal.water[1], k); U.uShallow.value.lerp(zonePal.water[2], k * 0.8);
+      // auch der gespiegelte Himmel nimmt die Zonenfarbe an – sonst bleibt das Wasser blau
+      if (zonePal.fog) { U.uSkyColor.value.lerp(zonePal.fog, k * 0.65); U.uHorizonColor.value.lerp(zonePal.fog, k * 0.75); }
+      if (zonePal.fog) {
+        const fog = scene.fog as THREE.FogExp2;
+        fog.color.lerp(zonePal.fog, k * 0.7 * (1 - mood.night * 0.6));
+        U.uFogColor.value.copy(fog.color);
+        (scene.background as THREE.Color).copy(fog.color);
+      }
+    }
     // Nebel beim Herauszoomen dünner, damit die Übersicht klar bleibt
     const fogK = Math.pow(70 / rig.dist, 0.85);
     U.uFogDensity.value *= fogK;
@@ -767,6 +812,8 @@ async function start(saved: Saved = {}) {
     return mood;
   };
 
+  // vorberechnete Zonenfarben
+  const zonePal = zn.palette.water ? { water: zn.palette.water.map((h) => new THREE.Color(h)), fog: zn.palette.fog ? new THREE.Color(zn.palette.fog) : null } : null;
   // Testhilfe: Simulation ohne Bild vorspulen (für automatische Durchspieltests)
   (window as any).__fw.step = (sec: number) => { for (let k = 0; k < sec * 30; k++) simulate(1 / 30); };
 

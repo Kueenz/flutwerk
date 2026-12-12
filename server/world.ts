@@ -1,8 +1,8 @@
 // Gemeinsame Welt auf dem Server: Gegner mit KI, Tageszeit, Sturm, Nebelfahrer, Zwischenboss.
 // Gleiches Verhalten wie im Einzelspieler (src/combat/units.ts), aber ohne Grafik.
 import { Heightmap } from '../src/world/heightmap';
-import { RUIN_CRANE } from '../src/world/layout';
-import { ShipKind, SHIP_DIMS, CANNONS, inSafe, hullHit, lead, toLocal, broadsideAim, BALL_SPEED } from '../src/shared/rules';
+import { ZoneDef } from '../src/world/zones';
+import { ShipKind, SHIP_DIMS, CANNONS, inSafe, hullHit, lead, toLocal, broadsideAim, BALL_SPEED, besidePoint } from '../src/shared/rules';
 import { FoeKind, FOE_CODE, FoeFlag } from '../src/shared/protocol';
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -15,7 +15,7 @@ export interface Sailor { id: number; x: number; z: number; h: number; vx: numbe
 /** Ereignisse, die der Raum an die Spieler weitergibt */
 export interface WorldEvents {
   shot(from: number, kind: 'ball' | 'spit', p0: [number, number, number], p1: [number, number, number], dur: number, delay: number, target: number): void;
-  hitPlayer(from: number, to: number, dmg: number, ammo: 'iron' | 'spit' | 'bite', x: number, z: number): void;
+  hitPlayer(from: number, to: number, dmg: number, ammo: 'iron' | 'spit' | 'bite' | 'acid', x: number, z: number): void;
   hitFoe(id: number, from: number, dmg: number, crit: boolean, x: number, z: number): void;
   killFoe(f: Foe, by: number[], killer: number): void;
   say(text: string): void;
@@ -44,17 +44,14 @@ const BASE: Record<FoeKind, { hp: number; xp: number; gold: [number, number]; le
   jelly: { hp: 260, xp: 40, gold: [15, 30], level: 1, r: 2.4 },
   serpent: { hp: 420, xp: 60, gold: [25, 45], level: 2, r: 2.4 },
   raider: { hp: 700, xp: 120, gold: [60, 100], level: 3, r: 4 },
+  crab: { hp: 900, xp: 110, gold: [40, 70], level: 4, r: 2.8 },
+  worm: { hp: 520, xp: 95, gold: [35, 60], level: 5, r: 2.4 },
 };
 
-const SPAWNS: { kind: FoeKind; x: number; z: number; design?: ShipKind }[] = [
-  { kind: 'jelly', x: 20, z: -20 }, { kind: 'jelly', x: 60, z: 40 }, { kind: 'jelly', x: -20, z: -105 }, { kind: 'jelly', x: 120, z: 20 },
-  { kind: 'jelly', x: 170, z: 60 }, { kind: 'jelly', x: -110, z: 120 },
-  { kind: 'serpent', x: 30, z: 75 }, { kind: 'serpent', x: 85, z: -20 }, { kind: 'serpent', x: -70, z: -100 }, { kind: 'serpent', x: 140, z: -120 },
-  { kind: 'raider', x: 110, z: -70 }, { kind: 'raider', x: 150, z: 100, design: 'schoner' }, { kind: 'raider', x: -40, z: 150 },
-];
+// Gegner und Boss kommen aus der Zone (src/world/zones.ts)
 
 export class World {
-  readonly hm = new Heightmap();
+  readonly hm: Heightmap;
   foes: Foe[] = [];
   private nextId = 1;
   /** Tageszeit in Spielstunden; 1 Tag = 24 Minuten */
@@ -64,15 +61,20 @@ export class World {
   private stormNext = 300 + R() * 240;
   private ghostT = 60;
 
-  constructor(private ev: WorldEvents) {
-    for (const s of SPAWNS) {
+  constructor(private ev: WorldEvents, readonly zn: ZoneDef) {
+    this.hm = new Heightmap(zn);
+    for (const s of zn.foes) {
       const p = this.deepNear(s.x, s.z);
       const f = this.make(s.kind, p.x, p.z, s.design ?? 'kutter');
       this.rollElite(f);
     }
-    const bp = this.deepNear(RUIN_CRANE.x - 30, RUIN_CRANE.z + 40);
-    this.make('raider', bp.x, bp.z, 'fregatte', 'boss');
+    if (zn.boss) {
+      const B = zn.boss, bp = this.deepNear(B.x, B.z);
+      const b = this.make('raider', bp.x, bp.z, B.design, 'boss');
+      Object.assign(b, { level: B.level, hp: B.hp, maxHp: B.hp, xp: B.xp, gold: [...B.gold], dmgMul: B.dmgMul });
+    }
   }
+  private safe(x: number, z: number) { return inSafe(x, z, this.zn); }
 
   get night() { const h = this.hour; return h < 5 || h > 20.5 ? 1 : h < 6.5 ? (6.5 - h) / 1.5 : h > 19.2 ? (h - 19.2) / 1.3 : 0; }
 
@@ -80,7 +82,7 @@ export class World {
     for (let r = 0; r < 70; r += 3) {
       for (let k = 0; k < 12; k++) {
         const a = (k / 12) * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
-        if (this.hm.heightAt(px, pz) < -6 && !inSafe(px, pz)) return { x: px, z: pz };
+        if (this.hm.heightAt(px, pz) < -6 && !this.safe(px, pz)) return { x: px, z: pz };
       }
     }
     return { x, z };
@@ -88,6 +90,7 @@ export class World {
 
   make(kind: FoeKind, x: number, z: number, design: ShipKind, variant: 'normal' | 'ghost' | 'boss' | 'escort' = 'normal') {
     const b = BASE[kind];
+    const T = this.zn.tier;
     const f: Foe = {
       id: this.nextId++, kind, design, x, z, h: R() * 6, speed: 0, maxSpeed: 12.5,
       hp: b.hp, maxHp: b.hp, alive: true, level: b.level, elite: false, ghost: false, boss: false, escort: variant === 'escort',
@@ -96,7 +99,10 @@ export class World {
       shotCd: 1 + R() * 2, biteCd: 0, reload: { 1: 0, [-1]: 0 }, reloadTime: 3.8, range: 36, wander: R() * 6, calledHelp: false,
       pts: Array.from({ length: 14 }, (_, i) => ({ x, z: z - i * 1.15 })), dmgBy: new Map(),
     };
-    if (variant === 'ghost') Object.assign(f, { ghost: true, level: 6, hp: 2200, maxHp: 2200, xp: 420, gold: [180, 260], dmgMul: 1.3, reloadTime: 3.0, range: 40, maxSpeed: 15, design: 'irrlicht' });
+    // Stärke des Seegebiets
+    Object.assign(f, { hp: Math.round(b.hp * T.hp), maxHp: Math.round(b.hp * T.hp), level: b.level + T.lvl, xp: Math.round(b.xp * T.reward), gold: [b.gold[0] * T.reward, b.gold[1] * T.reward], dmgMul: T.dmg });
+    if (variant === 'escort') Object.assign(f, { hp: Math.round(BASE.raider.hp * T.hp), maxHp: Math.round(BASE.raider.hp * T.hp) });
+    if (variant === 'ghost') Object.assign(f, { ghost: true, level: 6 + T.lvl, hp: Math.round(2200 * T.hp), maxHp: Math.round(2200 * T.hp), xp: Math.round(420 * T.reward), gold: [180 * T.reward, 260 * T.reward], dmgMul: 1.3 * T.dmg, reloadTime: 3.0, range: 40, maxSpeed: 15, design: 'irrlicht' });
     if (variant === 'boss') Object.assign(f, { boss: true, level: 8, hp: 4200, maxHp: 4200, xp: 900, gold: [450, 650], dmgMul: 1.5, reloadTime: 2.6, range: 42, maxSpeed: 13 });
     this.foes.push(f);
     return f;
@@ -105,21 +111,21 @@ export class World {
   private rollElite(f: Foe) {
     if (f.ghost || f.boss || f.escort) return;
     const on = R() < 0.08 + this.night * 0.08 + this.storm * 0.14;
-    const b = BASE[f.kind];
+    const b = BASE[f.kind], T = this.zn.tier;
     f.elite = on;
-    f.maxHp = f.hp = Math.round(b.hp * (on ? 2.4 : 1));
-    f.xp = Math.round(b.xp * (on ? 2.5 : 1));
-    f.gold = on ? [b.gold[0] * 2.5, b.gold[1] * 2.5] : [...b.gold];
-    f.level = b.level + (on ? 2 : 0);
-    f.dmgMul = on ? 1.35 : 1;
+    f.maxHp = f.hp = Math.round(b.hp * T.hp * (on ? 2.4 : 1));
+    f.xp = Math.round(b.xp * T.reward * (on ? 2.5 : 1));
+    f.gold = [b.gold[0] * T.reward * (on ? 2.5 : 1), b.gold[1] * T.reward * (on ? 2.5 : 1)];
+    f.level = b.level + T.lvl + (on ? 2 : 0);
+    f.dmgMul = T.dmg * (on ? 1.35 : 1);
     f.size = on ? 1.22 : 1;
   }
 
   name(f: Foe) {
-    if (f.boss) return 'Kapitän Rostzahn';
+    if (f.boss) return this.zn.boss?.name ?? 'Boss';
     if (f.ghost) return 'Nebelfahrer';
-    if (f.escort) return 'Rostzahns Maat';
-    const n = f.kind === 'jelly' ? 'Leuchtqualle' : f.kind === 'serpent' ? 'Schlammaal' : 'Plünderer';
+    if (f.escort) return this.zn.id === 'bucht' ? 'Rostzahns Maat' : 'Leibwache';
+    const n = { jelly: 'Leuchtqualle', serpent: 'Schlammaal', raider: 'Plünderer', crab: 'Rostkrebs', worm: 'Säurewurm' }[f.kind];
     return f.elite ? `Elite-${n}` : n;
   }
 
@@ -132,7 +138,8 @@ export class World {
       const { lx, lz } = toLocal(f.x, f.z, f.h, x, z);
       return (lx / (d.hb * f.size + pad)) ** 2 + ((lz - 0.2) / (d.hl * f.size + 0.3 + pad)) ** 2 <= 1;
     }
-    if (f.kind === 'serpent') {
+    if (f.kind === 'crab') return Math.hypot(x - f.x, z - f.z) <= BASE.crab.r * f.size + pad;
+    if (f.kind === 'serpent' || f.kind === 'worm') {
       for (let i = 0; i < f.pts.length; i += 2) {
         const r = (i === 0 ? 1.3 : 1.15 - (i / f.pts.length) * 0.6) * f.size;
         if (Math.hypot(x - f.pts[i].x, z - f.pts[i].z) <= r + pad) return true;
@@ -148,6 +155,7 @@ export class World {
     let n = dmg;
     if (f.corroded > 0) n *= 1.25;
     if (ammo === 'lime' && f.kind !== 'raider') n *= 1.8;
+    if (f.kind === 'crab') n *= ammo === 'acid' ? 1.6 : ammo === 'burn' ? 1 : 0.6;
     const crit = ammo !== 'burn' && R() < 0.1;
     if (crit) n *= 1.6;
     n = Math.max(1, Math.round(n));
@@ -164,12 +172,12 @@ export class World {
 
   private kill(f: Foe, killer: number) {
     f.alive = false; f.deathT = 0; f.aggro = false; f.tgt = null; f.burn = 0; f.warn = 0;
-    f.respawnT = f.boss ? 300 + R() * 120 : 35 + R() * 20;
+    f.respawnT = f.boss ? 300 + R() * 120 : f.kind === 'serpent' ? 110 + R() * 60 : 35 + R() * 20;
     const now = Date.now();
     const by = [...f.dmgBy].filter(([, t]) => now - t < 30000).map(([id]) => id).filter((id) => id > 0);
     f.dmgBy.clear();
     this.ev.killFoe(f, by, killer);
-    if (f.boss) this.ev.say('Kapitän Rostzahn ist versenkt! Die Bucht atmet auf.');
+    if (f.boss) this.ev.say(`${this.name(f)} ist versenkt!`);
     if (f.ghost) this.ev.say('Der Nebelfahrer zerfällt zu Nebel …');
   }
 
@@ -193,7 +201,7 @@ export class World {
           const p = players[Math.floor(R() * players.length)];
           for (let k = 0; k < 24; k++) {
             const a = R() * Math.PI * 2, r = 90 + R() * 60, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
-            if (Math.abs(x) < 290 && Math.abs(z) < 290 && this.hm.heightAt(x, z) < -6 && !inSafe(x, z)) {
+            if (Math.abs(x) < 290 && Math.abs(z) < 290 && this.hm.heightAt(x, z) < -6 && !this.safe(x, z)) {
               const g = this.make('raider', x, z, 'irrlicht', 'ghost');
               g.design = 'irrlicht';
               this.ev.say('Nebel zieht auf … ein Geisterschiff gleitet durch die Nacht: der Nebelfahrer!');
@@ -229,6 +237,8 @@ export class World {
       const p = this.sense(f, players);
       if (f.kind === 'jelly') this.jelly(f, dt, p);
       else if (f.kind === 'serpent') this.serpent(f, dt, p);
+      else if (f.kind === 'worm') this.worm(f, dt, p);
+      else if (f.kind === 'crab') this.crab(f, dt, p);
       else this.raider(f, dt, p);
       // Boss ruft bei halbem Rumpf Verstärkung
       if (f.boss && !f.calledHelp && f.hp < f.maxHp * 0.5) {
@@ -238,24 +248,24 @@ export class World {
           const h = this.make('raider', pos.x, pos.z, 'kutter', 'escort');
           h.aggro = true; h.tgt = f.tgt;
         }
-        this.ev.say('Rostzahn hisst die Signalflagge – zwei Maate eilen zu Hilfe!');
+        this.ev.say(`${this.name(f)} ruft Verstärkung – zwei Schiffe eilen zu Hilfe!`);
       }
     }
   }
 
   /** Wahrnehmung: nächsten Spieler suchen; bleibt am Ziel, bis es flieht, sinkt oder im Hafen ist */
   private sense(f: Foe, players: Sailor[]): Sailor | null {
-    const [range, leash] = f.kind === 'jelly' ? [30, 70] : f.kind === 'serpent' ? [34, 95] : [46, 110];
+    const [range, leash] = f.kind === 'jelly' ? [30, 70] : f.kind === 'serpent' || f.kind === 'worm' ? [34, 95] : f.kind === 'crab' ? [30, 80] : [46, 110];
     const home = Math.hypot(f.x - f.spawnX, f.z - f.spawnZ);
     let cur = f.tgt !== null ? players.find((p) => p.id === f.tgt) ?? null : null;
     if (f.aggro && cur) {
       const d = Math.hypot(cur.x - f.x, cur.z - f.z);
-      if (!cur.alive || inSafe(cur.x, cur.z) || d > range * 2.2 || (home > leash && !f.ghost && !f.escort)) { f.aggro = false; f.tgt = null; cur = null; }
+      if (!cur.alive || this.safe(cur.x, cur.z) || d > range * 2.2 || (home > leash && !f.ghost && !f.escort)) { f.aggro = false; f.tgt = null; cur = null; }
     } else { f.aggro = false; cur = null; }
     if (!f.aggro) {
       let best: Sailor | null = null, bd = range;
       for (const p of players) {
-        if (!p.alive || inSafe(p.x, p.z)) continue;
+        if (!p.alive || this.safe(p.x, p.z)) continue;
         const d = Math.hypot(p.x - f.x, p.z - f.z);
         if (d < bd) { bd = d; best = p; }
       }
@@ -299,15 +309,15 @@ export class World {
     }
   }
 
-  private spit(f: Foe, p: Sailor) {
+  private spit(f: Foe, p: Sailor, acid = false) {
     const a = lead(f.x, f.z, p.x, p.z, p.vx, p.vz, 19);
     const d = Math.hypot(a.x - f.x, a.z - f.z);
     const sp = (1 + d * 0.03) * Math.sqrt(R()), ang = R() * Math.PI * 2;
     const ix = a.x + Math.cos(ang) * sp, iz = a.z + Math.sin(ang) * sp;
     const dur = d / 19;
     this.ev.shot(-f.id, 'spit', [f.x, 1.6, f.z], [ix, 1.3, iz], dur, 0, p.id);
-    const dmg = Math.round(26 * f.dmgMul);
-    this.later(dur, () => { if (this.playerAt(p, ix, iz, 0.7)) this.ev.hitPlayer(-f.id, p.id, dmg, 'spit', ix, iz); });
+    const dmg = Math.round((acid ? 30 : 26) * f.dmgMul);
+    this.later(dur, () => { if (this.playerAt(p, ix, iz, 0.7)) this.ev.hitPlayer(-f.id, p.id, dmg, acid ? 'acid' : 'spit', ix, iz); });
   }
 
   private serpent(f: Foe, dt: number, p: Sailor | null) {
@@ -338,6 +348,58 @@ export class World {
     for (let i = 1; i < f.pts.length; i++) {
       const a = f.pts[i - 1], b = f.pts[i], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
       b.x = a.x + (dx / l) * 1.15 * f.size; b.z = a.z + (dz / l) * 1.15 * f.size;
+    }
+  }
+
+  /** Säurewurm: Abstand halten, seitlich kreisen, Säure spucken; beisst, wenn man ihm zu nahe kommt */
+  private worm(f: Foe, dt: number, p: Sailor | null) {
+    f.biteCd -= dt; f.lunge = Math.max(0, f.lunge - dt);
+    if (p) {
+      const ax = p.x - f.x, az = p.z - f.z, d = Math.hypot(ax, az) || 1;
+      let tx: number, tz: number;
+      if (d < 13) { tx = f.x - (ax / d) * 12; tz = f.z - (az / d) * 12; }
+      else if (d > 22) { tx = p.x; tz = p.z; }
+      else { tx = f.x - (az / d) * 12; tz = f.z + (ax / d) * 12; }
+      this.steer(f, dt, tx, tz, 8 * (f.elite ? 1.08 : 1), 1.8);
+      f.shotCd -= dt;
+      f.warn = f.shotCd < 0.6 && d < 30 ? 1 : 0;
+      if (f.shotCd <= 0 && d < 30 && p.alive) { f.shotCd = 2.4 + R() * 0.8; f.lunge = 0.4; this.spit(f, p, true); }
+      if (f.biteCd <= 0 && p.alive && hullHit(p.ship, p.x, p.z, p.h, f.x, f.z, 2.4)) { f.biteCd = 1.8; f.lunge = 0.5; this.ev.hitPlayer(-f.id, p.id, Math.round(40 * f.dmgMul), 'bite', f.x, f.z); }
+    } else {
+      f.warn = 0;
+      f.wander += dt * 0.22;
+      this.steer(f, dt, f.spawnX + Math.cos(f.wander) * 16, f.spawnZ + Math.sin(f.wander) * 16, 5.5, 1.4);
+      if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + dt * 15);
+    }
+    f.pts[0].x = f.x; f.pts[0].z = f.z;
+    for (let i = 1; i < f.pts.length; i++) {
+      const a = f.pts[i - 1], b = f.pts[i], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
+      b.x = a.x + (dx / l) * 1.15 * f.size; b.z = a.z + (dz / l) * 1.15 * f.size;
+    }
+  }
+
+  /** Rostkrebs: pirscht sich heran, hebt die Scheren (Warnung) und kneift zu */
+  private crab(f: Foe, dt: number, p: Sailor | null) {
+    f.biteCd -= dt;
+    if (p) {
+      // vorschnellen auf kurze Distanz
+      const d = Math.hypot(p.x - f.x, p.z - f.z);
+      f.dashCd -= dt; f.dash = Math.max(0, f.dash - dt);
+      if (f.dashCd <= 0 && d < 22 && d > 7 && f.windup <= 0) { f.dash = 0.9; f.dashCd = 4.5; }
+      const g = d < 16 ? besidePoint(p.x + p.vx * 0.4, p.z + p.vz * 0.4, p.h, f.x, f.z, 5) : { x: p.x + p.vx * 0.4, z: p.z + p.vz * 0.4 };
+      this.steer(f, dt, g.x, g.z, (f.windup > 0 ? 2 : f.dash > 0 ? 19 : 8.5) * (f.elite ? 1.08 : 1), f.dash > 0 ? 2.2 : 1.3);
+      const close = p.alive && hullHit(p.ship, p.x, p.z, p.h, f.x, f.z, 3.2 * f.size);
+      if (f.windup <= 0 && f.biteCd <= 0 && close) f.windup = 0.5;
+      if (f.windup > 0) {
+        f.windup -= dt;
+        if (f.windup <= 0) { f.biteCd = 1.6; if (p.alive && hullHit(p.ship, p.x, p.z, p.h, f.x, f.z, 3.4 * f.size)) this.ev.hitPlayer(-f.id, p.id, Math.round(55 * f.dmgMul), 'bite', f.x, f.z); }
+      }
+      f.warn = f.windup > 0 ? 1 : 0;
+    } else {
+      f.warn = 0; f.windup = 0;
+      f.wander += dt * 0.12;
+      this.steer(f, dt, f.spawnX + Math.cos(f.wander) * 12, f.spawnZ + Math.sin(f.wander * 1.4) * 12, 2.5, 1);
+      if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + dt * 20);
     }
   }
 
@@ -429,7 +491,7 @@ export class World {
   private clock = 0;
   later(sec: number, fn: () => void) { this.timers.push({ at: this.clock + sec, fn }); }
   /** Treffer an einem Spieler – dort, wo er jetzt ist */
-  playerAt(p: Sailor, x: number, z: number, pad: number) { return p.alive && !inSafe(p.x, p.z) && hullHit(p.ship, p.x, p.z, p.h, x, z, pad); }
+  playerAt(p: Sailor, x: number, z: number, pad: number) { return p.alive && !this.safe(p.x, p.z) && hullHit(p.ship, p.x, p.z, p.h, x, z, pad); }
   tick(dt: number) {
     this.clock += dt;
     const due = this.timers.filter((q) => q.at <= this.clock);

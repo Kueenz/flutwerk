@@ -1,7 +1,7 @@
 // Nachrichten zwischen Spiel und Server (JSON über WebSocket).
 import type { ShipKind, ShotAmmo } from './rules';
 
-export const PROTO = 2;
+export const PROTO = 3;
 export const MAX_PLAYERS = 20;
 export const SNAP_HZ = 12;
 export const STATE_HZ = 12;
@@ -22,7 +22,7 @@ export interface PlayerState { x: number; z: number; h: number; s: number; hp: n
 
 // --- Spiel → Server ---------------------------------------------------------
 export type ClientMsg =
-  | { t: 'hello'; v: number; info: PlayerInfo }
+  | { t: 'hello'; v: number; info: PlayerInfo; zone?: string }
   | { t: 'info'; info: PlayerInfo }
   | ({ t: 'st' } & PlayerState)
   /** target = Spieler-ID, foe = Gegner-ID (eins von beiden) */
@@ -58,8 +58,8 @@ export type ServerMsg =
 export const bounty = (level: number) => ({ gold: 80 + level * 25, xp: 60 + level * 30 });
 
 // --- Gegner in der gemeinsamen Welt ------------------------------------------
-export type FoeKind = 'jelly' | 'serpent' | 'raider';
-export const FOE_CODE: Record<FoeKind, number> = { jelly: 0, serpent: 1, raider: 2 };
-export const FOE_KIND: FoeKind[] = ['jelly', 'serpent', 'raider'];
+export type FoeKind = 'jelly' | 'serpent' | 'raider' | 'crab' | 'worm';
+export const FOE_CODE: Record<FoeKind, number> = { jelly: 0, serpent: 1, raider: 2, crab: 3, worm: 4 };
+export const FOE_KIND: FoeKind[] = ['jelly', 'serpent', 'raider', 'crab', 'worm'];
 export const DESIGN_LIST: ShipKind[] = ['floss', 'kutter', 'schoner', 'fregatte', 'panzerbarke', 'irrlicht'];
 export const FoeFlag = { alive: 1, elite: 2, ghost: 4, boss: 8, warn: 16, lunge: 32, burn: 64, escort: 128, starboard: 256 } as const;

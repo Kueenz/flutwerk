@@ -80,6 +80,15 @@ export function iconTrophy(k: string) {
   if (k === 'nebelmarke') return svg('0 0 64 64', `<defs><radialGradient id="${g}"><stop offset="0" stop-color="#e8fff8"/><stop offset=".5" stop-color="#6fffe0"/><stop offset="1" stop-color="#1a8a7a"/></radialGradient><radialGradient id="${g}h"><stop offset="0" stop-color="#6fffe0" stop-opacity=".5"/><stop offset="1" stop-color="#6fffe0" stop-opacity="0"/></radialGradient></defs>
     <circle cx="32" cy="32" r="30" fill="url(#${g}h)"/><path d="M32 6 L54 32 L32 58 L10 32 Z" fill="url(#${g})" stroke="#bffff0" stroke-width="2"/>
     <path d="M22 30 q5 -6 10 0 t10 0 M22 38 q5 -6 10 0 t10 0" stroke="#0e4a44" stroke-width="2.5" fill="none" stroke-linecap="round"/>`);
+  if (k === 'krebsschere') return svg('0 0 64 64', `<defs><linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e07a4a"/><stop offset="1" stop-color="#7a2e14"/></linearGradient></defs>
+    <path d="M12 54 Q14 34 30 26 Q34 10 50 8 Q58 14 52 22 Q44 20 40 28 Q52 26 56 34 Q48 42 38 36 Q30 46 22 56 Z" fill="url(#${g})" stroke="#4a1e0e" stroke-width="1.6"/>
+    <circle cx="24" cy="44" r="2" fill="#c8a070"/><circle cx="30" cy="38" r="1.6" fill="#c8a070"/><path d="M44 14 q4 2 6 0" stroke="#ffd0b0" stroke-width="1.5" fill="none"/>`);
+  if (k === 'saeuredruese') return svg('0 0 64 64', `<defs><radialGradient id="${g}" cx="40%" cy="35%"><stop offset="0" stop-color="#fbffb0"/><stop offset=".6" stop-color="#c8d838"/><stop offset="1" stop-color="#5a6a10"/></radialGradient></defs>
+    <ellipse cx="32" cy="58" rx="14" ry="3" fill="#000" opacity=".25"/><path d="M32 8 Q50 26 50 38 Q50 54 32 54 Q14 54 14 38 Q14 26 32 8 Z" fill="url(#${g})" stroke="#3a4a08" stroke-width="1.6"/>
+    <circle cx="26" cy="36" r="3" fill="#fff" opacity=".5"/><circle cx="38" cy="44" r="2" fill="#fff" opacity=".35"/><path d="M44 52 q2 6 -2 8" stroke="#c8d838" stroke-width="2" fill="none"/>`);
+  if (k === 'bosskrone') return svg('0 0 64 64', `<defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe6a0"/><stop offset=".6" stop-color="#d4943a"/><stop offset="1" stop-color="#8a4a1a"/></linearGradient></defs>
+    <path d="M10 46 L8 18 L22 32 L32 12 L42 32 L56 18 L54 46 Z" fill="url(#${g})" stroke="#5a2e0e" stroke-width="1.6"/><rect x="10" y="46" width="44" height="8" rx="2" fill="#b0702a" stroke="#5a2e0e" stroke-width="1.4"/>
+    <circle cx="32" cy="38" r="4" fill="#6fffe0"/><circle cx="20" cy="40" r="2.6" fill="#ff6a6a"/><circle cx="44" cy="40" r="2.6" fill="#6a9aff"/>`);
   return svg('0 0 64 64', `<rect x="12" y="6" width="4" height="54" rx="2" fill="#5a3a24"/><path d="M16 8 H54 L50 22 L54 36 H16 Z" fill="#1e1614"/>
     <path d="M16 24 L22 30 L28 24 L34 30 L40 24 L46 30 L52 24 V36 H16 Z" fill="#c94a32"/>`);
 }

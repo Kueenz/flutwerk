@@ -3,11 +3,13 @@
 import WebSocket from 'ws';
 
 const URL = process.env.WS || 'ws://localhost:2567/ws';
-const KIND = { jelly: 0, serpent: 1, raider: 2 }[process.argv[2] || 'jelly'];
+const KIND = { jelly: 0, serpent: 1, raider: 2, crab: 3, worm: 4 }[process.argv[2] || 'jelly'];
+const ZONE = process.env.ZONE || 'bucht';
+const AMMO = process.env.AMMO || 'iron';
 const ws = new WebSocket(URL);
 let me = 0, foe = null, shots = 0, hits = 0, dmg = 0;
 const st = (x, z, h) => ws.send(JSON.stringify({ t: 'st', x, z, h, s: 0, hp: 1e4, mhp: 1e4, alive: true }));
-ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', v: 2, info: { name: 'Tester', ship: 'kutter', sail: 'klassisch', level: 5, tag: null, armor: 0 } })));
+ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', v: 3, zone: ZONE, info: { name: 'Tester', ship: 'kutter', sail: 'klassisch', level: 5, tag: null, armor: 0 } })));
 ws.on('message', (d) => {
   const m = JSON.parse(String(d));
   if (m.t === 'welcome') me = m.id;
@@ -24,9 +26,9 @@ await wait(1500);
 for (let v = 0; v < 6 && foe; v++) {
   // 22 m westlich des Gegners, Bug nach Norden: Gegner liegt an Backbord (+x)
   for (let k = 0; k < 4; k++) { st(foe.x - 22, foe.z, 0); await wait(90); }
-  ws.send(JSON.stringify({ t: 'fire', side: 1, foe: foe.id, ammo: 'iron', dmg: 34, range: 40, reload: 3, burn: 6, beast: 1 }));
+  ws.send(JSON.stringify({ t: 'fire', side: 1, foe: foe.id, ammo: AMMO, dmg: 34, range: 40, reload: 3, burn: 6, beast: 1 }));
   await wait(3200);
 }
 await wait(1000);
-console.log(`Gegner ${process.argv[2] || 'jelly'} #${foe && foe.id}: ${shots} Kugeln, ${hits} Treffer, ${dmg} Schaden, Rumpf jetzt ${foe && foe.hp}`);
+console.log(`[${ZONE}] Gegner ${process.argv[2] || 'jelly'} (${AMMO}) #${foe && foe.id}: ${shots} Kugeln, ${hits} Treffer, ${dmg} Schaden, Rumpf jetzt ${foe && foe.hp}`);
 ws.close();

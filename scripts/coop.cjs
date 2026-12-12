@@ -2,6 +2,7 @@
 // Prüft: gleicher Gegner an gleicher Stelle, Treffer beider Spieler, Beute für beide, Uhr synchron. Vorher: npm run server
 const { chromium } = require('playwright');
 const BASE = process.env.BASE || 'http://localhost:2567/';
+const ZONE = process.env.ZONE || 'bucht', KIND = process.env.KIND || 'jelly';
 
 async function main() {
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -9,7 +10,7 @@ async function main() {
   const open = async (name, q) => {
     const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
     page.on('pageerror', (e) => errors.push(name + ': ' + e.message));
-    await page.goto(BASE + '?shot=1&mp=1&name=' + name + '&' + q);
+    await page.goto(BASE + '?shot=1&mp=1&zone=' + ZONE + '&name=' + name + '&' + q);
     await page.waitForFunction(() => window.__fw && window.__fw.ready, null, { timeout: 120000 });
     return page;
   };
@@ -22,11 +23,11 @@ async function main() {
     await A.waitForTimeout(1000);
   }
   // eine Qualle auswählen; Anna links, Bruno rechts davon (beide mit der Breitseite zur Qualle)
-  const foeId = await A.evaluate(() => {
-    const f = window.__fw, j = f.combat.enemies.find((e) => e.puppet && e.kind === 'jelly' && e.alive && !e.elite);
+  const foeId = await A.evaluate((kind) => {
+    const f = window.__fw, j = f.combat.enemies.find((e) => e.puppet && e.kind === kind && e.alive && !e.elite);
     return j ? j.foeId : 0;
-  });
-  console.log('Qualle:', foeId);
+  }, KIND);
+  console.log(ZONE, KIND, '#' + foeId);
   const place = (page, dx) => page.evaluate(([id, dx]) => {
     const f = window.__fw, e = f.combat.enemies.find((x) => x.foeId === id);
     f.ship.x = e.x + dx; f.ship.z = e.z; f.ship.heading = 0; f.ship.speed = 0; f.ship.target = null;
@@ -52,7 +53,7 @@ async function main() {
   await A.waitForTimeout(1500);
   const res = await Promise.all([A, B].map((p) => p.evaluate(() => {
     const f = window.__fw, c = f.combat;
-    return { quallen: c.prog.kills.jelly, beute: c.loot.count, rumpf: Math.round(f.ship.hp) + '/' + Math.round(f.ship.maxHp), uhr: +f.dayNight.hour.toFixed(2) };
+    return { zone: f.zone, kills: c.prog.kills, beute: c.loot.count, rumpf: Math.round(f.ship.hp) + '/' + Math.round(f.ship.maxHp), uhr: +f.dayNight.hour.toFixed(2) };
   })));
   console.log('Start-Rumpf der Qualle:', hp0);
   console.log('Anna:', JSON.stringify(res[0]));

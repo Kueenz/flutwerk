@@ -4,16 +4,21 @@ import { WORLD, HALF } from '../config';
 import { rng, noise2, hash2 } from '../noise';
 import { Heightmap } from './heightmap';
 import { flatMat } from '../gfx/materials';
+import { zone } from './zones';
 
 const C = (hex: string) => new THREE.Color(hex);
-const SAND = [C('#ecd6a3'), C('#f2dfae'), C('#e6cf9a')];
+const SAND0 = [C('#ecd6a3'), C('#f2dfae'), C('#e6cf9a')];
 const WET = C('#cbb07d');
-const GRASS = [C('#7db451'), C('#6fa647'), C('#8bbf5c'), C('#649d43')];
-const GRASS_HIGH = [C('#5b9440'), C('#4f8738')];
-const ROCK = [C('#a69c8c'), C('#958c7d'), C('#b4ab99')];
+const GRASS0 = [C('#7db451'), C('#6fa647'), C('#8bbf5c'), C('#649d43')];
+const GRASS_HIGH0 = [C('#5b9440'), C('#4f8738')];
+const ROCK0 = [C('#a69c8c'), C('#958c7d'), C('#b4ab99')];
 const tmp = new THREE.Color();
 
 export function buildTerrain(hm: Heightmap) {
+  // Farben je Seegebiet (Rostsee: rostbraun, Schwefelgraben: Vulkangestein …)
+  const pal = zone().palette;
+  const SAND = pal.sand ? pal.sand.map(C) : SAND0, GRASS = pal.grass ? pal.grass.map(C) : GRASS0, ROCK = pal.rock ? pal.rock.map(C) : ROCK0;
+  const GRASS_HIGH = pal.grass ? [GRASS[1].clone().multiplyScalar(0.85), GRASS[3].clone().multiplyScalar(0.85)] : GRASS_HIGH0;
   const N = 300;
   const step = WORLD / N;
   const R = rng(42);

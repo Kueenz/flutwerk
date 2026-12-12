@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { PROTO, MAX_PLAYERS, SNAP_HZ, PlayerInfo, PlayerState, ClientMsg, ServerMsg, bounty } from '../src/shared/protocol';
 import { ShipKind, SHIP_DIMS, CANNONS, inSafe, PVP_MIN_LEVEL, broadsideAim, hullHit, lead, toLocal, BALL_SPEED, HARPOON_SPEED, ARC_SIN } from '../src/shared/rules';
-import { World, Foe, Sailor } from './world';
+import { World, Sailor } from './world';
+import { ZONES, ZoneDef, ZoneId } from '../src/world/zones';
 
 const PORT = Number(process.env.PORT || 2567);
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -35,7 +36,7 @@ class Room {
   players = new Map<number, Player>();
   private pending: Pending[] = [];
   readonly world: World;
-  constructor(readonly no: number) {
+  constructor(readonly no: number, readonly zn: ZoneDef) {
     // gemeinsame Welt: Gegner, Uhr, Wetter
     this.world = new World({
       shot: (from, kind, p0, p1, dur, delay, target) => this.broadcast({ t: 'shot', from, kind, ammo: 'iron', p0, p1, dur, delay, target }),
@@ -43,7 +44,7 @@ class Room {
       hitFoe: (id, from, dmg, crit, x, z) => this.broadcast({ t: 'ehit', id, from, dmg, crit, x: +x.toFixed(2), z: +z.toFixed(2) }),
       killFoe: (f, by, killer) => this.broadcast({ t: 'ekill', id: f.id, kind: f.kind, level: f.level, xp: f.xp, gold: f.gold, elite: f.elite, ghost: f.ghost, boss: f.boss, escort: f.escort, x: f.x, z: f.z, by, killer }),
       say: (text) => { this.broadcast({ t: 'event', text }); this.broadcast({ t: 'sys', text }); },
-    });
+    }, zn);
   }
   /** Spieler, wie die Welt sie sieht */
   sailors(): Sailor[] {
@@ -85,7 +86,7 @@ class Room {
   /** Darf a auf b schiessen? Gibt einen Grund zurück, wenn nicht */
   pvpBlock(a: Player, b: Player): string | null {
     if (!a.st.alive || !b.st.alive) return 'Ziel ist nicht mehr da';
-    if (inSafe(a.st.x, a.st.z) || inSafe(b.st.x, b.st.z)) return 'Im Hafen von Ankerstadt wird nicht geschossen';
+    if (inSafe(a.st.x, a.st.z, this.zn) || inSafe(b.st.x, b.st.z, this.zn)) return this.zn.harbor ? 'Im Hafen von Ankerstadt wird nicht geschossen' : 'Am Ankerplatz wird nicht geschossen';
     if (a.info.level < PVP_MIN_LEVEL) return `Neulingsschutz: Kämpfe gegen Spieler ab Stufe ${PVP_MIN_LEVEL}`;
     if (b.info.level < PVP_MIN_LEVEL) return `${b.info.name} steht unter Neulingsschutz`;
     return null;
@@ -303,14 +304,18 @@ function sanitizeInfo(i: Partial<PlayerInfo> | undefined, fallbackName = 'Kapit�
 }
 
 const rooms: Room[] = [];
-const roomFor = () => rooms.find((r) => !r.full) ?? (rooms.push(new Room(rooms.length + 1)), rooms[rooms.length - 1]);
+/** Raum im gewünschten Seegebiet; ist er voll, wird ein weiterer eröffnet */
+const roomFor = (zone: unknown) => {
+  const zn = ZONES[(typeof zone === 'string' && zone in ZONES ? zone : 'bucht') as ZoneId];
+  return rooms.find((r) => r.zn === zn && !r.full) ?? (rooms.push(new Room(rooms.length + 1, zn)), rooms[rooms.length - 1]);
+};
 const log = (s: string) => console.log(new Date().toISOString().slice(11, 19), s);
 
 // --- HTTP: das gebaute Spiel ausliefern ---------------------------------------
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
 async function serve(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://x');
-  if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, rooms: rooms.map((r) => r.players.size) })); return; }
+  if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, rooms: rooms.map((r) => ({ zone: r.zn.id, players: r.players.size })) })); return; }
   const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
   const file = join(ROOT, rel);
   if (!file.startsWith(ROOT) || !existsSync(file)) { res.writeHead(404); res.end('nicht gefunden'); return; }
@@ -332,7 +337,7 @@ wss.on('connection', (ws) => {
     if (!me) {
       if (m.t !== 'hello' || m.v !== PROTO) { ws.send(JSON.stringify({ t: 'deny', reason: 'Bitte die Seite neu laden (neue Version).' })); ws.close(); return; }
       clearTimeout(hello);
-      room = roomFor();
+      room = roomFor(m.zone);
       me = room.join(ws, sanitizeInfo(m.info));
       return;
     }

@@ -7,7 +7,7 @@ const URL = process.env.WS || 'ws://localhost:2567/ws';
 const info = (name) => ({ name, ship: 'kutter', sail: 'klassisch', level: 5, tag: null, armor: 0 });
 const join = (name) => new Promise((res) => {
   const ws = new WebSocket(URL);
-  ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', v: 2, info: info(name) })));
+  ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', v: 3, info: info(name) })));
   ws.on('message', function first(d) { const m = JSON.parse(String(d)); if (m.t === 'welcome') { ws.off('message', first); res({ ws, id: m.id }); } });
 });
 

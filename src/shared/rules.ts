@@ -1,5 +1,5 @@
 // Gemeinsame Regeln für Client und Server (ohne three.js): Schiffsmasse, Hafen, Feuerwinkel, Vorhalt, Treffer.
-import { HARBOR } from '../world/layout';
+import { zone, ZoneDef } from '../world/zones';
 
 export type ShipKind = 'floss' | 'kutter' | 'schoner' | 'fregatte' | 'panzerbarke' | 'irrlicht';
 export type ShotAmmo = 'iron' | 'fire' | 'acid' | 'lime' | 'frost';
@@ -15,8 +15,8 @@ export const SHIP_DIMS: Record<ShipKind, { hb: number; hl: number }> = {
 };
 
 /** Hafen von Ankerstadt: kein PvP */
-export const SAFE = { x: HARBOR.x - 8, z: HARBOR.z, r: 58 };
-export const inSafe = (x: number, z: number) => Math.hypot(x - SAFE.x, z - SAFE.z) < SAFE.r;
+/** Sicherer Bereich: Hafen von Ankerstadt bzw. Ankerplatz der Zone (kein PvP, Gegner greifen nicht an) */
+export const inSafe = (x: number, z: number, zn: ZoneDef = zone()) => Math.hypot(x - zn.safe.x, z - zn.safe.z) < zn.safe.r;
 
 /** Neulingsschutz: wer darunter ist, kann nicht angegriffen werden und greift niemanden an */
 export const PVP_MIN_LEVEL = 3;
@@ -30,6 +30,12 @@ export function toLocal(sx: number, sz: number, heading: number, x: number, z: n
   const dx = x - sx, dz = z - sz;
   const s = Math.sin(heading), c = Math.cos(heading);
   return { lx: dx * c - dz * s, lz: dx * s + dz * c };
+}
+
+/** Punkt seitlich neben einem Schiff (Breitseite), auf der Seite, auf der x/z schon liegt – dort greifen Nahkämpfer an */
+export function besidePoint(sx: number, sz: number, heading: number, x: number, z: number, off: number) {
+  const side = toLocal(sx, sz, heading, x, z).lx >= 0 ? 1 : -1, s = Math.sin(heading), c = Math.cos(heading);
+  return { x: sx + side * off * c, z: sz - side * off * s };
 }
 
 /** Liegt das Ziel in einer Breitseite? side +1 = Backbord, -1 = Steuerbord */

@@ -10,6 +10,7 @@ import { waveHeight } from '../gfx/waves';
 import { flatMat } from '../gfx/materials';
 import { merge, paint, place, ico } from '../gfx/geo';
 import { clamp } from '../config';
+import { besidePoint } from '../shared/rules';
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -67,7 +68,7 @@ export interface EnemyCtx {
   smoke: Particles;
   sparks: Particles;
   bite: (from: Enemy, dmg: number) => void;
-  spit: (from: Enemy, tx: number, tz: number) => void;
+  spit: (from: Enemy, tx: number, tz: number, acid?: boolean) => void;
   broadside: (from: Raider, side: number) => void;
   lamps: number;
 }
@@ -76,7 +77,9 @@ export abstract class Enemy implements Unit {
   readonly id = newId();
   readonly faction = 'enemy' as const;
   abstract name: string;
-  abstract readonly kind: 'serpent' | 'jelly' | 'raider';
+  abstract readonly kind: 'serpent' | 'jelly' | 'raider' | 'crab' | 'worm';
+  /** Stärke des Seegebiets (Stufen-Aufschlag, Faktoren für Leben, Schaden, Beute) */
+  tier = { lvl: 0, hp: 1, dmg: 1, reward: 1 };
   level = 1;
   /** Elite: stärker, grösser, mehr Beute */
   elite = false;
@@ -129,13 +132,13 @@ export abstract class Enemy implements Unit {
   /** Elite an- oder abschalten: mehr Leben, mehr Schaden, mehr Beute */
   setElite(on: boolean) {
     this.elite = on;
-    const b = this.base;
-    this.maxHp = Math.round(b.hp * (on ? 2.4 : 1));
+    const b = this.base, t = this.tier;
+    this.maxHp = Math.round(b.hp * t.hp * (on ? 2.4 : 1));
     this.hp = this.maxHp;
-    this.xp = Math.round(b.xp * (on ? 2.5 : 1));
-    this.gold = on ? [b.gold[0] * 2.5, b.gold[1] * 2.5] : [...b.gold];
-    this.level = b.level + (on ? 2 : 0);
-    this.dmgMul = on ? 1.35 : 1;
+    this.xp = Math.round(b.xp * t.reward * (on ? 2.5 : 1));
+    this.gold = [b.gold[0] * t.reward * (on ? 2.5 : 1), b.gold[1] * t.reward * (on ? 2.5 : 1)];
+    this.level = b.level + t.lvl + (on ? 2 : 0);
+    this.dmgMul = t.dmg * (on ? 1.35 : 1);
     this.name = on ? `Elite-${b.name}` : b.name;
     this.applySize(on ? 1.22 : 1);
   }
@@ -170,7 +173,7 @@ export abstract class Enemy implements Unit {
 // Schlammaal: lange Seeschlange, die mit Buckeln durchs Wasser zieht und zubeisst
 export class Serpent extends Enemy {
   name = 'Schlammaal';
-  readonly kind = 'serpent' as const;
+  readonly kind: 'serpent' | 'worm';
   private segs: THREE.Object3D[] = [];
   private pts: THREE.Vector3[] = [];
   private biteCd = 0;
@@ -181,29 +184,37 @@ export class Serpent extends Enemy {
   private eyes: THREE.MeshStandardMaterial;
   private mat!: THREE.MeshStandardMaterial;
 
-  constructor(x: number, z: number) {
+  /** Säurewurm: hält Abstand und spuckt Säure statt zu sprinten */
+  private worm: boolean;
+  private spitCd = 2;
+  constructor(x: number, z: number, worm = false) {
     super(x, z);
-    this.level = 2;
-    this.hp = this.maxHp = 420;
+    this.worm = worm;
+    this.kind = worm ? 'worm' : 'serpent';
+    this.name = worm ? 'Säurewurm' : 'Schlammaal';
+    this.level = worm ? 5 : 2;
+    this.hp = this.maxHp = worm ? 520 : 420;
     this.radius = 2.4;
-    this.xp = 60;
-    this.gold = [25, 45];
+    this.xp = worm ? 95 : 60;
+    this.gold = worm ? [35, 60] : [25, 45];
     this.remember();
+    // Farben: Schlammaal grün mit Orange, Säurewurm giftig gelbgrün mit violetten Stacheln
+    const c = worm ? { a: '#9aa82a', b: '#b4c23a', head: '#7a8a1e', spike: '#8a3ab0', eye: '#7fff4a' } : { a: '#4c7356', b: '#557d5e', head: '#3f6148', spike: '#d9752f', eye: '#ffcc33' };
     const mat = flatMat();
     const N = 14;
     for (let i = 0; i < N; i++) {
       const r = i === 0 ? 1.0 : 0.95 - (i / N) * 0.6;
       const parts: THREE.BufferGeometry[] = [];
       if (i === 0) {
-        parts.push(place(paint(new THREE.SphereGeometry(1, 8, 6), '#4c7356', 0.08), { s: [0.85, 0.65, 1.45] }));
-        parts.push(place(paint(new THREE.ConeGeometry(0.55, 1.1, 6), '#3f6148', 0.08), { z: 1.6, y: -0.05, rx: Math.PI / 2, s: [1, 1, 0.6] }));
+        parts.push(place(paint(new THREE.SphereGeometry(1, 8, 6), c.a, 0.08), { s: [0.85, 0.65, 1.45] }));
+        parts.push(place(paint(new THREE.ConeGeometry(0.55, 1.1, 6), c.head, 0.08), { z: 1.6, y: -0.05, rx: Math.PI / 2, s: [1, 1, 0.6] }));
         for (const sgn of [-1, 1]) {
           for (let k = 0; k < 3; k++) parts.push(place(paint(new THREE.ConeGeometry(0.07, 0.3, 4), '#f2ead8', 0), { x: sgn * 0.32, y: -0.25, z: 1.2 + k * 0.28, rx: Math.PI }));
-          parts.push(place(paint(new THREE.ConeGeometry(0.16, 0.6, 5), '#d9752f', 0), { x: sgn * 0.6, y: 0.35, z: -0.4, rz: -sgn * 0.9, rx: -0.4 }));
+          parts.push(place(paint(new THREE.ConeGeometry(0.16, 0.6, 5), c.spike, 0), { x: sgn * 0.6, y: 0.35, z: -0.4, rz: -sgn * 0.9, rx: -0.4 }));
         }
       } else {
-        parts.push(place(paint(new THREE.SphereGeometry(1, 8, 6), i % 2 ? '#4c7356' : '#557d5e', 0.08), { s: [r, r * 0.8, r * 1.35] }));
-        if (i % 2 === 1 && i < N - 2) parts.push(place(paint(new THREE.ConeGeometry(r * 0.35, r * 1.2, 5), '#d9752f', 0.05), { y: r * 0.85, rx: -0.5 }));
+        parts.push(place(paint(new THREE.SphereGeometry(1, 8, 6), i % 2 ? c.a : c.b, 0.08), { s: [r, r * 0.8, r * 1.35] }));
+        if (i % 2 === 1 && i < N - 2) parts.push(place(paint(new THREE.ConeGeometry(r * 0.35, r * (worm ? 1.6 : 1.2), 5), c.spike, 0.05), { y: r * 0.85, rx: -0.5 }));
       }
       this.mat = mat;
       const seg = new THREE.Mesh(merge(parts), mat);
@@ -242,7 +253,7 @@ export class Serpent extends Enemy {
   update(dt: number, ctx: EnemyCtx) {
     const t = ctx.t;
     this.eyes.emissiveIntensity = 1.2 + ctx.lamps * 2 + this.warn * 4;
-    this.eyes.emissive.set(this.warn > 0 ? '#ff3a1a' : '#ffcc33');
+    this.eyes.emissive.set(this.warn > 0 ? (this.worm ? '#d0ff20' : '#ff3a1a') : this.worm ? '#7fff4a' : '#ffcc33');
     this.flashT = Math.max(0, this.flashT - dt);
     this.mat.emissive.setRGB(1, 0.9, 0.75); this.mat.emissiveIntensity = (this.flashT / 0.16) ** 2 * 0.9;
     if (!this.alive) {
@@ -262,6 +273,19 @@ export class Serpent extends Enemy {
     const d = this.sense(ctx, 34, 95);
     if (this.aggro) {
       const p = ctx.player;
+      if (this.worm) {
+        // Säurewurm: Abstand 13–22 m halten, seitlich kreisen, Säure spucken (vorher glüht er auf)
+        const ax = p.x - this.x, az = p.z - this.z, l = Math.hypot(ax, az) || 1;
+        let tx: number, tz: number;
+        if (d < 13) { tx = this.x - (ax / l) * 12; tz = this.z - (az / l) * 12; }
+        else if (d > 22) { tx = p.x; tz = p.z; }
+        else { tx = this.x - (az / l) * 12; tz = this.z + (ax / l) * 12; }
+        this.steer(dt, tx, tz, 8 * (this.elite ? 1.08 : 1), 1.8, ctx);
+        this.spitCd -= dt;
+        this.warn = this.spitCd < 0.6 && d < 30 ? 1 : 0;
+        if (this.spitCd <= 0 && d < 30 && p.alive) { this.spitCd = 2.4 + Math.random() * 0.8; this.lunge = 0.4; ctx.spit(this, p.x, p.z, true); }
+        if (this.biteCd <= 0 && p.alive && p.hitTest(this.x, this.z, 2.4)) { this.biteCd = 1.8; this.lunge = 0.5; ctx.bite(this, 40 * this.dmgMul); }
+      } else {
       // Sprint: auf kurze Distanz bäumt sich der Aal kurz auf (Warnung) und schiesst dann vor
       this.dashCd -= dt;
       if (this.dashCd <= 0 && this.windup <= 0 && this.dash <= 0 && d < 17 && d > 5) { this.windup = 0.65; this.dashCd = 4.5 + Math.random() * 2; }
@@ -278,6 +302,7 @@ export class Serpent extends Enemy {
         this.biteCd = 1.8;
         this.lunge = 0.5;
         ctx.bite(this, 45 * this.dmgMul);
+      }
       }
     } else {
       // gemächlich im Kreis um den Heimatort schwimmen
@@ -400,6 +425,124 @@ export class Jelly extends Enemy {
     this.core.scale.setScalar(1 + this.warn * (0.25 + Math.sin(t * 40) * 0.08));
     (this.core.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.6 + this.warn * 4;
     this.object3d.position.set(this.x, waveHeight(this.x, this.z, t) - 0.3, this.z);
+    this.object3d.rotation.y = this.heading;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Rostkrebs: gepanzerter Riesenkrebs der Rostsee – langsam, zäh, kneift zu. Säure zersetzt den Panzer.
+export class Crab extends Enemy {
+  name = 'Rostkrebs';
+  readonly kind = 'crab' as const;
+  private legs: THREE.Object3D[] = [];
+  private claws: THREE.Object3D[] = [];
+  private bodyMat: THREE.MeshStandardMaterial;
+  private windup = 0;
+  private pinchCd = 0;
+  private dashT = 0;
+  private dashCd = 2;
+  private wander = Math.random() * 6;
+  private size = 1;
+
+  constructor(x: number, z: number) {
+    super(x, z);
+    this.level = 4;
+    this.hp = this.maxHp = 900;
+    this.radius = 2.8;
+    this.xp = 110;
+    this.gold = [40, 70];
+    this.aimY = 0.9;
+    this.remember();
+    this.bodyMat = flatMat();
+    const shell = [
+      place(paint(new THREE.SphereGeometry(1.7, 10, 7), '#a8482a', 0.12), { y: 0.55, s: [1.25, 0.55, 1] }),
+      place(paint(new THREE.SphereGeometry(1.2, 8, 6), '#c25a32', 0.1), { y: 0.95, s: [1.1, 0.4, 0.8] }),
+    ];
+    // Rostflecken und Nieten auf dem Panzer
+    for (let k = 0; k < 7; k++) {
+      const a = (k / 7) * Math.PI * 2;
+      shell.push(place(paint(new THREE.SphereGeometry(0.22, 5, 4), k % 2 ? '#6a3a24' : '#d8a070', 0.1), { x: Math.cos(a) * 1.3, y: 0.95, z: Math.sin(a) * 0.9, s: [1, 0.5, 1] }));
+    }
+    for (const sgn of [-1, 1]) {
+      shell.push(place(paint(new THREE.CylinderGeometry(0.07, 0.07, 0.6, 5), '#6a3a24', 0), { x: sgn * 0.45, y: 1.3, z: 1.2 }));
+      shell.push(place(paint(new THREE.SphereGeometry(0.16, 6, 5), '#ffd84a', 0), { x: sgn * 0.45, y: 1.62, z: 1.2 }));
+    }
+    const body = new THREE.Mesh(merge(shell), this.bodyMat);
+    body.castShadow = true;
+    this.object3d.add(body);
+    // Beine (drei pro Seite)
+    const legGeo = merge([place(paint(new THREE.CylinderGeometry(0.1, 0.08, 1.6, 5), '#8a3a22', 0.1), { y: -0.8 })]);
+    for (const sgn of [-1, 1]) for (let k = 0; k < 3; k++) {
+      const leg = new THREE.Mesh(legGeo, this.bodyMat);
+      leg.position.set(sgn * 1.6, 0.6, -0.6 + k * 0.6);
+      leg.rotation.z = sgn * 1.0;
+      this.object3d.add(leg);
+      this.legs.push(leg);
+    }
+    // Scheren
+    const clawGeo = merge([
+      place(paint(new THREE.CylinderGeometry(0.18, 0.22, 1.2, 6), '#a8482a', 0.1), { z: 0.6, rx: Math.PI / 2 }),
+      place(paint(new THREE.SphereGeometry(0.55, 8, 6), '#c25a32', 0.1), { z: 1.35, s: [1, 0.7, 1.3] }),
+      place(paint(new THREE.ConeGeometry(0.2, 0.9, 5), '#e8c8a0', 0.05), { z: 2.0, x: 0.18, rx: Math.PI / 2 }),
+      place(paint(new THREE.ConeGeometry(0.16, 0.7, 5), '#e8c8a0', 0.05), { z: 1.9, x: -0.2, rx: Math.PI / 2, ry: 0.3 }),
+    ]);
+    for (const sgn of [-1, 1]) {
+      const claw = new THREE.Mesh(clawGeo, this.bodyMat);
+      claw.position.set(sgn * 1.2, 0.8, 1.1);
+      claw.rotation.y = sgn * 0.35;
+      claw.castShadow = true;
+      this.object3d.add(claw);
+      this.claws.push(claw);
+    }
+  }
+  protected applySize(k: number) { this.size = k; this.radius = 2.8 * k; }
+
+  update(dt: number, ctx: EnemyCtx) {
+    const t = ctx.t;
+    this.flashT = Math.max(0, this.flashT - dt);
+    this.bodyMat.emissive.setRGB(1, 0.85, 0.7); this.bodyMat.emissiveIntensity = (this.flashT / 0.16) ** 2 * 0.9;
+    if (!this.alive) {
+      this.deathT += dt;
+      this.object3d.rotation.z = Math.min(Math.PI, this.deathT * 2);
+      this.object3d.position.y -= dt * 1.2;
+      if (this.deathT > 2.5) this.object3d.visible = false;
+      return;
+    }
+    this.object3d.rotation.z = 0;
+    this.hooked = Math.max(0, this.hooked - dt);
+    this.pinchCd -= dt;
+    if (!this.puppet) {
+      const d = this.sense(ctx, 30, 80);
+      const p = ctx.player;
+      if (this.aggro) {
+        // anpirschen, auf kurze Distanz vorschnellen; nah dran hebt er die Scheren (Warnung) und kneift zu
+        this.dashCd -= dt; this.dashT = Math.max(0, this.dashT - dt);
+        if (this.dashCd <= 0 && d < 22 && d > 7 && this.windup <= 0) { this.dashT = 0.9; this.dashCd = 4.5; }
+        // nah dran: an die Bordwand (seitlich) statt auf das Deck – dort kneift er und ist für Breitseiten erreichbar
+        const g = d < 16 ? besidePoint(p.x + p.vx * 0.4, p.z + p.vz * 0.4, p.ship.heading, this.x, this.z, 5) : { x: p.x + p.vx * 0.4, z: p.z + p.vz * 0.4 };
+        this.steer(dt, g.x, g.z, (this.windup > 0 ? 2 : this.dashT > 0 ? 19 : 8.5) * (this.elite ? 1.08 : 1), this.dashT > 0 ? 2.2 : 1.3, ctx);
+        const close = p.alive && p.hitTest(this.x, this.z, 3.2 * this.size);
+        if (this.windup <= 0 && this.pinchCd <= 0 && close) this.windup = 0.5;
+        if (this.windup > 0) {
+          this.windup -= dt;
+          if (this.windup <= 0) { this.pinchCd = 1.6; if (p.alive && p.hitTest(this.x, this.z, 3.4 * this.size)) ctx.bite(this, 55 * this.dmgMul); }
+        }
+        this.warn = this.windup > 0 ? 1 : 0;
+        void d;
+      } else {
+        this.warn = 0; this.windup = 0;
+        this.wander += dt * 0.12;
+        this.steer(dt, this.spawnX + Math.cos(this.wander) * 12, this.spawnZ + Math.sin(this.wander * 1.4) * 12, 2.5, 1, ctx);
+        if (this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + dt * 20);
+      }
+    }
+    // Beine trippeln, Scheren schnappen
+    const sp = Math.min(1, Math.hypot(this.vx, this.vz) / 4);
+    this.legs.forEach((l, i) => { l.rotation.x = Math.sin(t * 12 + i * 1.7) * 0.35 * (0.3 + sp); });
+    const raise = this.warn > 0 ? 1 : 0;
+    this.claws.forEach((c, i) => { c.rotation.x = -raise * 0.7 + Math.sin(t * 3 + i) * 0.08; c.scale.setScalar(1 + raise * 0.1); });
+    this.object3d.scale.setScalar(this.size);
+    this.object3d.position.set(this.x, waveHeight(this.x, this.z, t) - 0.45, this.z);
     this.object3d.rotation.y = this.heading;
   }
 }

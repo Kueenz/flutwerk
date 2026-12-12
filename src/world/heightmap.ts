@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { WORLD, HALF, HM_RES, DEEP, smoothstep, lerp, clamp } from '../config';
 import { fbm, noise2 } from '../noise';
-import { ISLANDS, SANDBARS, HARBOR } from './layout';
+import { zone, ZoneDef } from './zones';
 
 export interface Obstacle { x: number; z: number; r: number }
 
@@ -21,9 +21,9 @@ function segDist(px: number, pz: number, x1: number, z1: number, x2: number, z2:
   return Math.hypot(px - (x1 + dx * t), pz - (z1 + dz * t));
 }
 
-export function rawHeight(x: number, z: number) {
+export function rawHeight(x: number, z: number, zn: ZoneDef = zone()) {
   let h = DEEP + fbm(x * 0.012, z * 0.012, 3, 7) * 2.5;
-  for (const is of ISLANDS) {
+  for (const is of zn.islands) {
     const dist = Math.hypot(x - is.x, z - is.z);
     if (dist > is.r * 1.7 + 60) continue;
     const warp = 1 + 0.32 * fbm(x * 0.021 + is.seed * 13.1, z * 0.021 - is.seed * 7.7, 4, 3);
@@ -35,7 +35,7 @@ export function rawHeight(x: number, z: number) {
     }
     h = Math.max(h, ih);
   }
-  for (const s of SANDBARS) {
+  for (const s of zn.sandbars) {
     const ds = segDist(x, z, s.x1, s.z1, s.x2, s.z2);
     if (ds > s.w * 1.3 + 26) continue;
     const sh = ds < s.w * 1.3
@@ -44,9 +44,10 @@ export function rawHeight(x: number, z: number) {
     h = Math.max(h, sh);
   }
   // Hafenbecken
-  const e = Math.hypot(x - HARBOR.x, z - HARBOR.z) / HARBOR.r;
-  if (e < 1.4) {
-    const ch = lerp(HARBOR.depth, 30, smoothstep(0.7, 1.4, e)) + noise2(x * 0.2, z * 0.2, 9) * 0.25;
+  const H = zn.harbor;
+  const e = H ? Math.hypot(x - H.x, z - H.z) / H.r : 9;
+  if (H && e < 1.4) {
+    const ch = lerp(H.depth, 30, smoothstep(0.7, 1.4, e)) + noise2(x * 0.2, z * 0.2, 9) * 0.25;
     h = Math.min(h, ch);
   }
   return h;
@@ -59,13 +60,13 @@ export class Heightmap {
   readonly foam = new Float32Array(HM_RES * HM_RES);
   texture!: THREE.DataTexture;
 
-  constructor() {
+  constructor(readonly zn: ZoneDef = zone()) {
     const n = this.res;
     for (let j = 0; j < n; j++) {
       const z = -HALF + (j + 0.5) * this.cell;
       for (let i = 0; i < n; i++) {
         const x = -HALF + (i + 0.5) * this.cell;
-        this.h[j * n + i] = rawHeight(x, z);
+        this.h[j * n + i] = rawHeight(x, z, zn);
       }
     }
   }
