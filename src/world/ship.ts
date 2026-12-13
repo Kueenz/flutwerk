@@ -33,6 +33,8 @@ export interface ShipDesign {
   cannons: number[]; hatch: number | null; ports?: boolean; ram?: boolean;
   /** leuchtende Kristalle und Segel (Glimmerklipper) */
   glow?: string;
+  /** Name am Heck (Geisterschiffe) */
+  title?: string;
   chimney: 'small' | 'big' | null;
   barrels: [number, number][]; crates: [number, number][]; coils: [number, number][];
 }
@@ -128,6 +130,50 @@ export const DESIGNS: Record<ShipKey, ShipDesign> = {
     ], flagMast: 0,
     jibs: [{ y: 8.9, z: 4.05, c: 0.95 }], bowsprit: 3.5, cannons: [-1.5, 0.8, 2.8], hatch: -0.8, chimney: null,
     barrels: [[1.0, 2.1], [-1.1, 1.8]], crates: [[0.95, -1.9]], coils: [[-0.95, -0.9], [0.85, -0.3]],
+  },
+  nebelgaleone: {
+    shape: { L: 21, B: 6.6, keel: -1.9, sheerMid: 1.5 }, deckY: 0.95, kind: 'ghost', ports: true, title: 'NEBELGALEONE',
+    cabin: { z: -7.6, w: 4.6, h: 2.6, d: 4.6 },
+    masts: [
+      { z: -4.2, h: 12.4, r: 0.2, nest: 10.4, square: [{ yTop: 6.0, wTop: 5.4, yBot: 3.0, wBot: 6.0 }, { yTop: 10.0, wTop: 4.2, yBot: 6.4, wBot: 5.0 }] },
+      { z: 0.6, h: 16.0, r: 0.26, nest: 13.6, square: [{ yTop: 6.6, wTop: 7.6, yBot: 2.8, wBot: 8.2, emblem: true }, { yTop: 11.2, wTop: 6.0, yBot: 7.0, wBot: 7.2 }, { yTop: 15.2, wTop: 4.2, yBot: 11.6, wBot: 5.4 }] },
+      { z: 5.4, h: 13.6, r: 0.22, nest: 11.6, square: [{ yTop: 6.2, wTop: 6.4, yBot: 2.8, wBot: 7.0 }, { yTop: 10.4, wTop: 5.0, yBot: 6.6, wBot: 6.0 }, { yTop: 13.0, wTop: 3.4, yBot: 10.8, wBot: 4.2 }] },
+    ], flagMast: 1,
+    jibs: [{ y: 11.6, z: 5.6, c: 0.6 }, { y: 13.0, z: 5.6, c: 1 }], bowsprit: 5.0, cannons: [-4.4, -2.2, 0, 2.2, 4.4], hatch: 3.0, chimney: null,
+    barrels: [[2.2, -2.0], [-2.2, -1.8]], crates: [[2.0, 3.0], [-2.0, 3.2]], coils: [[-1.8, 7.4], [1.7, -0.6], [-1.8, -0.4]],
+  },
+  nebelkaiserin: {
+    shape: { L: 28, B: 8.2, keel: -2.4, sheerMid: 1.9 }, deckY: 1.15, kind: 'ghost', ports: true, title: 'NEBELKAISERIN',
+    cabin: { z: -10.4, w: 6.0, h: 3.2, d: 5.6 },
+    masts: [
+      { z: -6.6, h: 14.0, r: 0.24, nest: 11.8, square: [{ yTop: 6.8, wTop: 6.4, yBot: 3.4, wBot: 7.0 }, { yTop: 11.2, wTop: 5.0, yBot: 7.2, wBot: 6.0 }, { yTop: 13.6, wTop: 3.4, yBot: 11.6, wBot: 4.2 }] },
+      { z: -1.6, h: 18.5, r: 0.3, nest: 15.6, square: [{ yTop: 7.4, wTop: 9.0, yBot: 3.2, wBot: 9.8, emblem: true }, { yTop: 12.6, wTop: 7.2, yBot: 7.8, wBot: 8.6 }, { yTop: 17.6, wTop: 5.0, yBot: 13.0, wBot: 6.4 }] },
+      { z: 3.6, h: 17.0, r: 0.28, nest: 14.4, square: [{ yTop: 7.0, wTop: 8.2, yBot: 3.2, wBot: 9.0 }, { yTop: 11.8, wTop: 6.6, yBot: 7.4, wBot: 7.8 }, { yTop: 16.2, wTop: 4.6, yBot: 12.2, wBot: 5.8 }] },
+      { z: 8.4, h: 14.6, r: 0.24, nest: 12.4, square: [{ yTop: 6.6, wTop: 6.8, yBot: 3.2, wBot: 7.4 }, { yTop: 11.0, wTop: 5.4, yBot: 7.0, wBot: 6.4 }, { yTop: 14.0, wTop: 3.6, yBot: 11.4, wBot: 4.6 }] },
+    ], flagMast: 1,
+    jibs: [{ y: 12.4, z: 8.6, c: 0.55 }, { y: 14.0, z: 8.6, c: 1 }], bowsprit: 6.5, cannons: [-7.5, -5.0, -2.5, 0, 2.5, 5.0, 7.5], hatch: 1.0, chimney: null,
+    barrels: [[2.8, -4.0], [-2.8, -3.6], [2.6, 6.0]], crates: [[2.6, 1.2], [-2.6, 1.6], [-2.4, 6.2]], coils: [[-2.2, 10.6], [2.2, -0.4], [-2.4, -1.0]],
+  },
+  schillerschoner: {
+    shape: { L: 14.5, B: 4.2, keel: -1.35, sheerMid: 1.0 }, deckY: 0.55, kind: 'wood', glow: '#ff9cf2',
+    cabin: { z: -5.4, w: 2.4, h: 1.3, d: 2.7 },
+    masts: [
+      { z: -1.4, h: 12.6, r: 0.17, gaff: { yTop: 10.4, yBot: 2.8, len: 5.2, slope: 0.9, emblem: true } },
+      { z: 3.0, h: 11.6, r: 0.16, gaff: { yTop: 9.0, yBot: 1.9, len: 3.8, slope: 0.8 }, square: [{ yTop: 11.5, wTop: 2.8, yBot: 9.6, wBot: 3.5 }] },
+    ], flagMast: 0,
+    jibs: [{ y: 9.6, z: 3.15, c: 0.55 }, { y: 10.9, z: 3.15, c: 1 }], bowsprit: 4.6, cannons: [-2.8, -0.4, 2.0, 4.0], hatch: 0.9, chimney: null,
+    barrels: [[0.9, -2.9], [-0.9, -3.1]], crates: [[0.85, 2.2]], coils: [[-0.85, 4.4], [0.8, -0.6], [-0.9, -0.4]],
+  },
+  kalmarjaeger: {
+    shape: { L: 17, B: 5.8, keel: -1.6, sheerMid: 1.2 }, deckY: 0.8, kind: 'iron', ram: true, ports: true,
+    cabin: { z: -6.2, w: 3.8, h: 2.0, d: 3.8 },
+    masts: [
+      { z: -3.0, h: 10.2, r: 0.18, gaff: { yTop: 8.6, yBot: 2.6, len: 3.8, slope: 0.8 } },
+      { z: 1.0, h: 13.0, r: 0.22, nest: 11.0, square: [{ yTop: 5.8, wTop: 6.0, yBot: 2.6, wBot: 6.6, emblem: true }, { yTop: 9.6, wTop: 4.8, yBot: 6.1, wBot: 5.8 }, { yTop: 12.4, wTop: 3.4, yBot: 9.9, wBot: 4.4 }] },
+      { z: 4.8, h: 11.0, r: 0.19, square: [{ yTop: 5.4, wTop: 5.0, yBot: 2.6, wBot: 5.6 }, { yTop: 8.8, wTop: 4.0, yBot: 5.7, wBot: 4.8 }] },
+    ], flagMast: 1,
+    jibs: [{ y: 9.8, z: 5.0, c: 0.6 }, { y: 10.8, z: 5.0, c: 1 }], bowsprit: 3.0, cannons: [-3.2, -1.0, 1.2, 3.4], hatch: 3.0, chimney: 'big',
+    barrels: [[1.8, -1.6], [-1.8, -1.4], [1.7, -2.4]], crates: [[1.7, 2.4], [-1.7, 2.6]], coils: [[-1.4, 6.2], [1.3, -0.3], [-1.4, -0.1]],
   },
 };
 
@@ -485,7 +531,7 @@ export class Ship {
         ctx.fillStyle = iron ? '#3a3f45' : ghost ? '#1a3a3a' : '#3a2516'; ctx.fillRect(0, 0, 256, 96);
         ctx.fillStyle = iron ? '#8a9198' : '#c9a25a'; ctx.fillRect(0, 0, 256, 5); ctx.fillRect(0, 91, 256, 5);
         for (let k = 0; k < 3; k++) { ctx.fillStyle = iron ? '#8a9198' : '#c9a25a'; ctx.fillRect(40 + k * 64, 12, 48, 36); ctx.fillStyle = '#2a1c10'; ctx.fillRect(44 + k * 64, 16, 40, 28); }
-        ctx.fillStyle = nameCol; ctx.font = 'bold 26px serif'; ctx.textAlign = 'center'; ctx.fillText(ghost ? 'IRRLICHT' : look.name, 128, 82);
+        ctx.fillStyle = nameCol; ctx.font = 'bold 26px serif'; ctx.textAlign = 'center'; ctx.fillText(D.title ?? (ghost ? 'IRRLICHT' : look.name), 128, 82);
       }, false);
       const sternGlow = canvasTexture(256, 96, (ctx) => {
         ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 256, 96);

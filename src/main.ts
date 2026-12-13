@@ -48,6 +48,9 @@ import { ZONES as ALLZONES } from './world/zones';
 import { SeaChart, ChartMarker, RING_NAME, RING_NOTE } from './ui/seachart';
 import { cellOf, cellCenter } from './world/grid';
 import { ringOf } from './world/zones';
+import { BOMB_ORDER, BombKey } from './game/progress';
+import { rollRelic } from './game/album';
+import { activeEvents, krakenSpotFor, SLOT, fmtLeft, EventRun } from './shared/events';
 
 declare global {
   interface Window { claude?: any; __fw?: any }
@@ -222,6 +225,19 @@ async function start(saved: Saved = {}) {
     Object.assign(prog.ammo, { fire: 18, acid: 12 });
     Object.assign(prog.up, { hull: 2, armor: 1, cannons: 2, reload: 1, harpoonDmg: 1 });
     Object.assign(prog.stats, { goldEarned: 5210, shotsFired: 342, hits: 201, sunk: 1, crafted: 30 });
+    if (params.get('demo') === 'collector') {
+      // Testhilfe: Sammler-Spielstand (Album, Mörser, seltene Crew)
+      Object.assign(prog, { level: 12, gold: 42000, ships: ['floss', 'kutter', 'schoner', 'fregatte', 'irrlicht'], ship: 'fregatte', crew: ['jola', 'nele', 'oskar'], bomb: 'splitter' });
+      Object.assign(prog.kills, { crab: 14, worm: 3, kraken: 1 });
+      Object.assign(prog.trophies, { nebelmarke: 4, kalmartinte: 2, bosskrone: 1, schillerkern: 1 });
+      Object.assign(prog.collected, { aalzahn: 14, quallenkern: 120, plundererflagge: 9, krebsschere: 11, saeuredruese: 2, nebelmarke: 63, kalmartinte: 2, bosskrone: 1, rostzahnsaebel: 1,
+        schillerkern: 1, schillerzahn: 2, perlmuttherz: 1, kompass: 2, gluehbirne: 1, akku: 1 });
+      prog.albumClaimed = ['quallenkern:0'];
+      Object.assign(prog.bombs, { splitter: 6, thermit: 3 });
+      Object.assign(prog.bombResearch, { splitter: true, thermit: true });
+      Object.assign(prog.res, { kupfer: 6, salpeter: 3, perlmutt: 5 });
+      prog.stats.ghosts = 7;
+    }
   }
   if (params.has('ship')) {
     // Testhilfe: Schiffsklasse direkt setzen
@@ -330,6 +346,8 @@ async function start(saved: Saved = {}) {
     applied: () => { combat.refresh(); ship.setSails(SAILS[prog.sail] ?? SAILS.klassisch); syncNames(); renderQuests(); },
     quest: (k, n) => onQuest?.(k, n),
     grant: (r) => grant(r),
+    krakenCell: () => (combat.krakenSpot ? cellOf(combat.krakenSpot.x, combat.krakenSpot.z) : null),
+    goKraken: () => { const k = combat.krakenSpot; if (k) navigate(k.x, k.z, `Tiefenkalmar ${cellOf(k.x, k.z)}`); },
     sound: (n) => soundRef?.sfx(n, 0.5),
     toast: (t) => toast(t),
     onOpenChange: (open) => {
@@ -414,6 +432,7 @@ async function start(saved: Saved = {}) {
     if (foe) net.send({ t: 'fire', ...base, foe, burn: combat.stats.burnTime, beast: combat.stats.beast[(u as Enemy).kind] ?? 1, crit: combat.stats.crit });
     else net.send({ t: 'fire', ...base, target: (u as unknown as { netId: number }).netId });
   };
+  combat.onNetBomb = (kind, x, z, dmg, r, delay) => { net.flush(myState()); net.send({ t: 'bomb', kind, x, z, dmg, r, delay }); };
   combat.onNetHarpoon = (u) => {
     net.flush(myState());
     const foe = (u as Enemy).foeId;
@@ -447,6 +466,11 @@ async function start(saved: Saved = {}) {
         break;
       }
       case 'event': toast(m.text); break;
+      case 'boom': {
+        const k = (BOMB_ORDER.includes(m.kind as BombKey) ? m.kind : 'splitter') as BombKey;
+        combat.bombs.throw(k, m.x0, m.z0, m.x, m.z, (x, z) => combat.bombs.boom(k, x, z, m.r));
+        break;
+      }
       case 'sunk': {
         const who = m.id === net.myId ? 'Du' : net.remotes.get(m.id)?.info.name ?? '?';
         const by = m.by === net.myId ? 'dir' : m.by ? net.remotes.get(m.by)?.info.name : null;
@@ -483,6 +507,39 @@ async function start(saved: Saved = {}) {
   $('btnLog').addEventListener('click', () => menu.toggle());
   $('slotHarp').addEventListener('click', () => combat.harpoon());
   $('slotRep').addEventListener('click', () => combat.repair());
+  $('slotBomb').addEventListener('click', (ev) => {
+    if ((ev.target as HTMLElement).id === 'bombNext') {
+      const have = BOMB_ORDER.filter((k) => prog.bombResearch[k]);
+      combat.selectBomb(have[(have.indexOf(prog.bomb) + 1) % have.length]);
+      return;
+    }
+    combat.throwBomb();
+  });
+  // Welt-Events: Hinweis rechts, Meldung beim Start, Ort des Tiefenkalmars
+  const evChip = $('evChip');
+  let evKey = '';
+  const evTick = () => {
+    const now = Date.now(), runs = activeEvents(now);
+    combat.krakenSpot = krakenSpotFor((x, z) => hm.heightAt(x, z), Math.floor(now / SLOT));
+    const main: EventRun | undefined = runs.find((r) => r.def.id !== 'flutfest') ?? runs[0];
+    evChip.hidden = !main;
+    if (!main) { evKey = ''; return; }
+    evChip.style.setProperty('--ev', main.def.color);
+    $('evName').textContent = main.def.name + (runs.length > 1 && main.def.id !== 'flutfest' ? ' + Flutfest' : '');
+    $('evInfo').textContent = main.def.short;
+    $('evLeft').textContent = `noch ${fmtLeft(main.end - now)}`;
+    const key = runs.map((r) => `${r.def.id}${r.start}`).join();
+    if (key !== evKey) {
+      if (evKey || main.start > now - 60000) {
+        toast(`Event: ${main.def.name} – ${main.def.short}${main.def.id === 'kalmar' ? ' (Seekarte: M)' : ''}`);
+        soundRef?.chime(3);
+      }
+      evKey = key;
+    }
+  };
+  evTick();
+  setInterval(evTick, 5000);
+  evChip.addEventListener('click', () => menu.open('events'));
   const clockPanel = $('clockPanel');
   $('clockChip').addEventListener('click', () => { clockPanel.hidden = !clockPanel.hidden; });
 
@@ -527,7 +584,7 @@ async function start(saved: Saved = {}) {
   riddleDlg.onChange = () => { saveProgress(prog); renderQuests(); };
   riddleDlg.onSolved = (rd, firstTry) => {
     prog.explore.riddles++;
-    const xp = rd.peeked ? 0 : Math.round((firstTry ? 90 : 45) + prog.level * (firstTry ? 22 : 10));
+    const xp = rd.peeked ? 0 : Math.round(((firstTry ? 90 : 45) + prog.level * (firstTry ? 22 : 10)) * (prog.crew.includes('edda') ? 1.25 : 1));
     if (xp) grant({ gold: 0, xp });
     toast(`Rätsel gelöst${xp ? ` · +${xp} EP` : ''}: Die Kiste liegt in ${ALLZONES[rd.zone as ZoneId]?.name ?? ''} ${rd.cell}`);
     soundRef?.sfx('level', 0.5);
@@ -555,6 +612,11 @@ async function start(saved: Saved = {}) {
       prog.riddles = prog.riddles.filter((r) => !r.found);
       renderQuests();
     },
+    relic: () => {
+      const it = rollRelic(prog);
+      setTimeout(() => { toast(`Relikt gefunden: ${it.name}! (${prog.collected[it.id]}× im Album)`); soundRef?.chime(2); }, 900);
+      saveProgress(prog);
+    },
     save: () => saveProgress(prog),
   }, hud);
   scene.add(explore.group);
@@ -565,6 +627,10 @@ async function start(saved: Saved = {}) {
       if (q.kind === 'survey') {
         for (const c of q.cells ?? []) if (!q.got?.includes(c)) { const p = cellCenter(c)!; out.push({ x: p.x, z: p.z, r: 45, label: `Lotung ${c}`, color: q.seal, cell: c }); }
       } else out.push({ x: q.x, z: q.z!, r: q.kind === 'probe' || q.kind === 'hunt' ? 45 : 0, label: q.short, color: q.seal, cell: q.cell });
+    }
+    for (const e of combat.enemies) {
+      if (!e.alive || !(e.legend || (e.shiny && Math.hypot(e.x - ship.x, e.z - ship.z) < 300))) continue;
+      out.push({ x: e.x, z: e.z, r: e.legend ? 40 : 0, label: e.name, color: e.legend ? '#ffd24a' : '#ff9cf2', cell: cellOf(e.x, e.z) });
     }
     for (const r of prog.riddles) {
       if (!r.solved || r.found || r.zone !== zn.id) continue;
@@ -761,7 +827,9 @@ async function start(saved: Saved = {}) {
       try { localStorage.setItem('flutwerk-music', sound.musicOn ? '1' : '0'); } catch { /* egal */ }
       toast(sound.musicOn ? 'Musik an (N)' : 'Musik aus (N)');
     }
-    else if (['1', '2', '3', '4', '5'].includes(k)) combat.selectAmmo(AMMO_ORDER[Number(k) - 1]);
+    else if (['1', '2', '3', '4', '5', '6'].includes(k)) combat.selectAmmo(AMMO_ORDER[Number(k) - 1]);
+    else if (['7', '8', '9', '0'].includes(k)) combat.selectBomb(BOMB_ORDER[k === '0' ? 3 : Number(k) - 7]);
+    else if (k === 'g') combat.throwBomb();
     else if (k === ' ') { e.preventDefault(); combat.harpoon(); }
     else if (k === 'r') combat.repair();
     else if (k === 'tab') { e.preventDefault(); combat.cycleTarget(); }
@@ -840,7 +908,7 @@ async function start(saved: Saved = {}) {
       stormLeft = 100 + Math.random() * 60; stormNext = 420 + Math.random() * 300;
       toast('Der Himmel verdunkelt sich – ein Sturm zieht auf! Elite-Gegner wagen sich hervor.');
     }
-    const stormGoal = stormLeft > 0 ? 1 : 0;
+    const stormGoal = stormLeft > 0 || combat.mods.storm ? 1 : 0;
     if (!(net.online && world.hour >= 0)) storm += Math.sign(stormGoal - storm) * Math.min(Math.abs(stormGoal - storm), dt / 14);
     SEA.amp = 1 + storm * 1.15;
     U.uWaveAmp.value = SEA.amp;

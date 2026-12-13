@@ -103,13 +103,18 @@ export class Explore {
   interact() {
     if (this.busy || !this.action) return;
     const a = this.action;
-    const dur = a.kind === 'probe' ? 3 : SEARCH[a.poi.kind]?.time ?? 3.5;
+    // Nele (Taucherin) sucht doppelt so schnell
+    const dur = (a.kind === 'probe' ? 3 : SEARCH[a.poi.kind]?.time ?? 3.5) * (this.prog.crew.includes('nele') ? 0.5 : 1);
     const at = a.kind === 'search' ? { x: a.poi.x, z: a.poi.z } : { x: this.lastX, z: this.lastZ };
     this.busy = { a, t: 0, dur, ...at };
     this.hooks.sound('tab');
   }
 
   private lastX = 0; private lastZ = 0;
+  /** Edda (Kartografin): Orte füllen sich doppelt so schnell, +25 % EP aus Entdeckungen */
+  private get edda() { return this.prog.crew.includes('edda'); }
+  private get cooldown() { return COOLDOWN * (this.edda ? 0.5 : 1); }
+  private ep(xp: number) { return Math.round(xp * (this.edda ? 1.25 : 1)); }
   /** offene Flaschenpost-Rätsel (für Seekarte und Hinweise) */
   get open() { return this.prog.riddles.filter((r) => !r.found); }
 
@@ -124,7 +129,7 @@ export class Explore {
         const reach = poi.kind === 'insel' ? 110 : poi.kind === 'hafen' ? 140 : 75;
         if (Math.hypot(poi.x - ship.x, poi.z - ship.z) > reach) continue;
         p.found.push(poi.id);
-        const xp = Math.round((25 + p.level * 8) * (1 + ringOf(poi.x, poi.z) * 0.5));
+        const xp = this.ep((25 + p.level * 8) * (1 + ringOf(poi.x, poi.z) * 0.5));
         this.hooks.grant({ gold: 0, xp });
         this.hooks.toast(`Neuer Ort entdeckt: ${poi.name} (${cellOf(poi.x, poi.z)}) · +${xp} EP`);
         this.hooks.sound('chime');
@@ -148,7 +153,7 @@ export class Explore {
           if (d < bd) { bd = d; best = poi; }
         }
         if (best) {
-          const left = (p.searched[best.id] ?? 0) + COOLDOWN - Date.now();
+          const left = (p.searched[best.id] ?? 0) + this.cooldown - Date.now();
           if (left > 0) label = `${best.name}: schon durchsucht · wieder in ${Math.ceil(left / 60000)} min`;
           else { act = { kind: 'search', poi: best }; label = `${best.name} ${SEARCH[best.kind].verb}`; }
         }
@@ -226,7 +231,7 @@ export class Explore {
         const rare = ZONE_RES[zn.id as keyof typeof ZONE_RES];
         const res: Partial<Record<ResKey, number>> = { schrott: ri(2, 4), salz: ri(1, 3) };
         if (rare) res[rare] = ri(2, 4);
-        this.hooks.grant({ gold: Math.round((180 + p.level * 45) * k), xp: Math.round((120 + p.level * 35) * Math.sqrt(k)), glimmer: ri(6, 14), res });
+        this.hooks.grant({ gold: Math.round((180 + p.level * 45) * k), xp: this.ep((120 + p.level * 35) * Math.sqrt(k)), glimmer: ri(6, 14), res });
         this.hooks.sound('level');
         this.hooks.treasure(rd);
         if (R() < 0.4) this.hooks.relic?.('treasure', ringOf(rd.x, rd.z));
@@ -261,7 +266,7 @@ export class Explore {
     }
     if (rare && (ring > 0 || R() < 0.4)) res[rare] = (res[rare] ?? 0) + ri(1, ring + 1);
     const gold = Math.round(ri(30, 70) * k);
-    const xp = Math.round((first ? 60 + p.level * 15 : 20 + p.level * 5) * Math.sqrt(k));
+    const xp = this.ep((first ? 60 + p.level * 15 : 20 + p.level * 5) * Math.sqrt(k));
     this.hooks.grant({ gold, xp, glimmer: glim, res });
     this.hooks.quest('search', { zone: zn.id, poi: poi.id, cell: cellOf(poi.x, poi.z) });
     this.hooks.toast(`${poi.name} ${first ? '(Erstfund!) ' : ''}durchsucht: +${gold} Gold, +${xp} EP${glim ? `, +${glim} Glimmer` : ''}`);

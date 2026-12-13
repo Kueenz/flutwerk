@@ -4,10 +4,11 @@ import type { Quest } from './quests';
 // Alle Kampfwerte werden hier aus dem Fortschritt abgeleitet (computeStats).
 
 export type ResKey = 'schwefel' | 'kalk' | 'salz' | 'schrott' | 'algen' | 'perlmutt' | 'kupfer' | 'salpeter';
-export type AmmoKey = 'iron' | 'fire' | 'acid' | 'lime' | 'frost';
+export type AmmoKey = 'iron' | 'fire' | 'acid' | 'lime' | 'frost' | 'chain';
+export type BombKey = 'splitter' | 'thermit' | 'natrium' | 'phosphor';
 export type UpKey = 'hull' | 'armor' | 'sails' | 'pumps' | 'salvage' | 'cannons' | 'reload' | 'range' | 'powder' | 'harpoonDmg' | 'harpoonHold' | 'harpoonCd';
-export type ShipKey = 'floss' | 'kutter' | 'schoner' | 'fregatte' | 'panzerbarke' | 'sturmvogel' | 'flutbrecher' | 'glimmerklipper' | 'irrlicht';
-export type EnemyKind = 'jelly' | 'serpent' | 'raider' | 'crab' | 'worm';
+export type ShipKey = 'floss' | 'kutter' | 'schoner' | 'fregatte' | 'panzerbarke' | 'sturmvogel' | 'flutbrecher' | 'glimmerklipper' | 'irrlicht' | 'nebelgaleone' | 'nebelkaiserin' | 'schillerschoner' | 'kalmarjaeger';
+export type EnemyKind = 'jelly' | 'serpent' | 'raider' | 'crab' | 'worm' | 'kraken';
 export type Cost = Partial<Record<ResKey | 'gold' | 'glimmer', number>>;
 
 export const RES: Record<ResKey, { name: string; desc: string; from: string }> = {
@@ -43,8 +44,35 @@ export const AMMO_DEFS: Record<AmmoKey, AmmoDef> = {
   frost: { name: 'Frostkugel', short: 'Frost', dmg: 22, color: '#8fd8ff', desc: 'Verlangsamt das Ziel 3 Sekunden lang um die Hälfte.', effect: 'Verlangsamung 50 %',
     research: { gold: 420, glimmer: 10, level: 4 }, recipe: { salz: 2, algen: 1, schrott: 1, gold: 15 }, batch: 6,
     why: 'Ammoniumnitrat löst sich endotherm: Die Lösung entzieht der Umgebung Wärme – das Prinzip des Kältepacks.' },
+  chain: { name: 'Kettenkugel', short: 'Kette', dmg: 30, color: '#6a6e74', desc: 'Zwei Halbkugeln an einer Kette: ×1,4 gegen Schiffe, zerfetzt die Takelage – das Ziel ist 4 Sekunden lang 40 % langsamer.', effect: '×1,4 gegen Schiffe, bremst',
+    research: { gold: 900, glimmer: 12, level: 5 }, recipe: { schrott: 2, gold: 15 }, batch: 6,
+    why: 'Die beiden Hälften drehen sich um ihren gemeinsamen Schwerpunkt. Der Drehimpuls bleibt erhalten – die Kette spannt sich und reisst Tauwerk und Segel mit.' },
 };
-export const AMMO_ORDER: AmmoKey[] = ['iron', 'fire', 'acid', 'lime', 'frost'];
+export const AMMO_ORDER: AmmoKey[] = ['iron', 'fire', 'acid', 'lime', 'frost', 'chain'];
+
+/** Bomben für den Mörser (Taste G): fliegen im hohen Bogen und treffen alles im Umkreis */
+export interface BombDef {
+  name: string; short: string; dmg: number; radius: number; color: string; desc: string; effect: string;
+  research: Cost & { level?: number }; recipe: Cost; batch: number; why: string; formula: string;
+}
+export const BOMB_DEFS: Record<BombKey, BombDef> = {
+  splitter: { name: 'Splitterbombe', short: 'Splitter', dmg: 110, radius: 9, color: '#3a3e44', desc: 'Schwarzpulver in einer Eisenhülle. Trifft alles im Umkreis von 9 m.', effect: 'Flächenschaden',
+    research: {}, recipe: { schrott: 2, schwefel: 1, gold: 20 }, batch: 3, formula: '2 KNO₃ + S + 3 C → K₂S + N₂ + 3 CO₂',
+    why: 'Aus wenig festem Pulver wird in Millisekunden sehr viel heisses Gas – das Volumen wächst um das Tausendfache und sprengt die Hülle.' },
+  thermit: { name: 'Thermitbombe', short: 'Thermit', dmg: 70, radius: 8, color: '#ff7a2a', desc: 'Brennt mit 2500 °C: setzt alles im Umkreis 8 Sekunden lang in Brand (10 Schaden pro Sekunde).', effect: 'Fläche + starker Brand',
+    research: { gold: 1500, glimmer: 20, level: 6 }, recipe: { schrott: 3, kupfer: 1, gold: 40 }, batch: 3, formula: 'Fe₂O₃ + 2 Al → Al₂O₃ + 2 Fe',
+    why: 'Aluminium entreisst dem Rost den Sauerstoff. Die Reaktion ist so stark exotherm, dass flüssiges Eisen entsteht – sie braucht keine Luft und brennt sogar unter Wasser weiter.' },
+  natrium: { name: 'Natriumbombe', short: 'Natrium', dmg: 150, radius: 11, color: '#e8e4d8', desc: 'Platzt beim Aufprall aufs Wasser. Grosser Radius, gegen Wesen ×1,3.', effect: 'grosse Fläche, ×1,3 gegen Wesen',
+    research: { gold: 2200, glimmer: 30, level: 8 }, recipe: { salz: 4, kupfer: 1, gold: 45 }, batch: 3, formula: '2 Na + 2 H₂O → 2 NaOH + H₂↑',
+    why: 'Natrium gibt sein Aussenelektron sofort ab. Die Wärme entzündet den Wasserstoff – deshalb lagert man Natrium unter Petroleum. Zurück bleibt Natronlauge.' },
+  phosphor: { name: 'Phosphorbombe', short: 'Phosphor', dmg: 40, radius: 13, color: '#f4fff0', desc: 'Grellweisser Rauch: Gegner im Umkreis verlieren dich 6 Sekunden aus den Augen, werden langsamer und nehmen 25 % mehr Schaden.', effect: 'blendet, bremst, +25 % Schaden',
+    research: { gold: 2800, glimmer: 35, level: 10 }, recipe: { kalk: 3, salpeter: 1, gold: 35 }, batch: 3, formula: 'P₄ + 5 O₂ → P₄O₁₀',
+    why: 'Weisser Phosphor entzündet sich an der Luft von selbst. Das Oxid zieht Wasser an und bildet Phosphorsäure – ein dichter, weisser Nebel.' },
+};
+export const BOMB_ORDER: BombKey[] = ['splitter', 'thermit', 'natrium', 'phosphor'];
+/** Mörser ab dieser Kapitänsstufe */
+export const MORTAR_LEVEL = 3;
+export const bombCd = (p: Progress) => 8 * (p.crew.includes('oskar') ? 0.8 : 1);
 
 /** Ausbaustufen: 1–5 mit Grundstoffen, 6–10 zusätzlich mit seltenen Rohstoffen aus den fernen Gewässern */
 export interface UpDef { name: string; group: 'werft' | 'waffen'; desc: string; per: string; per2?: string; base: number; res: Cost; rare: ResKey; max: number }
@@ -66,7 +94,12 @@ export const UPGRADES: Record<UpKey, UpDef> = {
 /** Kapitänsstufe, ab der eine Ausbaustufe möglich ist (Index = Zielstufe) */
 export const UP_REQ = [0, 1, 1, 1, 1, 1, 6, 8, 10, 12, 14];
 
-export interface ShipDef { name: string; role: string; hp: number; speed: number; dmg: number; armor: number; slots: number; cost: Cost; trophies?: Record<string, number>; level: number; scale: number; event?: string; retired?: boolean; desc: string; masts: number }
+export interface ShipDef { name: string; role: string; hp: number; speed: number; dmg: number; armor: number; slots: number; cost: Cost; trophies?: Record<string, number>;
+  /** Meilenstein: so viele Stück insgesamt gesammelt (werden nicht verbraucht) */
+  need?: { item: string; n: number };
+  /** Belohnung für ein vollständiges Album-Set */
+  album?: string;
+  level: number; scale: number; event?: string; retired?: boolean; desc: string; masts: number }
 export const SHIPS: Record<ShipKey, ShipDef> = {
   floss: { name: 'Treibholz-Floss', role: 'Startschiff', hp: 500, speed: 12, dmg: 0.6, armor: 0, slots: 1, cost: {}, level: 1, scale: 0.7, retired: true, desc: 'Damit fing alles an. Liegt jetzt als Erinnerung am Steg.', masts: 1 },
   kutter: { name: 'Kutter', role: 'Allrounder', hp: 1000, speed: 17, dmg: 1, armor: 0, slots: 3, cost: {}, level: 1, scale: 1, desc: 'Wendig, robust, aus Schrott und Liebe gebaut.', masts: 2 },
@@ -77,20 +110,36 @@ export const SHIPS: Record<ShipKey, ShipDef> = {
   flutbrecher: { name: 'Flutbrecher', role: 'Linienschiff · schwimmende Festung', hp: 3600, speed: 14.5, dmg: 1.5, armor: 0.22, slots: 7, cost: { gold: 24000, kupfer: 30, salpeter: 16, glimmer: 90 }, level: 13, scale: 1.3, desc: 'Stahlrumpf, fünf Geschütze pro Seite und ein Rammsporn. Wenn der Flutbrecher kommt, drehen ganze Flotten ab.', masts: 3 },
   glimmerklipper: { name: 'Glimmerklipper', role: 'Kristallsegler · Legende', hp: 3000, speed: 23, dmg: 1.55, armor: 0.14, slots: 6, cost: { gold: 30000, perlmutt: 25, salpeter: 15, glimmer: 150 }, trophies: { bosskrone: 3 }, level: 15, scale: 1.2, desc: 'Segel, die von innen leuchten. Glimmerkristalle im Kiel geben Fahrt, wenn der Wind schläft. Nur wer drei Herrscher der fernen Gewässer bezwungen hat, darf ihn steuern.', masts: 3 },
   irrlicht: { name: 'Irrlicht', role: 'Geisterschiff', hp: 1400, speed: 21, dmg: 1.12, armor: 0.05, slots: 4, cost: {}, level: 1, scale: 1.08, event: 'Nebelnacht', desc: 'Halb durchsichtig, leuchtet nachts. Zehn Nebelmarken vom Nebelfahrer rufen es herbei.', masts: 2 },
+  nebelgaleone: { name: 'Nebelgaleone', role: 'Geistergaleone · Meilenstein', hp: 4400, speed: 18, dmg: 1.7, armor: 0.18, slots: 7, cost: { gold: 18000, glimmer: 80 }, need: { item: 'nebelmarke', n: 100 }, level: 8, scale: 1.35, event: 'Nebelnacht', desc: 'Drei Masten aus Nebel und Mondlicht. Wer hundert Nebelmarken gesammelt hat, dem gehorcht sie.', masts: 3 },
+  nebelkaiserin: { name: 'Nebelkaiserin', role: 'Geister-Flaggschiff · Meilenstein', hp: 6800, speed: 18.5, dmg: 2.1, armor: 0.26, slots: 8, cost: { gold: 60000, glimmer: 300 }, need: { item: 'nebelmarke', n: 1000 }, level: 14, scale: 1.7, event: 'Nebelnacht', desc: 'Vier Masten, sieben Geschütze pro Seite, ein Rumpf so lang wie ein Hafenbecken. Nur für Kapitäne mit tausend Nebelmarken.', masts: 4 },
+  schillerschoner: { name: 'Schillerschoner', role: 'Regenbogensegler · Album', hp: 2600, speed: 22, dmg: 1.4, armor: 0.1, slots: 6, cost: {}, album: 'schiller', level: 6, scale: 1.1, desc: 'Segel aus schillernden Schuppen. Belohnung für das vollständige Album «Schillernde Wesen».', masts: 2 },
+  kalmarjaeger: { name: 'Kalmarjäger', role: 'Walfänger · Event', hp: 3800, speed: 17.5, dmg: 1.6, armor: 0.2, slots: 7, cost: { gold: 20000, kupfer: 20 }, trophies: { kalmartinte: 5 }, level: 10, scale: 1.25, event: 'Tiefenkalmar', desc: 'Eisenbeschlagener Bug, Harpunengeschütze an Deck. Gebaut aus fünf Fässern Kalmartinte.', masts: 3 },
 };
-export const SHIP_ORDER: ShipKey[] = ['floss', 'kutter', 'schoner', 'fregatte', 'panzerbarke', 'sturmvogel', 'flutbrecher', 'glimmerklipper', 'irrlicht'];
+export const SHIP_ORDER: ShipKey[] = ['floss', 'kutter', 'schoner', 'fregatte', 'panzerbarke', 'sturmvogel', 'flutbrecher', 'glimmerklipper', 'schillerschoner', 'kalmarjaeger', 'irrlicht', 'nebelgaleone', 'nebelkaiserin'];
 
-export interface SailDef { name: string; top: string; bottom: string; stripe: string; patch: string[]; cost: Cost }
+export interface SailDef { name: string; top: string; bottom: string; stripe: string; patch: string[]; cost: Cost;
+  /** nur als Belohnung (Album-Set) */
+  reward?: string }
 export const SAILS: Record<string, SailDef> = {
   klassisch: { name: 'Klassisch', top: '#f4ead2', bottom: '#e3d4b2', stripe: 'rgba(42,138,135,0.75)', patch: ['#d8c39a', '#cdb7a0'], cost: {} },
   lagune: { name: 'Lagune', top: '#e8fbf6', bottom: '#9fe3d8', stripe: 'rgba(20,110,120,0.8)', patch: ['#c8f0ea', '#b0e6de'], cost: { glimmer: 12 } },
   mitternacht: { name: 'Mitternacht', top: '#2c3a66', bottom: '#151d3a', stripe: 'rgba(214,178,106,0.9)', patch: ['#33427a', '#243058'], cost: { glimmer: 18 } },
   sonnenaufgang: { name: 'Sonnenaufgang', top: '#ffd9a0', bottom: '#f08a6a', stripe: 'rgba(160,50,70,0.75)', patch: ['#ffc890', '#f4a080'], cost: { glimmer: 18 } },
   glimmergold: { name: 'Glimmergold', top: '#fff0b8', bottom: '#e6b43c', stripe: 'rgba(120,80,10,0.8)', patch: ['#ffe490', '#f0c860'], cost: { glimmer: 30 } },
+  jaeger: { name: 'Trophäenjäger', top: '#3a2a22', bottom: '#1e1410', stripe: 'rgba(214,80,50,0.9)', patch: ['#4a3428', '#2e201a'], cost: {}, reward: 'Trophäen der Meere' },
+  nebel: { name: 'Nebelflor', top: '#e8fffa', bottom: '#7fe8d8', stripe: 'rgba(30,120,120,0.6)', patch: ['#c8f6ee', '#a8eee2'], cost: {}, reward: 'Kronen und Säbel' },
+  regenbogen: { name: 'Regenbogen', top: '#ffd6f4', bottom: '#9cd8ff', stripe: 'rgba(255,190,60,0.85)', patch: ['#c8ffd8', '#fff2a0'], cost: {}, reward: 'Schillernde Wesen' },
+  perlmutt: { name: 'Perlmutt', top: '#fffaf4', bottom: '#e8dcf0', stripe: 'rgba(160,120,200,0.7)', patch: ['#f4ecff', '#ffeef6'], cost: {}, reward: 'Legenden der Tiefe' },
+  seekarte: { name: 'Seekarte', top: '#f4e6c4', bottom: '#d8c090', stripe: 'rgba(60,90,120,0.8)', patch: ['#ead8a8', '#e0cc98'], cost: {}, reward: 'Relikte der Alten Welt' },
 };
 
-export type CrewRole = 'Kanonierin' | 'Harpunier' | 'Navigatorin' | 'Zimmermann' | 'Chemikerin' | 'Ausguck' | 'Steuerfrau' | 'Smutje';
-export interface CrewDef { id: string; name: string; nick: string; role: CrewRole; bonus: string; cost: number; seed: number; quote: string }
+export type CrewRole = 'Kanonierin' | 'Harpunier' | 'Navigatorin' | 'Zimmermann' | 'Chemikerin' | 'Ausguck' | 'Steuerfrau' | 'Smutje'
+  | 'Taucherin' | 'Sprengmeister' | 'Kartografin' | 'Bootsmann' | 'Alchemistin' | 'Geisterseher' | 'Perlentaucherin' | 'Kalmarjägerin';
+export type Rarity = 'gewöhnlich' | 'selten' | 'episch' | 'legendär';
+export interface CrewDef { id: string; name: string; nick: string; role: CrewRole; bonus: string; cost: number; seed: number; quote: string;
+  rarity?: Rarity; level?: number; glimmer?: number;
+  /** wie man sie anheuern kann, wenn nicht einfach für Gold: Album-Set oder Trophäen */
+  unlock?: { album?: string; item?: string; n?: number; text: string } }
 export const CREW: CrewDef[] = [
   { id: 'jola', name: 'Jola Brenner', nick: 'Funke', role: 'Kanonierin', bonus: '+10 % Kanonenschaden', cost: 300, seed: 11, quote: 'Ich zähle bis drei. Die Kanonen zählen bis zwei.' },
   { id: 'ivo', name: 'Ivo Tiefgang', nick: 'Haken', role: 'Harpunier', bonus: '+25 % Harpunenschaden, +0,5 s Haltezeit', cost: 280, seed: 23, quote: 'Was ich einmal festhalte, lass ich nicht mehr los.' },
@@ -100,6 +149,17 @@ export const CREW: CrewDef[] = [
   { id: 'kalle', name: 'Kalle Krähennest', nick: 'Fernglas', role: 'Ausguck', bonus: '+4 m Reichweite', cost: 240, seed: 61, quote: 'Ich sehe die Wolke, bevor sie weiss, dass sie regnet.' },
   { id: 'ronja', name: 'Ronja Ruder', nick: 'Kurve', role: 'Steuerfrau', bonus: '+12 % Wendigkeit', cost: 250, seed: 73, quote: 'Halt dich fest. Nein, fester.' },
   { id: 'fenna', name: 'Fenna Pfeffer', nick: 'Smutje', role: 'Smutje', bonus: 'Heilt 1 % Rumpf pro 5 s auf See', cost: 200, seed: 89, quote: 'Mit vollem Bauch segelt sich jeder Sturm.' },
+  { id: 'nele', name: 'Nele Tiefsee', nick: 'Kieme', role: 'Taucherin', rarity: 'selten', level: 4, bonus: '+15 % Rohstoffe, Durchsuchen geht doppelt so schnell', cost: 900, seed: 97, quote: 'Unten ist es still. Da hört man die Wracks erzählen.' },
+  { id: 'oskar', name: 'Oskar Lunte', nick: 'Zündholz', role: 'Sprengmeister', rarity: 'selten', level: 5, bonus: 'Bomben +25 % Schaden, Mörser lädt 20 % schneller', cost: 1100, seed: 103, quote: 'Ich mach keinen Lärm. Ich mach Ergebnisse. Laute.' },
+  { id: 'edda', name: 'Edda Kreide', nick: 'Zirkel', role: 'Kartografin', rarity: 'selten', level: 6, bonus: 'Orte 50 % früher wieder durchsuchbar, +25 % EP aus Rätseln und Entdeckungen', cost: 1000, seed: 109, quote: 'Jede Karte ist falsch. Meine nur weniger.' },
+  { id: 'bjarne', name: 'Bjarne Bugwelle', nick: 'Bulle', role: 'Bootsmann', rarity: 'episch', level: 9, glimmer: 40, bonus: '+10 % Rumpf, −5 % Schaden, Reparatur +20 %', cost: 3200, seed: 113, quote: 'An Deck wird nicht gejammert. Gejammert wird in der Kombüse.' },
+  { id: 'selma', name: 'Selma Glimmerglas', nick: 'Funkel', role: 'Alchemistin', rarity: 'episch', level: 11, glimmer: 60, bonus: '+20 % Glimmer, +1 Kugel und +1 Bombe pro Herstellung', cost: 4200, seed: 127, quote: 'Gold machen? Langweilig. Ich mache Glimmer.' },
+  { id: 'wendelin', name: 'Wendelin Nebelauge', nick: 'Nebelauge', role: 'Geisterseher', rarity: 'legendär', bonus: 'Nebelfahrer kommen öfter, +1 Nebelmarke pro Geisterschiff', cost: 2500, seed: 131, quote: 'Sie sind nicht tot. Sie sind nur … unterwegs.',
+    unlock: { item: 'nebelmarke', n: 50, text: '50 Nebelmarken gesammelt' } },
+  { id: 'perla', name: 'Perla Schillerling', nick: 'Perle', role: 'Perlentaucherin', rarity: 'legendär', bonus: '+8 % Schaden und Tempo, schillernde Wesen doppelt so häufig', cost: 5000, seed: 137, quote: 'Alles, was glänzt, hat eine Geschichte. Meistens eine nasse.',
+    unlock: { album: 'legenden', text: 'Album «Legenden der Tiefe» vollständig' } },
+  { id: 'ada', name: 'Ada Kalmarbann', nick: 'Tinte', role: 'Kalmarjägerin', rarity: 'legendär', bonus: '+20 % Schaden gegen Bosse, Legenden und den Tiefenkalmar', cost: 6000, seed: 149, quote: 'Acht Arme. Ich habe zwei. Und eine Harpune.',
+    unlock: { item: 'kalmartinte', n: 3, text: '3 Kalmartinte gesammelt' } },
 ];
 
 export interface TalentDef { id: string; tree: 'Kanonier' | 'Harpunier' | 'Navigator' | 'Chemiker'; name: string; desc: string }
@@ -158,19 +218,28 @@ export interface Progress {
   riddles: Riddle[]; riddleN: number;
   /** Zähler fürs Logbuch */
   explore: { searches: number; riddles: number; treasures: number; bottles: number };
+  /** Sammlung: insgesamt gesammelte Stücke (werden nie verbraucht) und abgeholte Album-Belohnungen */
+  collected: Record<string, number>;
+  albumClaimed: string[];
+  /** Mörser: Bomben im Laderaum, erforschte Bomben, gewählte Bombe */
+  bombs: Record<BombKey, number>;
+  bombResearch: Record<BombKey, boolean>;
+  bomb: BombKey;
+  /** Event-Statistik: besiegte Weltbosse, gesehene Legenden */
+  seen: string[];
 }
 
 export function newProgress(): Progress {
   return {
     v: 1, gold: 600, level: 1, xp: 0,
     res: { schwefel: 4, kalk: 2, salz: 3, schrott: 4, algen: 2, perlmutt: 0, kupfer: 0, salpeter: 0 },
-    ammo: { iron: Infinity, fire: 12, acid: 0, lime: 0, frost: 0 },
-    research: { iron: true, fire: true, acid: false, lime: false, frost: false },
+    ammo: { iron: Infinity, fire: 12, acid: 0, lime: 0, frost: 0, chain: 0 },
+    research: { iron: true, fire: true, acid: false, lime: false, frost: false, chain: false },
     up: { hull: 0, armor: 0, sails: 0, pumps: 0, salvage: 0, cannons: 0, reload: 0, range: 0, powder: 0, harpoonDmg: 0, harpoonHold: 0, harpoonCd: 0 },
     ships: ['floss', 'kutter'], ship: 'kutter',
     sails: ['klassisch'], sail: 'klassisch',
     crew: [], talents: [], guild: null, ownGuild: null, gq: 0,
-    kills: { jelly: 0, serpent: 0, raider: 0, crab: 0, worm: 0 },
+    kills: { jelly: 0, serpent: 0, raider: 0, crab: 0, worm: 0, kraken: 0 },
     zone: 'bucht',
     trophies: {},
     stats: { goldEarned: 0, shotsFired: 0, hits: 0, sunk: 0, crafted: 0, ghosts: 0, elites: 0, bosses: 0, glimmer: 0, crits: 0 },
@@ -178,6 +247,10 @@ export function newProgress(): Progress {
     quests: [], questN: 0, questsDone: 0, glimmer: 0,
     found: [], searched: {}, riddles: [], riddleN: 0,
     explore: { searches: 0, riddles: 0, treasures: 0, bottles: 0 },
+    collected: {}, albumClaimed: [],
+    bombs: { splitter: 3, thermit: 0, natrium: 0, phosphor: 0 },
+    bombResearch: { splitter: true, thermit: false, natrium: false, phosphor: false },
+    bomb: 'splitter', seen: [],
   };
 }
 
@@ -191,7 +264,10 @@ export function loadProgress(): Progress {
       Object.assign(p, s, {
         res: { ...p.res, ...s.res }, ammo: { ...p.ammo, ...s.ammo, iron: Infinity }, research: { ...p.research, ...s.research },
         up: { ...p.up, ...s.up }, kills: { ...p.kills, ...s.kills }, stats: { ...p.stats, ...s.stats }, explore: { ...p.explore, ...s.explore },
+        bombs: { ...p.bombs, ...s.bombs }, bombResearch: { ...p.bombResearch, ...s.bombResearch }, collected: { ...p.collected, ...s.collected },
       });
+      // ältere Spielstände: bisherige Trophäen zählen als gesammelt
+      for (const [k, n] of Object.entries(p.trophies)) p.collected[k] = Math.max(p.collected[k] ?? 0, n as number);
     }
   } catch { /* kein Speicher verfügbar – neues Spiel */ }
   return p;
@@ -236,7 +312,15 @@ export function pay(p: Progress, c: Cost): number {
   }
   return gl;
 }
-export const craftBatch = (p: Progress, k: AmmoKey) => AMMO_DEFS[k].batch + (p.crew.includes('lina') ? 2 : 0) + (p.talents.includes('c1') ? 1 : 0);
+export const craftBatch = (p: Progress, k: AmmoKey) => AMMO_DEFS[k].batch + (p.crew.includes('lina') ? 2 : 0) + (p.talents.includes('c1') ? 1 : 0) + (p.crew.includes('selma') ? 1 : 0);
+export const bombBatch = (p: Progress, k: BombKey) => BOMB_DEFS[k].batch + (p.crew.includes('selma') ? 1 : 0);
+export function bombResearchCost(p: Progress, k: BombKey): Cost {
+  const r = BOMB_DEFS[k].research;
+  const mul = (p.crew.includes('lina') ? 0.85 : 1) * (p.talents.includes('c2') ? 0.9 : 1);
+  return { gold: Math.round((r.gold ?? 0) * mul), glimmer: Math.round((r.glimmer ?? 0) * mul) };
+}
+/** Sammel-Zähler erhöhen (Trophäen, Relikte, schillernde Stücke) */
+export function collect(p: Progress, item: string, n = 1) { p.collected[item] = (p.collected[item] ?? 0) + n; }
 export const crewSlots = (p: Progress) => SHIPS[p.ship].slots;
 export const talentPoints = (p: Progress) => Math.max(0, p.level - 1) - p.talents.length;
 
@@ -247,6 +331,7 @@ export interface Stats {
   harpoonMul: number; harpoonHold: number; harpoonCd: number;
   repairMul: number; goldMul: number; xpMul: number; resMul: number; glimmerMul: number;
   burnTime: number; enemySpread: number; seaRegen: number; scale: number; crit: number;
+  bombMul: number; bossMul: number; searchMul: number; shinyMul: number;
   beast: Record<EnemyKind, number>;
 }
 
@@ -260,27 +345,31 @@ export function computeStats(p: Progress): Stats {
   const g = p.guild;
   const own = !!p.ownGuild && g === 'own';
   return {
-    maxHp: Math.round(ship.hp * lvl * (1 + 0.12 * p.up.hull) * (crew('bodo') ? 1.08 : 1)),
-    armor: Math.min(0.6, ship.armor + upv(p.up.armor, 0.06, 0.03)),
-    speed: ship.speed * (1 + upv(p.up.sails, 0.05, 0.03)) * (crew('mara') ? 1.07 : 1) * (tal('n1') ? 1.04 : 1),
+    maxHp: Math.round(ship.hp * lvl * (1 + 0.12 * p.up.hull) * (crew('bodo') ? 1.08 : 1) * (crew('bjarne') ? 1.1 : 1)),
+    armor: Math.min(0.6, ship.armor + upv(p.up.armor, 0.06, 0.03) + (crew('bjarne') ? 0.05 : 0)),
+    speed: ship.speed * (1 + upv(p.up.sails, 0.05, 0.03)) * (crew('mara') ? 1.07 : 1) * (tal('n1') ? 1.04 : 1) * (crew('perla') ? 1.08 : 1),
     turn: (crew('ronja') ? 1.12 : 1) * (tal('n2') ? 1.1 : 1),
     reload: 3.0 * Math.pow(0.92, Math.min(p.up.reload, 5)) * Math.pow(0.96, Math.max(0, p.up.reload - 5)) * (tal('k2') ? 0.95 : 1),
     range: 40 + upv(p.up.range, 3, 2) + (crew('kalle') ? 4 : 0),
-    dmgMul: lvl * ship.dmg * (1 + 0.1 * p.up.cannons) * (crew('jola') ? 1.1 : 1) * (tal('k1') ? 1.05 : 1) * (g === 'rk' ? 1.05 : 1),
+    dmgMul: lvl * ship.dmg * (1 + 0.1 * p.up.cannons) * (crew('jola') ? 1.1 : 1) * (tal('k1') ? 1.05 : 1) * (g === 'rk' ? 1.05 : 1) * (crew('perla') ? 1.08 : 1),
     harpoonMul: lvl * (1 + 0.2 * p.up.harpoonDmg) * (crew('ivo') ? 1.25 : 1) * (tal('h1') ? 1.15 : 1),
     harpoonHold: 3 + upv(p.up.harpoonHold, 0.6, 0.3) + (crew('ivo') ? 0.5 : 0) + (tal('h2') ? 0.5 : 0),
     harpoonCd: Math.max(1.5, 6 - upv(p.up.harpoonCd, 0.7, 0.2) - (tal('h3') ? 0.5 : 0)),
-    repairMul: crew('bodo') ? 1.3 : 1,
+    repairMul: (crew('bodo') ? 1.3 : 1) * (crew('bjarne') ? 1.2 : 1),
     goldMul: (g === 'lfk' ? 1.05 : 1) * (own ? 1.03 : 1) * (1 + 0.06 * p.up.salvage),
     xpMul: g === 'sgs' ? 1.08 : 1,
-    resMul: (g === 'abg' ? 1.1 : 1) * (1 + 0.06 * p.up.salvage),
-    glimmerMul: tal('c3') ? 1.1 : 1,
+    resMul: (g === 'abg' ? 1.1 : 1) * (1 + 0.06 * p.up.salvage) * (crew('nele') ? 1.15 : 1),
+    glimmerMul: (tal('c3') ? 1.1 : 1) * (crew('selma') ? 1.2 : 1),
     burnTime: 6 + (tal('k3') ? 2 : 0),
     enemySpread: tal('n3') ? 1.12 : 1,
     seaRegen: (crew('fenna') ? 0.002 : 0) + 0.0005 * p.up.pumps,
     scale: ship.scale,
     crit: 0.1 + 0.02 * p.up.powder,
-    beast: Object.fromEntries((['jelly', 'serpent', 'raider', 'crab', 'worm'] as EnemyKind[]).map((k) => [k, bestiaryTier(p.kills[k] ?? 0) >= 3 ? 1.05 : 1])) as Record<EnemyKind, number>,
+    bombMul: lvl * (1 + 0.05 * p.up.cannons) * (crew('oskar') ? 1.25 : 1),
+    bossMul: crew('ada') ? 1.2 : 1,
+    searchMul: crew('nele') ? 0.5 : 1,
+    shinyMul: crew('perla') ? 2 : 1,
+    beast: Object.fromEntries((['jelly', 'serpent', 'raider', 'crab', 'worm', 'kraken'] as EnemyKind[]).map((k) => [k, bestiaryTier(p.kills[k] ?? 0) >= 3 ? 1.05 : 1])) as Record<EnemyKind, number>,
   };
 }
 

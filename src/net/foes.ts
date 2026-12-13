@@ -1,5 +1,6 @@
 // Gegner der gemeinsamen Welt: der Server rechnet, hier werden sie als Marionetten dargestellt (weich interpoliert).
-import { Enemy, Serpent, Jelly, Raider, Crab } from '../combat/units';
+import { Enemy, Serpent, Jelly, Raider, Crab, Kraken } from '../combat/units';
+import type { Rank } from '../shared/collect';
 import { Particles } from '../gfx/particles';
 import { FOE_KIND, DESIGN_LIST, FoeFlag } from '../shared/protocol';
 import { Net } from './net';
@@ -27,12 +28,12 @@ export class NetFoes {
       if (!en) {
         const kind = FOE_KIND[kc] ?? 'jelly', design = DESIGN_LIST[dc] ?? 'kutter';
         const variant = flags & FoeFlag.ghost ? 'ghost' : flags & FoeFlag.boss ? 'boss' : 'normal';
-        const e = kind === 'jelly' ? new Jelly(x, z) : kind === 'serpent' || kind === 'worm' ? new Serpent(x, z, kind === 'worm') : kind === 'crab' ? new Crab(x, z) : new Raider(x, z, design, variant);
+        const e = kind === 'kraken' ? new Kraken(x, z) : kind === 'jelly' ? new Jelly(x, z) : kind === 'serpent' || kind === 'worm' ? new Serpent(x, z, kind === 'worm') : kind === 'crab' ? new Crab(x, z) : new Raider(x, z, design, variant);
         e.puppet = true; e.foeId = id; e.heading = h; e.x = x; e.z = z;
         if (e instanceof Raider) { e.ship.fire = this.fx.sparks; e.ship.x = x; e.ship.z = z; e.ship.heading = h; }
         if (e instanceof Serpent) e.netRevive(x, z, h);
         const zn = zone();
-        if (flags & FoeFlag.boss && zn.boss) e.name = zn.boss.name;
+        if (flags & FoeFlag.boss && zn.boss && kind !== 'kraken') e.name = zn.boss.name;
         if (flags & FoeFlag.escort) { e.name = zn.id === 'bucht' ? 'Rostzahns Maat' : 'Leibwache'; e.noRespawn = true; }
         en = { e, buf: [], seen: time, flags: -1 };
         this.map.set(id, en);
@@ -43,8 +44,11 @@ export class NetFoes {
       en.buf.push({ t: time, x, z, h, s });
       if (en.buf.length > 30) en.buf.splice(0, en.buf.length - 30);
       // Status-Flags
-      const elite = !!(flags & FoeFlag.elite);
-      if (en.flags === -1 || elite !== !!(en.flags & FoeFlag.elite)) e.setElite(elite);
+      const RK = FoeFlag.elite | FoeFlag.shiny | FoeFlag.legend;
+      if ((en.flags === -1 || (flags & RK) !== (en.flags & RK)) && e.kind !== 'kraken' && !(flags & (FoeFlag.ghost | FoeFlag.boss))) {
+        const rank: Rank = flags & FoeFlag.legend ? 'legend' : flags & FoeFlag.shiny ? 'shiny' : flags & FoeFlag.elite ? 'elite' : 'normal';
+        e.setRank(rank);
+      }
       if (flags & FoeFlag.escort) e.name = zone().id === 'bucht' ? 'Rostzahns Maat' : 'Leibwache';
       e.maxHp = mhp; e.hp = hp; e.level = level;
       e.warn = flags & FoeFlag.warn ? 1 : 0;

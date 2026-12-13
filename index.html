@@ -74,6 +74,7 @@
       <div class="side" id="sidePort" title="Breitseite Backbord (links)"><span class="side-l">Backbord</span><span class="reload"><i id="relPort"></i></span></div>
       <div class="ammo-slots" id="ammoSlots"></div>
       <button class="slot" id="slotHarp" title="Harpune (Leertaste): nach vorne, hält Gegner fest"><svg class="ico" viewBox="0 0 24 24"><path d="M3 21 L17 7" stroke="#d8c49a" stroke-width="2.2" stroke-linecap="round"/><path d="M21 3 L13.5 6.5 L17.5 10.5 Z" fill="#c9d2d8"/><path d="M14 10 l-3 0 M14 10 l0 3" stroke="#c9d2d8" stroke-width="1.6"/></svg><b>Leer</b><span class="cd"></span></button>
+      <button class="slot bomb" id="slotBomb" hidden title="Mörser (G): Bombe aufs Ziel werfen · 7–0 wählt die Bombe"><span class="ico bombico" id="bombIco"></span><b>G</b><span class="cnt" id="bombCnt"></span><span class="cd"></span><i class="bomb-next" id="bombNext" title="Andere Bombe">▸</i></button>
       <button class="slot" id="slotRep" title="Reparatur (R)"><svg class="ico" viewBox="0 0 24 24"><path d="M14.5 4a5 5 0 0 0-4.6 6.9L3.5 17.3a1.8 1.8 0 0 0 2.5 2.5l6.4-6.4A5 5 0 0 0 19.4 9l-3 3-2.6-.6-.6-2.6 3-3A5 5 0 0 0 14.5 4z" fill="#d8c49a"/></svg><b>R</b><span class="cd"></span></button>
       <div class="side" id="sideStar" title="Breitseite Steuerbord (rechts)"><span class="side-l">Steuerbord</span><span class="reload"><i id="relStar"></i></span></div>
     </nav>
@@ -83,6 +84,7 @@
       <span class="chart-n" aria-hidden="true">N</span>
     </div>
     <button class="gridpos" id="gridpos" type="button" title="Seekarte öffnen (M)"><b class="gp-cell" id="gpCell">–</b><span class="gp-zone" id="gpZone"></span><span class="gp-ring" id="gpRing" hidden></span><span class="gp-route" id="gpRoute" hidden></span><span class="gp-key">M · Seekarte</span></button>
+    <button class="evchip" id="evChip" type="button" hidden title="Welt-Event – Details im Logbuch"><i class="ev-dot" id="evDot"></i><span class="ev-t"><b id="evName"></b><span id="evInfo"></span></span><span class="ev-left" id="evLeft"></span></button>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 

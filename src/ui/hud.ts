@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Combat } from '../combat/combat';
 import { Enemy } from '../combat/units';
-import { AMMO_DEFS, AMMO_ORDER, AmmoKey } from '../game/progress';
+import { AMMO_DEFS, AMMO_ORDER, AmmoKey, BOMB_DEFS, MORTAR_LEVEL, bombCd } from '../game/progress';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 
@@ -14,7 +14,7 @@ export class Hud {
     lvl: $('lvl'), hpBar: $('hpBar'), hpT: $('hpT'), xpBar: $('xpBar'),
     tframe: $('tframe'), tName: $('tName'), tLvl: $('tLvl'), tHp: $('tHp'), tHpT: $('tHpT'),
     relPort: $('relPort'), relStar: $('relStar'), sidePort: $('sidePort'), sideStar: $('sideStar'),
-    ammoSlots: $('ammoSlots'), slotHarp: $('slotHarp'), slotRep: $('slotRep'),
+    ammoSlots: $('ammoSlots'), slotHarp: $('slotHarp'), slotRep: $('slotRep'), slotBomb: $('slotBomb'), bombIco: $('bombIco'), bombCnt: $('bombCnt'),
     goldN: $('goldN'), dead: $('dead'), hud: $('hud'),
   };
 
@@ -105,6 +105,16 @@ export class Hud {
     e.slotHarp.style.setProperty('--cd', String(c.harpoonCd / c.harpoonTime));
     e.slotRep.style.setProperty('--cd', String(c.repairCd / c.repairTime));
     e.slotHarp.classList.toggle('cooling', c.harpoonCd > 0);
+    // Mörser
+    const mortar = c.prog.level >= MORTAR_LEVEL;
+    if (e.slotBomb.hidden === mortar) e.slotBomb.hidden = !mortar;
+    if (mortar) {
+      const bk = c.prog.bomb, cls = `ico bombico bomb-${bk}`;
+      if (e.bombIco.className !== cls) { e.bombIco.className = cls; e.slotBomb.title = `${BOMB_DEFS[bk].name} (G): ${BOMB_DEFS[bk].effect} · 7–0 wählt die Bombe`; }
+      e.bombCnt.textContent = String(c.prog.bombs[bk]);
+      e.slotBomb.classList.toggle('empty', c.prog.bombs[bk] <= 0);
+      e.slotBomb.style.setProperty('--cd', String(c.bombCdT / bombCd(c.prog)));
+    }
     e.slotRep.classList.toggle('cooling', c.repairCd > 0);
 
     // Boss-Balken oben in der Mitte

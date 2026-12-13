@@ -22,7 +22,7 @@ const cleanText = (v: unknown, max: number) => (typeof v === 'string' ? v.replac
 interface Player {
   id: number; ws: WebSocket; info: PlayerInfo; st: PlayerState;
   vx: number; vz: number; lastSt: number;
-  reload: { [side: number]: number }; harpoonAt: number;
+  reload: { [side: number]: number }; harpoonAt: number; bombAt?: number;
   hits: Map<number, number>; // wer hat mich wann zuletzt getroffen
   chatAt: number; chatN: number;
   /** schon eine Position vom Spiel erhalten? (die erste wird direkt übernommen) */
@@ -46,7 +46,7 @@ class Room {
       shot: (from, kind, p0, p1, dur, delay, target) => this.broadcast({ t: 'shot', from, kind, ammo: 'iron', p0, p1, dur, delay, target }),
       hitPlayer: (from, to, dmg, ammo, x, z) => this.broadcast({ t: 'hit', from, to, dmg, ammo, x, z }),
       hitFoe: (id, from, dmg, crit, x, z) => this.broadcast({ t: 'ehit', id, from, dmg, crit, x: +x.toFixed(2), z: +z.toFixed(2) }),
-      killFoe: (f, by, killer) => this.broadcast({ t: 'ekill', id: f.id, kind: f.kind, level: f.level, xp: f.xp, gold: f.gold, elite: f.elite, ghost: f.ghost, boss: f.boss, escort: f.escort, x: f.x, z: f.z, by, killer }),
+      killFoe: (f, by, killer) => this.broadcast({ t: 'ekill', id: f.id, kind: f.kind, level: f.level, xp: f.xp, gold: f.gold, elite: f.elite, ghost: f.ghost, boss: f.boss, escort: f.escort, rank: f.rank, x: f.x, z: f.z, by, killer }),
       say: (text) => { this.broadcast({ t: 'event', text }); this.broadcast({ t: 'sys', text }); },
     }, zn);
   }
@@ -121,6 +121,19 @@ class Room {
       }
       case 'fire': return this.fire(p, m);
       case 'harpoon': return this.harpoon(p, m);
+      case 'bomb': {
+        // Mörser: höchstens alle 4 s, höchstens 75 m weit, nicht aus dem Hafen
+        const t = now();
+        if (!p.st.alive || t < (p.bombAt ?? 0) || inSafe(p.st.x, p.st.z, this.zn)) return;
+        const x = clampN(m.x, -HALF, HALF, p.st.x), z = clampN(m.z, -HALF, HALF, p.st.z);
+        if (Math.hypot(x - p.st.x, z - p.st.z) > 78) return;
+        p.bombAt = t + 4000;
+        const kind = ['splitter', 'thermit', 'natrium', 'phosphor'].includes(m.kind) ? m.kind : 'splitter';
+        const r = clampN(m.r, 4, 14, 9), delay = clampN(m.delay, 0.5, 3.5, 1.5);
+        this.broadcast({ t: 'boom', from: p.id, kind, x0: p.st.x, z0: p.st.z, x, z, r, delay }, p.id);
+        this.world.bomb(p.id, kind, x, z, clampN(m.dmg, 1, 3000, 110), r, delay);
+        return;
+      }
       case 'sunk': {
         p.st.alive = false;
         // Kopfgeld nur, wenn der Angreifer wirklich vor Kurzem getroffen hat
@@ -162,7 +175,7 @@ class Room {
     const kind = (SHIPS.has(p.info.ship) ? p.info.ship : 'kutter') as ShipKind;
     const guns = CANNONS[kind];
     const per = clampN(m.dmg, 1, 1500, 34) * clampN(m.beast, 1, 1.05, 1) * 3 / guns.length;
-    const ammo = ['iron', 'fire', 'acid', 'lime', 'frost'].includes(m.ammo) ? m.ammo : 'iron';
+    const ammo = ['iron', 'fire', 'acid', 'lime', 'frost', 'chain'].includes(m.ammo) ? m.ammo : 'iron';
     const burn = clampN(m.burn, 0, 10, 6);
     const dims = SHIP_DIMS[kind];
     const s = Math.sin(p.st.h), c = Math.cos(p.st.h);
@@ -219,7 +232,7 @@ class Room {
     const kind = (SHIPS.has(p.info.ship) ? p.info.ship : 'kutter') as ShipKind;
     const guns = CANNONS[kind];
     const per = clampN(m.dmg, 1, 1500, 34) * 3 / guns.length;
-    const ammo = ['iron', 'fire', 'acid', 'lime', 'frost'].includes(m.ammo) ? m.ammo : 'iron';
+    const ammo = ['iron', 'fire', 'acid', 'lime', 'frost', 'chain'].includes(m.ammo) ? m.ammo : 'iron';
     const dims = SHIP_DIMS[kind];
     const s = Math.sin(p.st.h), c = Math.cos(p.st.h);
     guns.forEach((cz, i) => {

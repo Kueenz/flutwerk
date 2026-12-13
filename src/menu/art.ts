@@ -1,6 +1,7 @@
 // Illustrationen aus Code (SVG): Rohstoffe, Munition, Trophäen, Crew-Porträts, Wappen, Schiffe, Monster, Weltkarte.
 import { rng } from '../noise';
 import type { Sym, ShipKey, SailDef } from '../game/progress';
+import { iconItem, shinyWrap } from './art2';
 
 let uid = 0;
 const id = (p: string) => `${p}${++uid}`;
@@ -70,8 +71,11 @@ export function iconAmmo(k: string) {
   const g = id('a');
   const cols: Record<string, string[]> = {
     iron: ['#9aa0a8', '#3a3e44', '#15171a'], fire: ['#fff2b0', '#ff8a2a', '#b2300c'], acid: ['#f4ffc8', '#8fdc3a', '#3a7010'],
-    lime: ['#ffffff', '#eee6d4', '#a8a090'], frost: ['#ffffff', '#9fe4ff', '#2f7fb8'],
+    lime: ['#ffffff', '#eee6d4', '#a8a090'], frost: ['#ffffff', '#9fe4ff', '#2f7fb8'], chain: ['#b8bec6', '#5a6068', '#1e2226'],
   };
+  if (k === 'chain') return svg('0 0 64 64', `<defs><radialGradient id="${g}" cx="38%" cy="32%"><stop offset="0" stop-color="#c8ced6"/><stop offset=".55" stop-color="#5a6068"/><stop offset="1" stop-color="#1e2226"/></radialGradient></defs>
+    <ellipse cx="32" cy="58" rx="20" ry="3.5" fill="#000" opacity=".25"/><path d="M20 34 Q32 22 44 34" stroke="#8a9098" stroke-width="3" fill="none" stroke-dasharray="4 3"/>
+    <circle cx="16" cy="38" r="11" fill="url(#${g})"/><circle cx="48" cy="38" r="11" fill="url(#${g})"/><ellipse cx="13" cy="34" rx="3" ry="2" fill="#fff" opacity=".35"/><ellipse cx="45" cy="34" rx="3" ry="2" fill="#fff" opacity=".35"/>`);
   const [a, b, c] = cols[k] ?? cols.iron;
   const extra = k === 'fire' ? `<path d="M22 14 Q26 4 32 12 Q36 2 42 14" stroke="#ffb43a" stroke-width="3" fill="none" stroke-linecap="round"/>`
     : k === 'acid' ? `<path d="M40 50 q2 6 0 8 q-2 -2 0 -8 M24 52 q2 5 0 7 q-2 -2 0 -7" fill="#8fdc3a"/>`
@@ -80,7 +84,11 @@ export function iconAmmo(k: string) {
     <ellipse cx="32" cy="56" rx="16" ry="4" fill="#000" opacity=".25"/><circle cx="32" cy="34" r="20" fill="url(#${g})"/><ellipse cx="25" cy="26" rx="6" ry="4" fill="#fff" opacity=".35"/>${extra}`);
 }
 
-export function iconTrophy(k: string) {
+const SHINY_BASE: Record<string, string> = { schillerkern: 'quallenkern', schillerzahn: 'aalzahn', schillerschere: 'krebsschere', schillerdruese: 'saeuredruese' };
+export function iconTrophy(k: string): string {
+  if (SHINY_BASE[k]) return shinyWrap(iconTrophy(SHINY_BASE[k]));
+  const extra = iconItem(k);
+  if (extra) return extra;
   const g = id('t');
   if (k === 'aalzahn') return svg('0 0 64 64', `<defs><linearGradient id="${g}" x1="0" x2="1"><stop offset="0" stop-color="#fffaf0"/><stop offset="1" stop-color="#d8ccb0"/></linearGradient></defs>
     <path d="M18 10 Q46 14 48 40 Q48 54 40 58 Q36 40 28 30 Q22 22 18 10 Z" fill="url(#${g})" stroke="#a89878" stroke-width="1.5"/><path d="M14 8 Q22 6 26 12" stroke="#6b4a2e" stroke-width="3" fill="none"/>`);
@@ -126,20 +134,23 @@ export function iconUp(k: string) {
 }
 
 // ------------------------------------------------------------ Crew-Porträt
+export const RAR_COL: Record<string, string> = { 'gewöhnlich': '#d6b26a', selten: '#5ab8ff', episch: '#c48aff', 'legendär': '#ffcf4a' };
 const SKIN = ['#f3d2b8', '#e8b994', '#c98f62', '#a86c42', '#7a4a2c', '#f6dccb'];
 const HAIR = ['#2a1a12', '#5a3a1e', '#a8642a', '#d8b46a', '#b8b0a8', '#7a2a1a', '#1a1a1a'];
-export function portrait(seed: number, role: string) {
+export function portrait(seed: number, role: string, rarity = 'gewöhnlich') {
   const R = rng(seed);
   const pick = <T,>(a: T[]) => a[Math.floor(R() * a.length)];
   const skin = pick(SKIN), hair = pick(HAIR);
   const bg: Record<string, string[]> = {
     Kanonierin: ['#c94a32', '#7a2a1a'], Harpunier: ['#1f6f8a', '#0e3a4a'], Navigatorin: ['#2a5a8a', '#14284a'], Zimmermann: ['#8a6a3a', '#4a3a1e'],
     Chemikerin: ['#2a8a5a', '#0e4a2e'], Ausguck: ['#6a5a9a', '#2e2a4a'], Steuerfrau: ['#b86a2a', '#5a2e10'], Smutje: ['#a8a03a', '#4a4410'],
+    Taucherin: ['#1a8aa8', '#0a3a4a'], Sprengmeister: ['#c86a2a', '#4a1a0a'], Kartografin: ['#a88a4a', '#4a3a1a'], Bootsmann: ['#4a5a7a', '#1a2234'],
+    Alchemistin: ['#5ad8c8', '#14504a'], Geisterseher: ['#6fd8d0', '#0e3a40'], Perlentaucherin: ['#e8a8d8', '#5a2a6a'], 'Kalmarjägerin': ['#7a3a8a', '#1a0a2a'],
   };
   const [b1, b2] = bg[role] ?? ['#2a8a87', '#0e3a3a'];
   const g = id('p');
   const cloth = pick(['#2f4a6a', '#6a3a2a', '#3a5a3a', '#5a4a3a', '#2a2e3a', '#7a5a2a']);
-  const female = ['Kanonierin', 'Navigatorin', 'Chemikerin', 'Steuerfrau', 'Smutje'].includes(role);
+  const female = ['Kanonierin', 'Navigatorin', 'Chemikerin', 'Steuerfrau', 'Smutje', 'Taucherin', 'Kartografin', 'Alchemistin', 'Perlentaucherin', 'Kalmarjägerin'].includes(role);
   const eyeY = 58, faceW = 23 + R() * 3;
   let back = '', front = '', hat = '';
   // Haare hinten
@@ -172,6 +183,14 @@ export function portrait(seed: number, role: string) {
     case 'Ausguck': hat = `<path d="M36 44 Q36 18 60 16 Q84 18 84 44 Z" fill="#6a5a9a"/><circle cx="60" cy="14" r="6" fill="#e9dcc0"/><path d="M36 42 H84" stroke="#4a3a7a" stroke-width="6"/>`; break;
     case 'Steuerfrau': hat = `<path d="M36 40 Q60 30 84 40" stroke="#e8b44a" stroke-width="5" fill="none"/><circle cx="36" cy="86" r="5" fill="${hair}"/><circle cx="84" cy="86" r="5" fill="${hair}"/>`; break;
     case 'Smutje': hat = `<path d="M38 40 Q34 18 48 18 Q52 8 62 12 Q72 6 76 18 Q88 18 82 40 Z" fill="#ffffff"/><rect x="38" y="36" width="44" height="8" fill="#f0ece4"/>`; break;
+    case 'Taucherin': hat = `<path d="M34 50 Q34 22 60 20 Q86 22 86 50" fill="none" stroke="#2a3a44" stroke-width="5"/><rect x="40" y="${eyeY - 9}" width="40" height="16" rx="8" fill="#9fe8ff" fill-opacity=".45" stroke="#2a3a44" stroke-width="3"/><path d="M84 50 Q96 46 96 30" stroke="#e8c040" stroke-width="4" fill="none"/>`; break;
+    case 'Sprengmeister': hat = `<path d="M34 46 Q34 26 60 24 Q86 26 86 46 Z" fill="#3a3030"/><rect x="34" y="42" width="52" height="6" fill="#c86a2a"/><path d="M44 ${eyeY - 4} H76" stroke="#1a1a1a" stroke-width="3"/><circle cx="50" cy="${eyeY}" r="7" fill="#ffd27a" fill-opacity=".35" stroke="#3a3030" stroke-width="2.5"/><circle cx="70" cy="${eyeY}" r="7" fill="#ffd27a" fill-opacity=".35" stroke="#3a3030" stroke-width="2.5"/><path d="M86 36 q8 -6 6 -14" stroke="#c8a070" stroke-width="2" fill="none"/><circle cx="92" cy="21" r="3" fill="#ffb040"/>`; break;
+    case 'Kartografin': hat = `<path d="M30 40 Q60 26 90 40 Q76 30 60 30 Q44 30 30 40 Z" fill="#6b4a2e"/><path d="M44 32 Q60 14 76 32" fill="#7b5a3a"/><path d="M78 28 l10 -14" stroke="#f4ead2" stroke-width="2.5"/><path d="M86 16 l4 -6 l-2 8 Z" fill="#c94a32"/>`; break;
+    case 'Bootsmann': hat = `<path d="M34 44 Q34 24 60 22 Q86 24 86 44 Z" fill="#1a2234"/><rect x="34" y="40" width="52" height="7" rx="3" fill="#2a3a5a"/><path d="M72 ${eyeY + 22} q4 6 0 10" stroke="#c9a25a" stroke-width="2" fill="none"/><circle cx="60" cy="30" r="3.5" fill="#c9a25a"/>`; break;
+    case 'Alchemistin': hat = `<path d="M60 4 L84 40 H36 Z" fill="#2a6a64"/><path d="M36 40 H84" stroke="#5ad8c8" stroke-width="4"/>${[0, 1, 2].map((i) => `<path d="M${54 + i * 6} ${18 + i * 6} l2 -4 l2 4 l4 2 l-4 2 l-2 4 l-2 -4 l-4 -2 Z" fill="#fff8c0"/>`).join('')}`; break;
+    case 'Geisterseher': hat = `<path d="M30 50 Q30 16 60 14 Q90 16 90 50 Q84 34 60 32 Q36 34 30 50 Z" fill="#1e3a3e" opacity=".95"/><circle cx="70" cy="${eyeY}" r="7" fill="#6fffe0" opacity=".45"/><circle cx="70" cy="${eyeY}" r="8" fill="none" stroke="#c9a25a" stroke-width="2"/><path d="M78 ${eyeY} q6 10 2 20" stroke="#c9a25a" stroke-width="1.5" fill="none"/>`; break;
+    case 'Perlentaucherin': hat = `${[0, 1, 2, 3, 4, 5, 6].map((i) => `<circle cx="${40 + i * 6.7}" cy="${38 - Math.sin((i / 6) * Math.PI) * 6}" r="3.4" fill="#fff6fb" stroke="#d8b8e8" stroke-width="1"/>`).join('')}<circle cx="46" cy="${eyeY + 22}" r="3" fill="#fff6fb"/>`; break;
+    case 'Kalmarjägerin': hat = `<path d="M34 44 Q36 22 60 20 Q84 22 86 44 Q72 36 60 38 Q48 36 34 44 Z" fill="#2a1a3a"/><path d="M80 30 L100 10" stroke="#9aa3aa" stroke-width="3"/><path d="M100 10 l-8 2 l6 6 Z" fill="#c9d2d8"/><path d="M38 ${eyeY - 2} q-6 14 2 24" stroke="#7a3a8a" stroke-width="4" fill="none" stroke-linecap="round"/>`; break;
   }
   const body = `<path d="M18 120 Q22 92 46 86 L74 86 Q98 92 102 120 Z" fill="${cloth}"/><path d="M50 84 L60 98 L70 84" fill="${skin}"/><rect x="52" y="78" width="16" height="10" fill="${skin}"/>`;
   const extraBody = role === 'Chemikerin' ? `<path d="M18 120 Q22 92 46 86 L56 120 Z M102 120 Q98 92 74 86 L64 120 Z" fill="#f4f2ec"/>`
@@ -181,7 +200,8 @@ export function portrait(seed: number, role: string) {
     <clipPath id="${g}c"><circle cx="60" cy="60" r="58"/></clipPath></defs>
     <circle cx="60" cy="60" r="58" fill="url(#${g})"/>
     <g clip-path="url(#${g}c)">${back}${body}${extraBody}${face}${beard}${blush}${eyes}${nose}${moust}${smile}${front}${hat}</g>
-    <circle cx="60" cy="60" r="57" fill="none" stroke="#d6b26a" stroke-width="3"/>`, 'portrait');
+    <circle cx="60" cy="60" r="57" fill="none" stroke="${RAR_COL[rarity] ?? '#d6b26a'}" stroke-width="${rarity === 'gewöhnlich' ? 3 : 4.5}"/>
+    ${rarity === 'legendär' ? `<circle cx="60" cy="60" r="57" fill="none" stroke="#fff6c0" stroke-width="1.5" stroke-dasharray="3 9" opacity=".9"/>` : ''}`, `portrait r-${rarity === 'legendär' ? 'leg' : rarity === 'episch' ? 'epic' : rarity === 'selten' ? 'rare' : 'common'}`);
 }
 
 // ------------------------------------------------------------ Wappen
@@ -212,12 +232,13 @@ export function crest(color: string, color2: string, sym: Sym, small = false) {
 // ------------------------------------------------------------ Schiffsprofil
 export function shipProfile(key: ShipKey, sail: SailDef, owned = true, raider = false) {
   const g = id('s');
-  const p = { floss: [0.55, 1], kutter: [0.8, 2], schoner: [0.92, 2], fregatte: [1.05, 3], panzerbarke: [1.12, 3], sturmvogel: [1.02, 3], flutbrecher: [1.25, 3], glimmerklipper: [1.12, 3], irrlicht: [0.95, 2] }[key] as [number, number];
+  const p = ({ floss: [0.55, 1], kutter: [0.8, 2], schoner: [0.92, 2], fregatte: [1.05, 3], panzerbarke: [1.12, 3], sturmvogel: [1.02, 3], flutbrecher: [1.25, 3], glimmerklipper: [1.12, 3], irrlicht: [0.95, 2],
+    nebelgaleone: [1.18, 3], nebelkaiserin: [1.3, 4], schillerschoner: [0.98, 2], kalmarjaeger: [1.15, 3] } as Record<string, [number, number]>)[key] ?? [1, 2];
   const [len, masts] = p;
   const W = 320, cx = 160, wl = 120;
   const half = 120 * len;
-  const ghost = key === 'irrlicht';
-  const armored = key === 'panzerbarke' || key === 'flutbrecher';
+  const ghost = key === 'irrlicht' || key === 'nebelgaleone' || key === 'nebelkaiserin';
+  const armored = key === 'panzerbarke' || key === 'flutbrecher' || key === 'kalmarjaeger';
   const hullC = ghost ? '#6fe8ff' : armored ? '#4a5058' : raider ? '#4a2e20' : '#7b4b2a';
   const stripe = ghost ? '#c8fbff' : raider ? '#8a2a20' : '#2e8b88';
   const sTop = raider ? '#c47a58' : ghost ? '#c8fbff' : sail.top, sBot = raider ? '#8f4c38' : ghost ? '#6fe8ff' : sail.bottom;
@@ -230,7 +251,7 @@ export function shipProfile(key: ShipKey, sail: SailDef, owned = true, raider = 
        ${armored ? Array.from({ length: 6 }, (_, i) => `<rect x="${x0 + 20 + i * half * 0.32}" y="${wl - 6}" width="${half * 0.28}" height="14" fill="#6a7076" stroke="#3a3e42"/>`).join('') + `<path d="M${x1 + 18} ${wl - 30} L${x1 + 36} ${wl - 4} L${x1 - 4} ${wl + 6}" fill="#5a6068"/>` : ''}
        <path d="M${x0 + 8} ${wl + 6} H${x1 - 14}" stroke="#9e3f30" stroke-width="6" opacity="${ghost ? 0 : 0.9}"/>`;
   let rig = '';
-  const mastXs = masts === 1 ? [cx] : masts === 2 ? [cx - half * 0.25, cx + half * 0.35] : [cx - half * 0.45, cx + half * 0.05, cx + half * 0.5];
+  const mastXs = masts === 1 ? [cx] : masts === 2 ? [cx - half * 0.25, cx + half * 0.35] : masts === 3 ? [cx - half * 0.45, cx + half * 0.05, cx + half * 0.5] : [cx - half * 0.6, cx - half * 0.22, cx + half * 0.16, cx + half * 0.54];
   mastXs.forEach((mx, i) => {
     const h = (i === Math.floor(masts / 2) || masts === 1 ? 92 : 78) * (0.8 + len * 0.25);
     const top = wl - 24 - h;
@@ -245,7 +266,7 @@ export function shipProfile(key: ShipKey, sail: SailDef, owned = true, raider = 
     if (i === 0) rig += `<path d="M${mx} ${top} l-22 6 l22 6 Z" fill="${raider ? '#1e1614' : '#2a8a87'}"/>`;
   });
   if (key === 'floss') rig = `<path d="M${cx} ${wl - 8} V${wl - 70}" stroke="#5a3a22" stroke-width="3"/><path d="M${cx} ${wl - 66} Q${cx + 34} ${wl - 44} ${cx} ${wl - 16} Z" fill="url(#${g})"/>`;
-  const glow = ghost ? `<ellipse cx="${cx}" cy="${wl - 40}" rx="${half + 30}" ry="70" fill="#6fe8ff" opacity=".12"/>` : key === 'glimmerklipper' ? `<ellipse cx="${cx}" cy="${wl - 50}" rx="${half + 20}" ry="80" fill="#6fffe0" opacity=".16"/>${Array.from({ length: 6 }, (_, i) => `<path d="M${x0 + 30 + i * (half * 2 - 60) / 5} ${wl + 2} l4 -7 l4 7 l-4 7 Z" fill="#6fffe0"/>`).join('')}` : '';
+  const glow = ghost ? `<ellipse cx="${cx}" cy="${wl - 40}" rx="${half + 30}" ry="70" fill="#6fe8ff" opacity=".12"/>` : key === 'schillerschoner' ? `<ellipse cx="${cx}" cy="${wl - 50}" rx="${half + 20}" ry="80" fill="#ff9cf2" opacity=".16"/><ellipse cx="${cx + 30}" cy="${wl - 60}" rx="${half}" ry="60" fill="#8ff4ff" opacity=".12"/>` : key === 'glimmerklipper' ? `<ellipse cx="${cx}" cy="${wl - 50}" rx="${half + 20}" ry="80" fill="#6fffe0" opacity=".16"/>${Array.from({ length: 6 }, (_, i) => `<path d="M${x0 + 30 + i * (half * 2 - 60) / 5} ${wl + 2} l4 -7 l4 7 l-4 7 Z" fill="#6fffe0"/>`).join('')}` : '';
   return svg(`0 0 ${W} 150`, `<defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sTop}"/><stop offset="1" stop-color="${sBot}"/></linearGradient>
     <linearGradient id="${g}w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fb7b0" stop-opacity=".9"/><stop offset="1" stop-color="#0d4a72" stop-opacity="0"/></linearGradient></defs>
     ${glow}<g ${owned ? '' : 'opacity=".38" style="filter:grayscale(1)"'}>${rig}${hull}</g>
@@ -286,7 +307,12 @@ export function monster(kind: string, locked = false) {
       body = `<path d="M40 96 Q40 40 80 36 Q120 32 126 60 Q130 84 150 80 Q170 76 170 96 Z" ${sil || 'fill="#d4c43a"'}/><circle cx="72" cy="52" r="14" ${sil || 'fill="#3a2e10"'}/>`;
       break;
     case 'kraken':
-      body = `<path d="M70 96 Q60 20 105 16 Q150 20 140 96 Z" ${sil}/>${[0, 1, 2, 3, 4, 5].map((i) => `<path d="M${50 + i * 22} 96 q${i % 2 ? 12 : -12} -40 ${i % 2 ? -4 : 4} -70" stroke="#2a4a5e" stroke-width="9" fill="none" stroke-linecap="round"/>`).join('')}`;
+      body = locked ? `<path d="M70 96 Q60 20 105 16 Q150 20 140 96 Z" ${sil}/>${[0, 1, 2, 3, 4, 5].map((i) => `<path d="M${50 + i * 22} 96 q${i % 2 ? 12 : -12} -40 ${i % 2 ? -4 : 4} -70" stroke="#2a4a5e" stroke-width="9" fill="none" stroke-linecap="round"/>`).join('')}`
+        : `<defs><radialGradient id="${g}" cx="45%" cy="30%"><stop offset="0" stop-color="#c88ad8"/><stop offset=".6" stop-color="#7a3a8a"/><stop offset="1" stop-color="#3a1448"/></radialGradient></defs>
+        ${[0, 1, 2, 3, 4, 5].map((i) => `<path d="M${50 + i * 22} 98 q${i % 2 ? 14 : -14} -40 ${i % 2 ? -4 : 4} -66" stroke="#8a4a9a" stroke-width="10" fill="none" stroke-linecap="round"/>${[0, 1, 2].map((j) => `<circle cx="${50 + i * 22 + (i % 2 ? 4 : -4) * (j / 3)}" cy="${86 - j * 16}" r="2.2" fill="#f0c8f4"/>`).join('')}`).join('')}
+        <path d="M74 96 Q62 26 105 14 Q148 26 136 96 Z" fill="url(#${g})"/><path d="M92 20 L105 0 L118 20" fill="#5a2a6a"/>
+        <circle cx="92" cy="66" r="9" fill="#fff2a0"/><circle cx="118" cy="66" r="9" fill="#fff2a0"/><ellipse cx="92" cy="66" rx="3" ry="6" fill="#120818"/><ellipse cx="118" cy="66" rx="3" ry="6" fill="#120818"/>
+        ${[[84, 40], [110, 34], [126, 48], [100, 50]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.5" fill="#4a1e5a"/>`).join('')}`;
       break;
   }
   const q = locked ? `<text x="105" y="76" text-anchor="middle" font-family="Barlow Condensed, sans-serif" font-weight="800" font-size="40" fill="#3a6a86">?</text>` : '';

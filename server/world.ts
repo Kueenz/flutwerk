@@ -5,6 +5,10 @@ import { ZoneDef, tierAt } from '../src/world/zones';
 import { HALF } from '../src/config';
 import { ShipKind, SHIP_DIMS, CANNONS, inSafe, hullHit, lead, toLocal, broadsideAim, BALL_SPEED, besidePoint } from '../src/shared/rules';
 import { FoeKind, FOE_CODE, FoeFlag } from '../src/shared/protocol';
+import { Rank, RANK_MOD, rollRank, rankName } from '../src/shared/collect';
+import { EventMods, NO_MODS, eventMods, krakenSpotFor, SLOT, EVENTS, EventId } from '../src/shared/events';
+import { cellOf } from '../src/world/grid';
+import { ringOf } from '../src/world/zones';
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -26,7 +30,7 @@ export interface Foe {
   id: number; kind: FoeKind; design: ShipKind;
   x: number; z: number; h: number; speed: number; maxSpeed: number;
   hp: number; maxHp: number; alive: boolean; level: number;
-  elite: boolean; ghost: boolean; boss: boolean; escort: boolean;
+  elite: boolean; ghost: boolean; boss: boolean; escort: boolean; rank: Rank;
   spawnX: number; spawnZ: number; respawnT: number; deathT: number;
   aggro: boolean; tgt: number | null; dmgMul: number; size: number;
   xp: number; gold: [number, number];
@@ -49,6 +53,7 @@ const BASE: Record<FoeKind, { hp: number; xp: number; gold: [number, number]; le
   raider: { hp: 700, xp: 120, gold: [60, 100], level: 3, r: 4 },
   crab: { hp: 900, xp: 110, gold: [40, 70], level: 4, r: 2.8 },
   worm: { hp: 520, xp: 95, gold: [35, 60], level: 5, r: 2.4 },
+  kraken: { hp: 22000, xp: 3200, gold: [1400, 2000], level: 14, r: 6.5 },
 };
 
 // Gegner und Boss kommen aus der Zone (src/world/zones.ts)
@@ -63,6 +68,10 @@ export class World {
   private stormLeft = 0;
   private stormNext = 300 + R() * 240;
   private ghostT = 60;
+  /** Welt-Events (aus der Uhrzeit) */
+  mods: EventMods = { ...NO_MODS };
+  private modsT = 0;
+  private krakenDone = -1;
 
   constructor(private ev: WorldEvents, readonly zn: ZoneDef) {
     this.hm = new Heightmap(zn);
@@ -96,7 +105,7 @@ export class World {
     const T = tierAt(this.zn, x, z);
     const f: Foe = {
       id: this.nextId++, kind, design, x, z, h: R() * 6, speed: 0, maxSpeed: 12.5,
-      hp: b.hp, maxHp: b.hp, alive: true, level: b.level, elite: false, ghost: false, boss: false, escort: variant === 'escort',
+      hp: b.hp, maxHp: b.hp, alive: true, level: b.level, elite: false, ghost: false, boss: false, escort: variant === 'escort', rank: 'normal',
       spawnX: x, spawnZ: z, respawnT: 0, deathT: 0, aggro: false, tgt: null, dmgMul: 1, size: 1, xp: b.xp, gold: [...b.gold],
       burn: 0, burnBy: 0, burnTick: 0, corroded: 0, chilled: 0, hooked: 0, warn: 0, lunge: 0, dash: 0, dashCd: 2, windup: 0, windSide: 1,
       shotCd: 1 + R() * 2, biteCd: 0, reload: { 1: 0, [-1]: 0 }, reloadTime: 3.8, range: 36, wander: R() * 6, calledHelp: false,
@@ -112,24 +121,28 @@ export class World {
   }
 
   private rollElite(f: Foe) {
-    if (f.ghost || f.boss || f.escort) return;
-    const on = R() < 0.08 + this.night * 0.08 + this.storm * 0.14;
-    const b = BASE[f.kind], T = f.tier;
-    f.elite = on;
-    f.maxHp = f.hp = Math.round(b.hp * T.hp * (on ? 2.4 : 1));
-    f.xp = Math.round(b.xp * T.reward * (on ? 2.5 : 1));
-    f.gold = [b.gold[0] * T.reward * (on ? 2.5 : 1), b.gold[1] * T.reward * (on ? 2.5 : 1)];
-    f.level = b.level + T.lvl + (on ? 2 : 0);
-    f.dmgMul = T.dmg * (on ? 1.35 : 1);
-    f.size = on ? 1.22 : 1;
+    if (f.ghost || f.boss || f.escort || f.kind === 'kraken') return;
+    const M = this.mods;
+    const r = rollRank(R, { kind: f.kind, zone: this.zn.id, ring: ringOf(f.spawnX, f.spawnZ), night: this.night, storm: this.storm,
+      legendAlive: this.foes.some((x) => x !== f && x.rank === 'legend' && x.alive), shinyMul: M.shiny, legendMul: M.legend,
+      eliteAdd: M.eliteAdd * (f.kind === 'raider' || M.raiderLoot === 1 ? 1 : 0.3) });
+    const b = BASE[f.kind], T = f.tier, m = RANK_MOD[r];
+    f.rank = r;
+    f.elite = r === 'elite';
+    f.maxHp = f.hp = Math.round(b.hp * T.hp * m.hp);
+    f.xp = Math.round(b.xp * T.reward * m.xp);
+    f.gold = [b.gold[0] * T.reward * m.gold, b.gold[1] * T.reward * m.gold];
+    f.level = b.level + T.lvl + m.lvl;
+    f.dmgMul = T.dmg * m.dmg;
+    f.size = m.size;
+    if (r === 'legend') this.ev.say(`Gerücht im Hafen: ${this.name(f)} wurde in Feld ${cellOf(f.x, f.z)} gesichtet!`);
   }
 
   name(f: Foe) {
     if (f.boss) return this.zn.boss?.name ?? 'Boss';
     if (f.ghost) return 'Nebelfahrer';
     if (f.escort) return this.zn.id === 'bucht' ? 'Rostzahns Maat' : 'Leibwache';
-    const n = { jelly: 'Leuchtqualle', serpent: 'Schlammaal', raider: 'Plünderer', crab: 'Rostkrebs', worm: 'Säurewurm' }[f.kind];
-    return f.elite ? `Elite-${n}` : n;
+    return rankName(f.kind, f.rank, this.zn.id);
   }
 
   // ------------------------------------------------------------------ Treffer
@@ -142,6 +155,7 @@ export class World {
       return (lx / (d.hb * f.size + pad)) ** 2 + ((lz - 0.2) / (d.hl * f.size + 0.3 + pad)) ** 2 <= 1;
     }
     if (f.kind === 'crab') return Math.hypot(x - f.x, z - f.z) <= BASE.crab.r * f.size + pad;
+    if (f.kind === 'kraken') return Math.hypot(x - f.x, z - f.z) <= BASE.kraken.r * f.size + pad;
     if (f.kind === 'serpent' || f.kind === 'worm') {
       for (let i = 0; i < f.pts.length; i += 2) {
         const r = (i === 0 ? 1.3 : 1.15 - (i / f.pts.length) * 0.6) * f.size;
@@ -158,6 +172,8 @@ export class World {
     let n = dmg;
     if (f.corroded > 0) n *= 1.25;
     if (ammo === 'lime' && f.kind !== 'raider') n *= 1.8;
+    if (ammo === 'chain' && f.kind === 'raider') n *= 1.4;
+    if (ammo === 'natrium' && f.kind !== 'raider') n *= 1.3;
     if (f.kind === 'crab') n *= ammo === 'acid' ? 1.6 : ammo === 'burn' ? 1 : 0.6;
     const crit = ammo !== 'burn' && R() < critChance;
     if (crit) n *= 1.6;
@@ -168,6 +184,9 @@ export class World {
     if (ammo === 'fire') { f.burn = Math.max(f.burn, burnTime || 6); f.burnBy = from; }
     if (ammo === 'acid') f.corroded = 6;
     if (ammo === 'frost') f.chilled = 3;
+    if (ammo === 'chain' && f.kind === 'raider') f.chilled = 4;
+    if (ammo === 'thermit') { f.burn = Math.max(f.burn, 8); f.burnBy = from; }
+    if (ammo === 'phosphor') { f.chilled = 6; f.corroded = 6; if (!f.boss) { f.aggro = false; f.tgt = null; f.warn = 0; } }
     if (ammo === 'harpoon') f.hooked = hold || 3;
     this.ev.hitFoe(f.id, from, n, crit, x, z);
     if (f.hp <= 0) this.kill(f, from);
@@ -176,6 +195,8 @@ export class World {
   private kill(f: Foe, killer: number) {
     f.alive = false; f.deathT = 0; f.aggro = false; f.tgt = null; f.burn = 0; f.warn = 0;
     f.respawnT = f.boss ? 300 + R() * 120 : f.kind === 'serpent' ? 110 + R() * 60 : 35 + R() * 20;
+    if (f.kind === 'kraken') { this.krakenDone = Math.floor(Date.now() / SLOT); this.ev.say('Der Tiefenkalmar ist besiegt! Alle, die mitgekämpft haben, bekommen Kalmartinte.'); }
+    if (f.rank === 'legend') this.ev.say(`Legende besiegt: ${this.name(f)}!`);
     const now = Date.now();
     const by = [...f.dmgBy].filter(([, t]) => now - t < 30000).map(([id]) => id).filter((id) => id > 0);
     f.dmgBy.clear();
@@ -193,13 +214,21 @@ export class World {
       this.stormLeft = 100 + R() * 60; this.stormNext = 420 + R() * 300;
       this.ev.say('Der Himmel verdunkelt sich – ein Sturm zieht auf!');
     }
-    const goal = this.stormLeft > 0 ? 1 : 0;
+    // Welt-Events
+    if ((this.modsT -= dt) <= 0) {
+      this.modsT = 1; this.mods = eventMods(Date.now());
+      // Testhilfe: FW_EVENT=kalmar erzwingt ein Event dauerhaft
+      const forced = process.env.FW_EVENT as EventId | undefined;
+      if (forced && EVENTS[forced]) Object.assign(this.mods, EVENTS[forced].mods);
+      this.krakenTick();
+    }
+    const goal = this.stormLeft > 0 || this.mods.storm ? 1 : 0;
     this.storm += Math.sign(goal - this.storm) * Math.min(Math.abs(goal - this.storm), dt / 14);
     // Nebelfahrer: nachts gelegentlich in der Nähe eines Spielers
-    if (this.night > 0.6 && players.length) {
+    if ((this.night > 0.6 || this.mods.ghosts) && players.length) {
       this.ghostT -= dt;
       if (this.ghostT <= 0) {
-        this.ghostT = 150 + R() * 120;
+        this.ghostT = this.mods.ghosts ? 70 + R() * 50 : 150 + R() * 120;
         if (!this.foes.some((f) => f.ghost && f.alive)) {
           const p = players[Math.floor(R() * players.length)];
           for (let k = 0; k < 24; k++) {
@@ -218,8 +247,8 @@ export class World {
     for (const f of [...this.foes]) {
       if (!f.alive) {
         f.deathT += dt;
-        if ((f.ghost || f.escort) && f.deathT > 8) { this.foes.splice(this.foes.indexOf(f), 1); continue; }
-        if (f.ghost || f.escort) continue;
+        if ((f.ghost || f.escort || f.kind === 'kraken') && f.deathT > 8) { this.foes.splice(this.foes.indexOf(f), 1); continue; }
+        if (f.ghost || f.escort || f.kind === 'kraken') continue;
         f.respawnT -= dt;
         if (f.respawnT <= 0 && !players.some((p) => Math.hypot(p.x - f.spawnX, p.z - f.spawnZ) < 60)) {
           Object.assign(f, { alive: true, x: f.spawnX, z: f.spawnZ, deathT: 0, warn: 0, windup: 0, dash: 0, calledHelp: false, corroded: 0, chilled: 0, hooked: 0, speed: 0 });
@@ -236,9 +265,10 @@ export class World {
         if (f.burnTick >= 1) { f.burnTick = 0; this.damage(f, f.burnBy, 6, 'burn', f.x, f.z); if (!f.alive) continue; }
       }
       // Nebelfahrer verschwindet bei Tag
-      if (f.ghost && this.night < 0.15 && !f.aggro) { this.foes.splice(this.foes.indexOf(f), 1); this.ev.say('Der Morgen vertreibt den Nebelfahrer'); continue; }
+      if (f.ghost && this.night < 0.15 && !f.aggro && !this.mods.ghosts) { this.foes.splice(this.foes.indexOf(f), 1); this.ev.say('Der Morgen vertreibt den Nebelfahrer'); continue; }
       const p = this.sense(f, players);
-      if (f.kind === 'jelly') this.jelly(f, dt, p);
+      if (f.kind === 'kraken') this.kraken(f, dt, p, players);
+      else if (f.kind === 'jelly') this.jelly(f, dt, p);
       else if (f.kind === 'serpent') this.serpent(f, dt, p);
       else if (f.kind === 'worm') this.worm(f, dt, p);
       else if (f.kind === 'crab') this.crab(f, dt, p);
@@ -258,7 +288,7 @@ export class World {
 
   /** Wahrnehmung: nächsten Spieler suchen; bleibt am Ziel, bis es flieht, sinkt oder im Hafen ist */
   private sense(f: Foe, players: Sailor[]): Sailor | null {
-    const [range, leash] = f.kind === 'jelly' ? [30, 70] : f.kind === 'serpent' || f.kind === 'worm' ? [34, 95] : f.kind === 'crab' ? [30, 80] : [46, 110];
+    const [range, leash] = f.kind === 'kraken' ? [52, 140] : f.kind === 'jelly' ? [30, 70] : f.kind === 'serpent' || f.kind === 'worm' ? [34, 95] : f.kind === 'crab' ? [30, 80] : [46, 110];
     const home = Math.hypot(f.x - f.spawnX, f.z - f.spawnZ);
     let cur = f.tgt !== null ? players.find((p) => p.id === f.tgt) ?? null : null;
     if (f.aggro && cur) {
@@ -310,6 +340,58 @@ export class World {
       this.steer(f, dt, f.spawnX + Math.cos(f.wander) * 10, f.spawnZ + Math.sin(f.wander * 1.3) * 10, 2, 0.8);
       if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + dt * 12);
     }
+  }
+
+  /** Tiefenkalmar: dreht sich zum Ziel, spuckt dreifach Tinte, schlägt mit den Armen auf alle in der Nähe */
+  private kraken(f: Foe, dt: number, p: Sailor | null, players: Sailor[]) {
+    f.shotCd -= dt; f.dashCd -= dt;
+    if (p) {
+      const d = Math.hypot(p.x - f.x, p.z - f.z);
+      this.steer(f, dt, p.x, p.z, d > 30 ? 2.5 : 0.4, 0.6);
+      if (f.windup > 0) {
+        f.windup -= dt;
+        if (f.windup <= 0) {
+          f.warn = 0;
+          for (const q of players) if (q.alive && Math.hypot(q.x - f.x, q.z - f.z) < 20 * f.size) this.ev.hitPlayer(-f.id, q.id, Math.round(95 * f.dmgMul), 'bite', f.x, f.z);
+        }
+      } else if (f.dashCd <= 0 && d < 22) { f.windup = 1.0; f.warn = 1; f.dashCd = 5 + R() * 2; }
+      if (f.shotCd <= 0 && d < 48) { f.shotCd = 2.2 + R() * 0.8; for (let k = 0; k < 3; k++) this.spit(f, p); }
+    } else {
+      f.warn = 0; f.windup = 0;
+      f.wander += dt * 0.1;
+      this.steer(f, dt, f.spawnX + Math.cos(f.wander) * 6, f.spawnZ + Math.sin(f.wander) * 6, 1, 0.4);
+      if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + dt * 60);
+    }
+  }
+
+  /** Event-Fenster: Tiefenkalmar erscheinen lassen bzw. abtauchen */
+  private krakenTick() {
+    const slot = Math.floor(Date.now() / SLOT);
+    const k = this.foes.find((f) => f.kind === 'kraken' && f.alive);
+    if (this.mods.kraken && !k && this.krakenDone !== slot) {
+      const sp = krakenSpotFor((x, z) => this.hm.heightAt(x, z), slot);
+      const f = this.make('kraken', sp.x, sp.z, 'kutter', 'boss');
+      const T = f.tier;
+      Object.assign(f, { level: BASE.kraken.level + T.lvl, hp: Math.round(BASE.kraken.hp * T.hp), maxHp: Math.round(BASE.kraken.hp * T.hp), xp: Math.round(BASE.kraken.xp * T.reward),
+        gold: [BASE.kraken.gold[0] * T.reward, BASE.kraken.gold[1] * T.reward], dmgMul: 1.4 * T.dmg, calledHelp: true });
+      this.krakenDone = -2;
+      this.ev.say(`Der Tiefenkalmar steigt aus der Tiefe – Feld ${cellOf(f.x, f.z)}! Alle Kapitäne, die mitkämpfen, bekommen Beute.`);
+    } else if (!this.mods.kraken && k) {
+      this.foes.splice(this.foes.indexOf(k), 1);
+      this.ev.say('Der Tiefenkalmar taucht ab in die Tiefe …');
+    }
+  }
+
+  /** Bombe eines Spielers: Flächenschaden nach dem Flug */
+  bomb(from: number, kind: string, x: number, z: number, dmg: number, r: number, delay: number) {
+    this.later(delay, () => {
+      for (const f of this.foes) {
+        if (!f.alive) continue;
+        const dd = Math.hypot(f.x - x, f.z - z) - BASE[f.kind].r * f.size;
+        if (dd > r) continue;
+        this.damage(f, from, dmg * (1 - 0.5 * Math.max(0, dd) / r), kind, f.x, f.z);
+      }
+    });
   }
 
   private spit(f: Foe, p: Sailor, acid = false) {
@@ -505,11 +587,11 @@ export class World {
   /** kompakter Zustand aller Gegner für die Schnappschüsse */
   snap(): number[][] {
     return this.foes.map((f) => {
-      const flags = (f.alive ? FoeFlag.alive : 0) | (f.elite ? FoeFlag.elite : 0) | (f.ghost ? FoeFlag.ghost : 0) | (f.boss ? FoeFlag.boss : 0)
+      const flags = (f.alive ? FoeFlag.alive : 0) | (f.elite ? FoeFlag.elite : 0) | (f.ghost ? FoeFlag.ghost : 0) | (f.boss ? FoeFlag.boss : 0) | (f.rank === 'shiny' ? FoeFlag.shiny : 0) | (f.rank === 'legend' ? FoeFlag.legend : 0)
         | (f.warn > 0 ? FoeFlag.warn : 0) | (f.lunge > 0 ? FoeFlag.lunge : 0) | (f.burn > 0 ? FoeFlag.burn : 0) | (f.escort ? FoeFlag.escort : 0) | (f.windSide < 0 ? FoeFlag.starboard : 0);
       return [f.id, FOE_CODE[f.kind], +f.x.toFixed(2), +f.z.toFixed(2), +f.h.toFixed(3), +f.speed.toFixed(2), Math.max(0, Math.round(f.hp)), f.maxHp, flags, f.level, DESIGN_CODE[f.design]];
     });
   }
 }
 
-export const DESIGN_CODE: Record<ShipKind, number> = { floss: 0, kutter: 1, schoner: 2, fregatte: 3, panzerbarke: 4, irrlicht: 5, sturmvogel: 6, flutbrecher: 7, glimmerklipper: 8 };
+export const DESIGN_CODE: Record<ShipKind, number> = { floss: 0, kutter: 1, schoner: 2, fregatte: 3, panzerbarke: 4, irrlicht: 5, sturmvogel: 6, flutbrecher: 7, glimmerklipper: 8, nebelgaleone: 9, nebelkaiserin: 10, schillerschoner: 11, kalmarjaeger: 12 };

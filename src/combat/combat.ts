@@ -6,12 +6,18 @@ import { Particles } from '../gfx/particles';
 import { U } from '../gfx/uniforms';
 import { Projectiles, Impact, leadAim } from './projectiles';
 import { Loot, LootContent } from './loot';
-import { PlayerUnit, Enemy, Serpent, Jelly, Raider, Crab, EnemyCtx } from './units';
+import { PlayerUnit, Enemy, Serpent, Jelly, Raider, Crab, Kraken, EnemyCtx } from './units';
+import { Bombs } from './bombs';
+import { rollRank, LEGENDS, SHINY_TROPHY } from '../shared/collect';
+import { EventMods, NO_MODS, eventMods, SLOT } from '../shared/events';
+import { cellOf } from '../world/grid';
+import { ringOf } from '../world/zones';
 import { zone, tierAt } from '../world/zones';
 import { HALF } from '../config';
 import { inSafe } from '../shared/rules';
 import { Unit, AmmoKind, DamageKind } from './types';
-import { Progress, Stats, computeStats, AMMO_DEFS, xpNext, EnemyKind, ResKey, ShipKey, RES, ZONE_RES } from '../game/progress';
+import { Progress, Stats, computeStats, AMMO_DEFS, xpNext, EnemyKind, ResKey, ShipKey, RES, ZONE_RES, BOMB_DEFS, BombKey, MORTAR_LEVEL, bombCd, collect } from '../game/progress';
+import { ITEMS } from '../game/album';
 import { HARBOR, SHIP_SPAWN, RUIN_CRANE } from '../world/layout';
 import { rng } from '../noise';
 
@@ -59,6 +65,7 @@ export class Combat {
   private ringGeo = new THREE.RingGeometry(1, 1.18, 40);
   private auraGeo = new THREE.RingGeometry(1, 1.06, 6, 1);
   ghostT = 90;
+  private modsT = 0;
   night = 0;
   /** Sturmstärke 0..1 (mehr Elite-Gegner) */
   storm = 0;
@@ -77,6 +84,17 @@ export class Combat {
   onKill?: (kind: EnemyKind, e: Enemy) => void;
   /** Ereignisse für Aufträge: Harpunentreffer, Volltreffer */
   onEvent?: (k: 'harpoon' | 'crit') => void;
+  /** laufende Welt-Events (aus der Uhrzeit) */
+  mods: EventMods = { ...NO_MODS };
+  /** Mörser */
+  readonly bombs: Bombs;
+  bombCdT = 0;
+  /** Mehrspieler: Bombe an den Server melden */
+  onNetBomb?: (kind: BombKey, x: number, z: number, dmg: number, r: number, delay: number) => void;
+  /** Sichtung einer Legende (für Seekarte) */
+  onSighting?: (e: Enemy) => void;
+  /** Tiefenkalmar: in welchem Event-Fenster schon besiegt */
+  private krakenDone = -1;
   onChange?: () => void;
 
   get gold() { return this.prog.gold; }
@@ -89,7 +107,8 @@ export class Combat {
     this.player = new PlayerUnit(ship);
     this.player.level = prog.level;
     this.projectiles = new Projectiles(fx.smoke, fx.sparks);
-    this.group.add(this.projectiles.group, this.loot.group);
+    this.bombs = new Bombs(fx);
+    this.group.add(this.projectiles.group, this.loot.group, this.bombs.group);
     this.loot.onPickup = (c, x, y, z) => this.pickup(c, x, y, z);
     // Gegner an tiefen Stellen verteilen
     const zn = zone();
@@ -185,10 +204,105 @@ export class Combat {
 
   get xpNext() { return xpNext(this.prog.level); }
 
-  /** Zufällig zur Elite machen (nachts häufiger) */
+  /** Seltenheit auswürfeln: Elite (nachts, im Sturm häufiger), schillernd, Legende */
   private rollElite(e: Enemy) {
     if (e.ghost || e.boss) return;
-    e.setElite(this.R() < 0.08 + this.night * 0.08 + this.storm * 0.14);
+    const zn = zone();
+    e.setRank(rollRank(this.R, { kind: e.kind, zone: zn.id, ring: ringOf(e.spawnX, e.spawnZ), night: this.night, storm: this.storm,
+      legendAlive: this.enemies.some((x) => x !== e && x.legend && x.alive), shinyMul: this.mods.shiny * (this.stats?.shinyMul ?? 1), legendMul: this.mods.legend,
+      eliteAdd: this.mods.eliteAdd * (e.kind === 'raider' || this.mods.raiderLoot === 1 ? 1 : 0.3) }));
+    if (e.legend) this.onSighting?.(e);
+  }
+
+  /** Tiefenkalmar auftauchen lassen (Event) */
+  spawnKraken(x: number, z: number) {
+    if (this.enemies.some((e) => e.kind === 'kraken' && e.alive)) return null;
+    const p = this.deepNear(x, z);
+    const k = new Kraken(p.x, p.z);
+    const T = tierAt(zone(), p.x, p.z);
+    k.tier = T;
+    k.maxHp = k.hp = Math.round(k.maxHp * T.hp); k.level += T.lvl; k.xp = Math.round(k.xp * T.reward);
+    k.gold = [k.gold[0] * T.reward, k.gold[1] * T.reward]; k.dmgMul *= T.dmg;
+    this.enemies.push(k);
+    this.group.add(k.object3d);
+    this.ev.sound('ghost');
+    return k;
+  }
+  /** Tiefenkalmar taucht ab (Event vorbei) */
+  dismissKraken() {
+    const k = this.enemies.find((e) => e.kind === 'kraken' && e.alive && !e.puppet);
+    if (k) { this.removeEnemy(k); this.ev.toast('Der Tiefenkalmar taucht ab in die Tiefe …'); }
+  }
+
+  // --- Mörser -------------------------------------------------------------
+  get bombReady() { return this.prog.level >= MORTAR_LEVEL && this.bombCdT <= 0; }
+  selectBomb(k: BombKey) {
+    const d = BOMB_DEFS[k];
+    if (!this.prog.bombResearch[k]) { this.ev.toast(`${d.name} ist noch nicht erforscht – ab ins Labor`); return; }
+    this.prog.bomb = k;
+    this.ev.toast(`Mörser geladen: ${d.name} (${this.prog.bombs[k]} Stück)`);
+    this.onChange?.();
+  }
+  /** Bombe werfen: aufs Ziel (mit Vorhalt) oder 30 m voraus */
+  throwBomb() {
+    const p = this.player, k = this.prog.bomb, d = BOMB_DEFS[k];
+    if (!p.alive) return;
+    if (this.prog.level < MORTAR_LEVEL) { this.ev.toast(`Der Mörser kommt ab Stufe ${MORTAR_LEVEL}`); return; }
+    if (this.bombCdT > 0) return;
+    if (this.prog.bombs[k] <= 0) { this.ev.toast(`Keine ${d.name}n mehr – im Labor herstellen`); return; }
+    if (this.safe(p.x, p.z)) { this.ev.toast('Im Hafen wird nicht gebombt'); return; }
+    let tx = p.x + Math.sin(p.ship.heading) * 30, tz = p.z + Math.cos(p.ship.heading) * 30;
+    const tg = this.target;
+    if (tg && tg.alive) {
+      const dist = Math.hypot(tg.x - p.x, tg.z - p.z);
+      if (dist > 70) { this.ev.toast('Ziel zu weit für den Mörser (max. 70 m)'); return; }
+      const ft = Bombs.flightTime(dist);
+      tx = tg.x + tg.vx * ft; tz = tg.z + tg.vz * ft;
+    }
+    this.prog.bombs[k]--;
+    this.bombCdT = bombCd(this.prog);
+    const dmg = Math.round(d.dmg * this.stats.bombMul), r = d.radius;
+    const dist = Math.hypot(tx - p.x, tz - p.z);
+    this.ev.sound('cannon', 1);
+    this.ev.shake(0.18);
+    this.prog.stats.shotsFired++;
+    if (this.netMode) {
+      this.onNetBomb?.(k, tx, tz, dmg, r, Bombs.flightTime(dist));
+      this.bombs.throw(k, p.x, p.z, tx, tz, (x, z) => { this.bombs.boom(k, x, z, r); this.ev.sound('kill', 0.9); this.ev.shake(0.3); });
+    } else {
+      this.bombs.throw(k, p.x, p.z, tx, tz, (x, z) => this.explode(k, x, z, dmg, r, true));
+    }
+    this.onChange?.();
+  }
+  /** Explosion im Einzelspiel: Flächenschaden nach Bombenart */
+  private explode(k: BombKey, x: number, z: number, dmg: number, r: number, mine: boolean) {
+    this.bombs.boom(k, x, z, r);
+    this.ev.sound('kill', this.volumeAt(x, z) + 0.3);
+    this.ev.shake(Math.max(0, 0.45 - Math.hypot(x - this.player.x, z - this.player.z) / 200));
+    for (const e of [...this.enemies]) {
+      if (!e.alive || e.puppet) continue;
+      const dd = Math.hypot(e.x - x, e.z - z) - e.radius;
+      if (dd > r) continue;
+      const fall = 1 - 0.5 * Math.max(0, dd) / r;
+      let n = dmg * fall;
+      if (k === 'natrium' && e.isCreature) n *= 1.3;
+      if (k === 'thermit') e.burning = Math.max(e.burning, 8);
+      if (k === 'phosphor') { e.chilled = 6; e.corroded = 6; if (!e.boss) { e.aggro = false; e.warn = 0; } }
+      this.damage(e, n, 'bomb', mine ? this.player : null, e.x, e.aimY, e.z);
+      if (mine) this.prog.stats.hits++;
+    }
+  }
+
+  /** Einzelspiel: Tiefenkalmar zum Event erscheinen lassen und danach abtauchen */
+  krakenSpot: { x: number; z: number } | null = null;
+  private krakenTick() {
+    if (this.netMode) return;
+    const slot = Math.floor(Date.now() / SLOT);
+    const alive = this.enemies.some((e) => e.kind === 'kraken' && e.alive);
+    if (this.mods.kraken && !alive && this.krakenDone !== slot && this.krakenSpot) {
+      const k = this.spawnKraken(this.krakenSpot.x, this.krakenSpot.z);
+      if (k) this.ev.toast(`Der Tiefenkalmar ist aufgetaucht – Feld ${cellOf(k.x, k.z)}! (Seekarte: M)`);
+    } else if (!this.mods.kraken && alive) this.dismissKraken();
   }
 
   /** Nebelfahrer: taucht nachts selten auf, verschwindet bei Tagesanbruch */
@@ -451,6 +565,8 @@ export class Combat {
     if (u.corroded > 0) n *= 1.25;
     if (u === this.player) n *= 1 - this.stats.armor;
     if (kind === 'lime' && u.isCreature) n *= 1.8;
+    if (kind === 'chain' && !u.isCreature) n *= 1.4;
+    if (from === this.player && u !== this.player && ((u as Enemy).boss || (u as Enemy).legend)) n *= this.stats.bossMul;
     // Rostkrebs: dicker Panzer – Säure frisst ihn auf, alles andere prallt teilweise ab
     if ((u as Enemy).kind === 'crab') n *= kind === 'acid' ? 1.6 : kind === 'burn' ? 1 : 0.6;
     if (from === this.player && u !== this.player) n *= this.beastMul(u);
@@ -506,6 +622,7 @@ export class Combat {
       if (s.burn > 0) u.burning = Math.max(u.burning, s.burn);
       if (s.dmgKind === 'acid') u.corroded = 6;
       if (s.dmgKind === 'frost') u.chilled = 3;
+      if (s.dmgKind === 'chain' && !u.isCreature) u.chilled = 4;
       if (s.faction === 'player') this.prog.stats.hits++;
       if (u.isCreature) this.ichor(u, i.x, u.aimY + 0.5, i.z, 12);
       else this.splinters(i.x, u.aimY + 0.6, i.z);
@@ -572,25 +689,27 @@ export class Combat {
       this.splash(e.x, e.z, 1.4);
       return;
     }
-    const special = e.elite || e.ghost || e.boss;
+    const special = e.elite || e.ghost || e.boss || e.shiny || e.legend;
+    const M = this.mods, zid = zone().id, kraken = e.kind === 'kraken';
     // Beute
-    const gold = Math.round(e.gold[0] + this.R() * (e.gold[1] - e.gold[0]));
+    const gold = Math.round((e.gold[0] + this.R() * (e.gold[1] - e.gold[0])) * M.gold * (e.kind === 'raider' ? M.raiderLoot : 1));
     const fireChance = e.kind === 'raider' ? 0.7 : 0.3;
     const r = (a: number, b: number) => Math.round((a + this.R() * (b - a)) * this.stats.resMul);
-    const res: Partial<Record<ResKey, number>> = e.kind === 'crab' ? { schrott: r(2, 4), kalk: r(1, 3) } : e.kind === 'worm' ? { schwefel: r(2, 4), algen: r(1, 2) } : e.kind === 'jelly' ? { algen: r(1, 2), salz: r(0, 1) }
+    const res: Partial<Record<ResKey, number>> = kraken ? { algen: r(6, 10), salz: r(6, 10), kalk: r(4, 8) } : e.kind === 'crab' ? { schrott: r(2, 4), kalk: r(1, 3) } : e.kind === 'worm' ? { schwefel: r(2, 4), algen: r(1, 2) } : e.kind === 'jelly' ? { algen: r(1, 2), salz: r(0, 1) }
       : e.kind === 'serpent' ? { kalk: r(1, 2), salz: r(0, 1) } : { schwefel: r(2, 3), schrott: r(2, 3), salz: r(0, 1) };
     // seltener Rohstoff des Seegebiets (Perlmutt, Kupfer, Salpeter)
     const rare = ZONE_RES[zone().id];
     if (rare) res[rare] = (res[rare] ?? 0) + r(1, 3);
-    if (special) for (const k of Object.keys(res) as ResKey[]) res[k] = (res[k] ?? 0) * 2 + 1 + (e.boss ? 3 : 0);
+    if (special) for (const k of Object.keys(res) as ResKey[]) res[k] = (res[k] ?? 0) * (e.legend ? 4 : 2) + 1 + (e.boss ? 3 : 0);
     const content: LootContent = {
       gold: Math.round(gold * this.stats.goldMul),
       fire: this.R() < fireChance ? 3 + Math.floor(this.R() * (e.kind === 'raider' ? 9 : 4)) : 0,
-      glimmer: Math.round((e.ghost ? 15 : (e.kind === 'raider' ? 4 : e.kind === 'jelly' ? 1 : e.kind === 'serpent' ? 2 : 3) * (e.elite ? 3 : 1) * Math.sqrt(e.tier.reward)) * this.stats.glimmerMul),
+      glimmer: Math.round((kraken ? 60 : e.legend ? 40 : e.ghost ? 15 : (e.kind === 'raider' ? 4 : e.kind === 'jelly' ? 1 : e.kind === 'serpent' ? 2 : 3) * (e.elite ? 3 : e.shiny ? 5 : 1) * Math.sqrt(e.tier.reward)) * this.stats.glimmerMul * M.glimmer),
       res,
-      trophy: e.boss ? (e.name === 'Kapitän Rostzahn' ? 'rostzahnsaebel' : 'bosskrone') : e.ghost ? 'nebelmarke' : this.R() < (e.elite ? 1 : 0.35) ? ({ jelly: 'quallenkern', serpent: 'aalzahn', raider: 'plundererflagge', crab: 'krebsschere', worm: 'saeuredruese' } as const)[e.kind] : undefined,
-      trophyN: e.ghost ? 1 + (this.R() < 0.4 ? 1 : 0) : 1,
-      tier: e.boss ? 'boss' : e.ghost ? 'ghost' : e.elite ? 'elite' : undefined,
+      trophy: kraken ? 'kalmartinte' : e.legend ? LEGENDS[zid]?.trophy : e.shiny ? SHINY_TROPHY[e.kind] : e.boss ? (e.name === 'Kapitän Rostzahn' ? 'rostzahnsaebel' : 'bosskrone') : e.ghost ? 'nebelmarke'
+        : this.R() < (e.elite ? 1 : 0.35) ? ({ jelly: 'quallenkern', serpent: 'aalzahn', raider: 'plundererflagge', crab: 'krebsschere', worm: 'saeuredruese' } as Record<string, string>)[e.kind] : undefined,
+      trophyN: kraken ? 1 + (this.R() < 0.5 ? 1 : 0) : e.ghost ? Math.round((1 + (this.R() < 0.4 ? 1 : 0)) * M.marks) + (this.prog.crew.includes('wendelin') ? 1 : 0) : 1,
+      tier: e.boss || e.legend ? 'boss' : e.ghost ? 'ghost' : e.elite || e.shiny ? 'elite' : undefined,
     };
     this.prog.kills[e.kind]++;
     this.onKill?.(e.kind, e);
@@ -598,12 +717,15 @@ export class Combat {
     if (e.boss) { this.prog.stats.bosses = (this.prog.stats.bosses ?? 0) + 1; this.ev.toast(`${e.name} ist versenkt! Die Beutekiste treibt im Wasser.`); this.ev.shake(0.8); }
     if (e.ghost) this.prog.stats.ghosts++;
     else if (e.elite) this.prog.stats.elites++;
-    if (e.ghost) this.ev.toast('Der Nebelfahrer zerfällt zu Nebel – er hinterlässt Nebelmarken!');
+    if (kraken) { this.krakenDone = Math.floor(Date.now() / SLOT); this.ev.toast('Der Tiefenkalmar ist besiegt! Seine Tinte färbt das Meer schwarz.'); this.ev.shake(0.9); }
+    else if (e.legend) this.ev.toast(`Legende besiegt: ${e.name}! Ein Stück für dein Album.`);
+    else if (e.shiny) this.ev.toast(`${e.name} besiegt – ein schillerndes Sammelstück!`);
+    else if (e.ghost) this.ev.toast('Der Nebelfahrer zerfällt zu Nebel – er hinterlässt Nebelmarken!');
     else if (e.elite) this.ev.toast(`${e.name} besiegt – fette Beute!`);
     if (special) this.ev.sound('elite');
     // Erfahrung
     const diff = Math.max(0.4, 1 + (e.level - this.player.level) * 0.2);
-    const xp = Math.round(e.xp * diff * this.stats.xpMul);
+    const xp = Math.round(e.xp * diff * this.stats.xpMul * M.xp);
     this.addXp(xp);
     this.ev.number(e.x, 4, e.z, `+${xp} EP`, 'xp');
     this.ev.sound('kill', this.volumeAt(e.x, e.z));
@@ -658,8 +780,15 @@ export class Combat {
     if (c.trophy) {
       const n = c.trophyN ?? 1;
       this.prog.trophies[c.trophy] = (this.prog.trophies[c.trophy] ?? 0) + n;
-      const have = this.prog.trophies[c.trophy];
-      setTimeout(() => this.ev.toast(c.trophy === 'nebelmarke' ? `+${n} Nebelmarke${n > 1 ? 'n' : ''} (${have}/10 für das Irrlicht)` : 'Trophäe gefunden – schau ins Logbuch'), delay);
+      collect(this.prog, c.trophy, n);
+      const all = this.prog.collected[c.trophy], it = ITEMS[c.trophy];
+      const next = it?.tiers.find((t) => t > all - n);
+      const hit = it && next !== undefined && all >= next;
+      const goal = c.trophy === 'nebelmarke' ? (all < 10 ? [10, 'das Irrlicht'] : all < 100 ? [100, 'die Nebelgaleone'] : all < 1000 ? [1000, 'die Nebelkaiserin'] : null) : null;
+      const text = hit ? `Album: ${it.name} – ${next}× gesammelt, Medaille freigeschaltet!`
+        : goal ? `+${n} Nebelmarke${n > 1 ? 'n' : ''} (${all}/${goal[0]} für ${goal[1]})`
+        : `+${n} ${it?.name ?? 'Trophäe'} (${all} im Album)`;
+      setTimeout(() => this.ev.toast(text), delay);
     }
     this.onChange?.();
     if (c.glimmer > 0) this.onGlimmer?.(c.glimmer);
@@ -686,10 +815,16 @@ export class Combat {
   update(dt: number, t: number, lamps: number, night: number) {
     this.time += dt;
     this.night = night;
-    // Nebelfahrer: nachts gelegentlich, bei Tag verschwindet er
-    if (night > 0.6 && !this.netMode) {
+    // Welt-Events aus der Uhrzeit
+    this.modsT -= dt;
+    if (this.modsT <= 0) { this.modsT = 1; this.mods = eventMods(Date.now()); this.krakenTick(); }
+    this.bombCdT = Math.max(0, this.bombCdT - dt);
+    this.bombs.update(dt);
+    // Nebelfahrer: nachts gelegentlich (in der Nebelnacht auch bei Tag und öfter), bei Tag verschwindet er
+    const wendelin = this.prog.crew.includes('wendelin') ? 0.7 : 1;
+    if ((night > 0.6 || this.mods.ghosts) && !this.netMode) {
       this.ghostT -= dt;
-      if (this.ghostT <= 0) { this.ghostT = 150 + this.R() * 120; this.spawnGhost(); }
+      if (this.ghostT <= 0) { this.ghostT = (this.mods.ghosts ? 70 + this.R() * 50 : 150 + this.R() * 120) * wendelin; this.spawnGhost(); }
     }
     const p = this.player;
     p.broadside.update(dt);
@@ -783,7 +918,15 @@ export class Combat {
       }
       if (far) continue;
       e.update(dt, ctx);
-      if (e.puppet) { this.updateRings(e, t); continue; }
+      if (e.puppet) {
+        e.look(t);
+        if ((e.shiny || e.legend) && e.alive && !e.announced && Math.hypot(e.x - p.x, e.z - p.z) < 140) {
+          e.announced = true;
+          this.ev.toast(e.legend ? `Eine Legende! ${e.name} in Feld ${cellOf(e.x, e.z)}` : `Da schillert etwas: ${e.name} in der Nähe!`);
+          this.ev.sound(e.legend ? 'ghost' : 'elite');
+        }
+        this.updateRings(e, t); continue;
+      }
       if (e.noRespawn && !e.alive && e.deathT > 7) { this.removeEnemy(e); continue; }
       // Boss ruft bei halbem Rumpf Verstärkung
       if (e.boss && e.alive && !e.calledHelp && e.hp < e.maxHp * 0.5) {
@@ -800,7 +943,14 @@ export class Combat {
         this.ev.sound('elite');
       }
       if (e.ghost) {
-        if (e.alive && night < 0.15 && !e.aggro) { this.removeEnemy(e); this.ev.toast('Der Morgen vertreibt den Nebelfahrer'); continue; }
+        if (e.alive && night < 0.15 && !e.aggro && !this.mods.ghosts) { this.removeEnemy(e); this.ev.toast('Der Morgen vertreibt den Nebelfahrer'); continue; }
+      }
+      e.look(t);
+      // Sichtung seltener Gegner melden
+      if ((e.shiny || e.legend) && e.alive && !e.announced && Math.hypot(e.x - p.x, e.z - p.z) < 140) {
+        e.announced = true;
+        this.ev.toast(e.legend ? `Eine Legende! ${e.name} in Feld ${cellOf(e.x, e.z)} – das gibt ein Album-Stück.` : `Da schillert etwas: ${e.name} in der Nähe!`);
+        this.ev.sound(e.legend ? 'ghost' : 'elite');
       }
       if (!e.alive && !e.noRespawn) {
         e.respawnT -= dt;
@@ -910,8 +1060,12 @@ export class Combat {
       r.warn.scale.setScalar(base * (1.25 - k * 0.3));
       (r.warn.material as THREE.MeshBasicMaterial).opacity = 0.45 + 0.5 * (1 - k);
     }
-    r.aura.visible = e.alive && (e.elite || e.ghost || e.boss);
+    r.aura.visible = e.alive && (e.elite || e.ghost || e.boss || e.shiny || e.legend);
     if (r.aura.visible) {
+      const am = r.aura.material as THREE.MeshBasicMaterial;
+      if (e.shiny) am.color.setHSL((t * 0.3) % 1, 1, 0.6);
+      else if (e.legend) am.color.set(LEGENDS[zone().id]?.glow ?? '#ffffff');
+      else if (e.kind === 'kraken') am.color.set('#c48aff');
       r.aura.position.set(e.x, 0.36, e.z);
       r.aura.scale.setScalar(base * 1.1);
       r.aura.rotation.z = t * 0.6;

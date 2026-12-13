@@ -11,6 +11,8 @@ import { flatMat } from '../gfx/materials';
 import { merge, paint, place, ico } from '../gfx/geo';
 import { clamp } from '../config';
 import { besidePoint } from '../shared/rules';
+import { Rank, RANK_MOD, rankName, LEGENDS, SHINY_TINT } from '../shared/collect';
+import { zone } from '../world/zones';
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -77,7 +79,7 @@ export abstract class Enemy implements Unit {
   readonly id = newId();
   readonly faction = 'enemy' as const;
   abstract name: string;
-  abstract readonly kind: 'serpent' | 'jelly' | 'raider' | 'crab' | 'worm';
+  abstract readonly kind: 'serpent' | 'jelly' | 'raider' | 'crab' | 'worm' | 'kraken';
   /** Stärke des Seegebiets (Stufen-Aufschlag, Faktoren für Leben, Schaden, Beute) */
   tier = { lvl: 0, hp: 1, dmg: 1, reward: 1 };
   /** weit weg vom Spieler: wird nicht gerechnet */
@@ -85,6 +87,16 @@ export abstract class Enemy implements Unit {
   level = 1;
   /** Elite: stärker, grösser, mehr Beute */
   elite = false;
+  /** Seltenheit: normal, Elite, schillernd, Legende */
+  rank: Rank = 'normal';
+  get shiny() { return this.rank === 'shiny'; }
+  get legend() { return this.rank === 'legend'; }
+  /** Sichtung schon gemeldet? */
+  announced = false;
+  /** Material, das für schillernde Varianten und Legenden eingefärbt wird */
+  protected tintMat: THREE.MeshStandardMaterial | null = null;
+  private baseColor: THREE.Color | null = null;
+  private baseEmissive: THREE.Color | null = null;
   /** Geisterschiff (seltene Nachtbegegnung) */
   ghost = false;
   /** Zwischenboss */
@@ -132,17 +144,37 @@ export abstract class Enemy implements Unit {
   /** Grundwerte merken (einmal nach dem Aufbau) */
   protected remember() { this.base = { hp: this.maxHp, xp: this.xp, gold: [...this.gold] as [number, number], level: this.level, name: this.name }; }
   /** Elite an- oder abschalten: mehr Leben, mehr Schaden, mehr Beute */
-  setElite(on: boolean) {
-    this.elite = on;
-    const b = this.base, t = this.tier;
-    this.maxHp = Math.round(b.hp * t.hp * (on ? 2.4 : 1));
+  setElite(on: boolean) { this.setRank(on ? 'elite' : 'normal'); }
+  /** Seltenheit setzen: Werte, Name, Grösse und Farbe */
+  setRank(r: Rank) {
+    this.rank = r;
+    this.elite = r === 'elite';
+    this.announced = false;
+    const b = this.base, t = this.tier, m = RANK_MOD[r];
+    this.maxHp = Math.round(b.hp * t.hp * m.hp);
     this.hp = this.maxHp;
-    this.xp = Math.round(b.xp * t.reward * (on ? 2.5 : 1));
-    this.gold = [b.gold[0] * t.reward * (on ? 2.5 : 1), b.gold[1] * t.reward * (on ? 2.5 : 1)];
-    this.level = b.level + t.lvl + (on ? 2 : 0);
-    this.dmgMul = t.dmg * (on ? 1.35 : 1);
-    this.name = on ? `Elite-${b.name}` : b.name;
-    this.applySize(on ? 1.22 : 1);
+    this.xp = Math.round(b.xp * t.reward * m.xp);
+    this.gold = [b.gold[0] * t.reward * m.gold, b.gold[1] * t.reward * m.gold];
+    this.level = b.level + t.lvl + m.lvl;
+    this.dmgMul = t.dmg * m.dmg;
+    this.name = r === 'normal' ? b.name : rankName(this.kind, r, zone().id);
+    this.applySize(m.size);
+    const tm = this.tintMat;
+    if (tm) {
+      if (!this.baseColor) { this.baseColor = tm.color.clone(); this.baseEmissive = tm.emissive.clone(); }
+      tm.color.copy(this.baseColor);
+      if (r === 'shiny') tm.color.multiply(new THREE.Color(SHINY_TINT[this.kind] ?? '#ffffff'));
+      else if (r === 'legend') tm.color.set(LEGENDS[zone().id]?.tint ?? '#ffffff');
+      tm.emissive.copy(this.baseEmissive!);
+    }
+  }
+  /** Schimmern der seltenen Varianten (nach update aufrufen) */
+  look(t: number) {
+    const tm = this.tintMat;
+    if (!tm || !this.alive || (this.rank !== 'shiny' && this.rank !== 'legend')) return;
+    if (this.rank === 'shiny') tm.emissive.setHSL((t * 0.25 + this.id * 0.13) % 1, 0.9, 0.55);
+    else tm.emissive.set(LEGENDS[zone().id]?.glow ?? '#ffffff');
+    tm.emissiveIntensity = Math.max(tm.emissiveIntensity, (this.rank === 'legend' ? 0.45 : 0.35) + Math.sin(t * 3 + this.id) * 0.12);
   }
   protected applySize(_k: number) { /* je Gegnerart */ }
 
@@ -219,6 +251,7 @@ export class Serpent extends Enemy {
         if (i % 2 === 1 && i < N - 2) parts.push(place(paint(new THREE.ConeGeometry(r * 0.35, r * (worm ? 1.6 : 1.2), 5), c.spike, 0.05), { y: r * 0.85, rx: -0.5 }));
       }
       this.mat = mat;
+      this.tintMat = mat;
       const seg = new THREE.Mesh(merge(parts), mat);
       seg.castShadow = true;
       this.object3d.add(seg);
@@ -361,6 +394,7 @@ export class Jelly extends Enemy {
     this.aimY = 0.8;
     this.remember();
     this.bellMat = new THREE.MeshStandardMaterial({ color: '#f3a6d6', emissive: '#ff5ab8', emissiveIntensity: 0.35, transparent: true, opacity: 0.72, roughness: 0.2, flatShading: true });
+    this.tintMat = this.bellMat;
     this.bell = new THREE.Mesh(new THREE.SphereGeometry(2.1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), this.bellMat);
     this.bell.scale.y = 0.75;
     this.object3d.add(this.bell);
@@ -456,6 +490,7 @@ export class Crab extends Enemy {
     this.aimY = 0.9;
     this.remember();
     this.bodyMat = flatMat();
+    this.tintMat = this.bodyMat;
     const shell = [
       place(paint(new THREE.SphereGeometry(1.7, 10, 7), '#a8482a', 0.12), { y: 0.55, s: [1.25, 0.55, 1] }),
       place(paint(new THREE.SphereGeometry(1.2, 8, 6), '#c25a32', 0.1), { y: 0.95, s: [1.1, 0.4, 0.8] }),
@@ -688,5 +723,137 @@ export class Raider extends Enemy {
       this.deathT += dt;
       if (this.sunk) this.object3d.visible = false;
     }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Tiefenkalmar: Weltboss der Events. Bleibt an seinem Platz, spuckt Tinte und schlägt mit den Armen auf alles in der Nähe.
+export class Kraken extends Enemy {
+  name = 'Tiefenkalmar';
+  readonly kind = 'kraken' as const;
+  private arms: THREE.Object3D[][] = [];
+  private head: THREE.Object3D;
+  private eyeMat: THREE.MeshStandardMaterial;
+  private skin: THREE.MeshStandardMaterial;
+  private inkCd = 2;
+  private slamCd = 4;
+  private windup = 0;
+  private slamArm = 0;
+  private ph = Math.random() * 10;
+  private size = 1;
+  /** Schaden vom Server: wann zuletzt Wellen geschlagen */
+  constructor(x: number, z: number) {
+    super(x, z);
+    this.boss = true; this.noRespawn = true; this.calledHelp = true;
+    this.level = 14;
+    this.hp = this.maxHp = 22000;
+    this.radius = 6.5;
+    this.aimY = 2;
+    this.xp = 3200;
+    this.gold = [1400, 2000];
+    this.dmgMul = 1.4;
+    this.remember();
+    this.skin = flatMat();
+    this.tintMat = this.skin;
+    // Kopf: Mantel, der schräg aus dem Wasser ragt, mit Flossen und Flecken
+    const parts: THREE.BufferGeometry[] = [
+      place(paint(new THREE.SphereGeometry(3.2, 14, 10), '#7a3a8a', 0.08), { y: 1.4, s: [1, 0.95, 1.25] }),
+      place(paint(new THREE.ConeGeometry(2.6, 6.5, 12), '#8a4a9a', 0.08), { y: 4.6, z: -2.2, rx: -0.7 }),
+      place(paint(new THREE.ConeGeometry(1.6, 2.6, 4), '#5a2a6a', 0.05), { y: 6.4, z: -4.6, rx: -0.7, s: [2.2, 1, 0.25] }),
+    ];
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2, y = 1.6 + (k % 3) * 1.1;
+      parts.push(place(paint(new THREE.SphereGeometry(0.35 + (k % 3) * 0.1, 5, 4), k % 2 ? '#c88ad8' : '#4a1e5a', 0.1), { x: Math.cos(a) * 2.9, y, z: Math.sin(a) * 3.0 - 0.6, s: [1, 0.4, 1] }));
+    }
+    this.head = new THREE.Mesh(merge(parts), this.skin);
+    this.head.castShadow = true;
+    this.object3d.add(this.head);
+    this.eyeMat = new THREE.MeshStandardMaterial({ color: '#fff2a0', emissive: '#ffcc33', emissiveIntensity: 1.6 });
+    for (const sgn of [-1, 1]) {
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 8), this.eyeMat);
+      e.position.set(sgn * 2.0, 2.0, 2.3);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), new THREE.MeshBasicMaterial({ color: '#120818' }));
+      pupil.position.set(0, 0, 0.5); pupil.scale.set(0.5, 1.2, 0.5);
+      e.add(pupil);
+      this.head.add(e);
+    }
+    // acht Arme aus Ketten von Gliedern
+    const seg = merge([place(paint(new THREE.SphereGeometry(1, 8, 6), '#8a4a9a', 0.08), { s: [1, 0.7, 1.3] }),
+      place(paint(new THREE.SphereGeometry(0.35, 5, 4), '#f0c8f4', 0.05), { y: -0.5, z: 0.2 })]);
+    for (let a = 0; a < 8; a++) {
+      const chain: THREE.Object3D[] = [];
+      let parent: THREE.Object3D = this.object3d;
+      for (let i = 0; i < 8; i++) {
+        const m = new THREE.Mesh(seg, this.skin);
+        const r = 0.95 - i * 0.1;
+        m.scale.setScalar(r);
+        if (i === 0) { const ang = (a / 8) * Math.PI * 2 + 0.2; m.position.set(Math.sin(ang) * 3.2, 0.2, Math.cos(ang) * 3.2 + 0.8); m.rotation.y = ang; }
+        else m.position.set(0, 0, 1.55);
+        m.castShadow = i < 3;
+        parent.add(m);
+        parent = m;
+        chain.push(m);
+      }
+      this.arms.push(chain);
+    }
+  }
+  protected applySize(k: number) { this.size = k; this.radius = 6.5 * k; }
+  hitTest(x: number, z: number, pad: number) { return Math.hypot(x - this.x, z - this.z) <= this.radius + pad; }
+
+  update(dt: number, ctx: EnemyCtx) {
+    const t = ctx.t;
+    this.flashT = Math.max(0, this.flashT - dt);
+    this.skin.emissive.setRGB(1, 0.85, 1); this.skin.emissiveIntensity = (this.flashT / 0.16) ** 2 * 0.7 + this.warn * (0.25 + Math.sin(t * 30) * 0.1);
+    this.eyeMat.emissiveIntensity = 1.2 + ctx.lamps * 2 + this.warn * 4;
+    this.eyeMat.emissive.set(this.warn > 0 ? '#ff3a1a' : '#ffcc33');
+    if (!this.alive) {
+      this.deathT += dt;
+      this.object3d.position.y -= dt * 1.4;
+      this.object3d.rotation.z = Math.min(0.6, this.deathT * 0.3);
+      if (this.deathT > 5) this.object3d.visible = false;
+      return;
+    }
+    this.object3d.scale.setScalar(this.size);
+    this.inkCd -= dt; this.slamCd -= dt;
+    const p = ctx.player;
+    const d = Math.hypot(p.x - this.x, p.z - this.z);
+    if (!this.puppet) {
+      this.sense(ctx, 52, 140);
+      if (this.aggro && p.alive) {
+        // langsam zum Spieler drehen, kaum fahren
+        this.steer(dt, p.x, p.z, d > 30 ? 2.5 : 0.4, 0.6, ctx);
+        if (this.windup > 0) {
+          this.windup -= dt;
+          if (this.windup <= 0) {
+            this.warn = 0;
+            if (Math.hypot(p.x - this.x, p.z - this.z) < 20 * this.size) ctx.bite(this, Math.round(95 * this.dmgMul));
+            for (let k = 0; k < 30; k++) {
+              const a = Math.random() * Math.PI * 2, r = 4 + Math.random() * 14;
+              ctx.spray.emit({ x: this.x + Math.cos(a) * r, y: 0.3, z: this.z + Math.sin(a) * r, vy: 4 + Math.random() * 5, grav: 9, max: 0.9, s0: 0.8, s1: 1.6, r: 1, g: 1, b: 1, a: 0.8, fadeIn: 0.02 });
+            }
+          }
+        } else if (this.slamCd <= 0 && d < 22) { this.windup = 1.0; this.warn = 1; this.slamCd = 5 + Math.random() * 2; this.slamArm = Math.floor(Math.random() * 8); }
+        if (this.inkCd <= 0 && d < 48) {
+          this.inkCd = 2.2 + Math.random() * 0.8;
+          for (let k = 0; k < 3; k++) ctx.spit(this, p.x, p.z);
+        }
+      } else {
+        this.warn = 0; this.windup = 0;
+        this.ph += dt * 0.1;
+        this.steer(dt, this.spawnX + Math.cos(this.ph) * 6, this.spawnZ + Math.sin(this.ph) * 6, 1, 0.4, ctx);
+        if (this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + dt * 60);
+      }
+    }
+    // Arme wellen; beim Ausholen hebt sich ein Arm
+    this.arms.forEach((chain, a) => {
+      const lift = this.warn > 0 && (a === this.slamArm || a === (this.slamArm + 4) % 8) ? 1 : 0;
+      chain.forEach((m, i) => {
+        m.rotation.x = (i === 0 ? -0.1 : 0) + Math.sin(t * 1.6 + a * 0.8 - i * 0.6) * 0.18 - lift * 0.32;
+        if (i > 0) m.rotation.y = Math.sin(t * 1.1 + a + i * 0.5) * 0.22;
+      });
+    });
+    this.head.rotation.x = Math.sin(t * 0.8 + this.ph) * 0.05;
+    this.object3d.position.set(this.x, waveHeight(this.x, this.z, t) - 0.6, this.z);
+    this.object3d.rotation.y = this.heading;
   }
 }

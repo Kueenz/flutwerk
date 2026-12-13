@@ -3,8 +3,14 @@ import './menu.css';
 import {
   Progress, RES, ResKey, AMMO_DEFS, AMMO_ORDER, AmmoKey, UPGRADES, UpKey, SHIPS, SHIP_ORDER, ShipKey, SAILS, CREW, TALENTS, GUILDS, Sym,
   Cost, upgradeCost, UP_REQ, ShipDef, researchCost, have, pay, craftBatch, crewSlots, talentPoints, computeStats, xpNext, bestiaryTier, saveProgress, Stats,
+  BOMB_DEFS, BOMB_ORDER, BombKey, bombBatch, bombResearchCost, MORTAR_LEVEL, CrewDef, Rarity,
 } from '../game/progress';
-import { iconGold, iconGlimmer, iconRes, iconAmmo, iconTrophy, iconUp, portrait, crest, shipProfile, monster, worldChart, ZoneInfo, bannerArt, medal } from './art';
+import { ITEMS, SETS, MEDAL, ItemGroup, itemsOf, count, setDone, setClaimed, tierClaimed, tierReward, claimable, albumProgress } from '../game/album';
+import { iconBomb, iconEvent, bannerArt2 } from './art2';
+import { activeEvents, upcomingEvents, fmtLeft, EVENTS, EventMods } from '../shared/events';
+import { LEGENDS } from '../shared/collect';
+import { ZONES as WORLD_ZONES } from '../world/zones';
+import { iconGold, iconGlimmer, iconRes, iconAmmo, iconTrophy, iconUp, portrait, crest, shipProfile, monster, worldChart, ZoneInfo, bannerArt, medal, RAR_COL } from './art';
 import { ShipPreview } from './preview';
 import { ACHIEVEMENTS } from '../game/achievements';
 import { Quest, QuestKind, QuestReward, makeQuest, questDone } from '../game/quests';
@@ -34,20 +40,34 @@ export interface MenuDeps {
   /** aktuelles Seegebiet */
   zoneId: string;
   grant(r: QuestReward): void;
+  /** Tiefenkalmar: Feld im aktuellen Seegebiet und Kurs dorthin */
+  krakenCell?(): string | null;
+  goKraken?(): void;
 }
 
-type Tab = 'kapitaen' | 'auftraege' | 'laderaum' | 'werft' | 'waffen' | 'labor' | 'crew' | 'gilde' | 'bestiarium' | 'karte';
-const TABS: { id: Tab; name: string; icon: string }[] = [
-  { id: 'kapitaen', name: 'Kapitän', icon: '<path d="M4 15 Q12 6 20 15 Z" /><path d="M3 15 H21" /><circle cx="12" cy="11" r="1.6" />' },
-  { id: 'auftraege', name: 'Aufträge', icon: '<rect x="4" y="4" width="16" height="17" rx="2"/><path d="M8 9 H16 M8 13 H16 M8 17 H12"/><circle cx="12" cy="4" r="1.6"/>' },
-  { id: 'laderaum', name: 'Laderaum', icon: '<rect x="4" y="8" width="16" height="12" rx="1.5"/><path d="M4 12 H20 M10 8 V12 M14 8 V12"/>' },
-  { id: 'werft', name: 'Werft', icon: '<path d="M3 15 H21 L18 20 H6 Z"/><path d="M12 15 V3 M12 4 Q18 8 12 13"/>' },
-  { id: 'waffen', name: 'Waffenkammer', icon: '<rect x="4" y="10" width="13" height="5" rx="2.5"/><circle cx="8" cy="18" r="2.2"/><path d="M17 12.5 H21"/>' },
-  { id: 'labor', name: 'Labor', icon: '<path d="M9 3 H15 M10 3 V9 L5 19 Q5 21 7 21 H17 Q19 21 19 19 L14 9 V3"/><path d="M7.5 15 H16.5"/>' },
-  { id: 'crew', name: 'Crew', icon: '<circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M2 20 Q8 13 14 20 M10 20 Q16 13 22 20"/>' },
-  { id: 'gilde', name: 'Gilde', icon: '<path d="M5 4 H19 V11 Q19 18 12 21 Q5 18 5 11 Z"/><path d="M9 11 L12 8 L15 11 L12 14 Z"/>' },
-  { id: 'bestiarium', name: 'Bestiarium', icon: '<path d="M4 5 Q8 3 12 5 Q16 3 20 5 V19 Q16 17 12 19 Q8 17 4 19 Z"/><path d="M12 5 V19"/>' },
-  { id: 'karte', name: 'Seekarte', icon: '<path d="M3 6 L9 4 L15 6 L21 4 V18 L15 20 L9 18 L3 20 Z"/><path d="M9 4 V18 M15 6 V20"/>' },
+export type Tab = 'kapitaen' | 'auftraege' | 'laderaum' | 'werft' | 'waffen' | 'labor' | 'crew' | 'gilde' | 'bestiarium' | 'karte' | 'sammlung' | 'events';
+const TABS: { id: Tab; name: string; icon: string; grp: string }[] = [
+  { id: 'kapitaen', grp: 'Kommando', name: 'Kapitän', icon: '<path d="M4 15 Q12 6 20 15 Z" /><path d="M3 15 H21" /><circle cx="12" cy="11" r="1.6" />' },
+  { id: 'crew', grp: 'Kommando', name: 'Crew', icon: '<circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M2 20 Q8 13 14 20 M10 20 Q16 13 22 20"/>' },
+  { id: 'auftraege', grp: 'Kommando', name: 'Aufträge', icon: '<rect x="4" y="4" width="16" height="17" rx="2"/><path d="M8 9 H16 M8 13 H16 M8 17 H12"/><circle cx="12" cy="4" r="1.6"/>' },
+  { id: 'werft', grp: 'Schiff', name: 'Werft', icon: '<path d="M3 15 H21 L18 20 H6 Z"/><path d="M12 15 V3 M12 4 Q18 8 12 13"/>' },
+  { id: 'waffen', grp: 'Schiff', name: 'Waffenkammer', icon: '<rect x="4" y="10" width="13" height="5" rx="2.5"/><circle cx="8" cy="18" r="2.2"/><path d="M17 12.5 H21"/>' },
+  { id: 'labor', grp: 'Schiff', name: 'Labor', icon: '<path d="M9 3 H15 M10 3 V9 L5 19 Q5 21 7 21 H17 Q19 21 19 19 L14 9 V3"/><path d="M7.5 15 H16.5"/>' },
+  { id: 'laderaum', grp: 'Schiff', name: 'Laderaum', icon: '<rect x="4" y="8" width="16" height="12" rx="1.5"/><path d="M4 12 H20 M10 8 V12 M14 8 V12"/>' },
+  { id: 'karte', grp: 'See', name: 'Seekarte', icon: '<path d="M3 6 L9 4 L15 6 L21 4 V18 L15 20 L9 18 L3 20 Z"/><path d="M9 4 V18 M15 6 V20"/>' },
+  { id: 'events', grp: 'See', name: 'Events', icon: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10 H21 M8 3 V7 M16 3 V7"/><path d="M12 13 l1.2 2.4 2.6 .4 -1.9 1.8 .5 2.6 -2.4 -1.3 -2.4 1.3 .5 -2.6 -1.9 -1.8 2.6 -.4 Z"/>' },
+  { id: 'sammlung', grp: 'Sammlung', name: 'Album', icon: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3 V21"/><path d="M14 8 l1 2 2 .3 -1.5 1.4 .4 2 -1.9 -1 -1.9 1 .4 -2 -1.5 -1.4 2 -.3 Z"/>' },
+  { id: 'bestiarium', grp: 'Sammlung', name: 'Bestiarium', icon: '<path d="M4 5 Q8 3 12 5 Q16 3 20 5 V19 Q16 17 12 19 Q8 17 4 19 Z"/><path d="M12 5 V19"/>' },
+  { id: 'gilde', grp: 'Gemeinschaft', name: 'Gilde', icon: '<path d="M5 4 H19 V11 Q19 18 12 21 Q5 18 5 11 Z"/><path d="M9 11 L12 8 L15 11 L12 14 Z"/>' },
+];
+const RAR_ORDER: Rarity[] = ['gewöhnlich', 'selten', 'episch', 'legendär'];
+const RAR_CLS: Record<Rarity, string> = { 'gewöhnlich': 'common', selten: 'rare', episch: 'epic', 'legendär': 'leg' };
+const GHOSTS = new Set<ShipKey>(['irrlicht', 'nebelgaleone', 'nebelkaiserin']);
+const MOD_TEXT: [keyof EventMods, (v: number | boolean) => string | null][] = [
+  ['glimmer', (v) => v !== 1 ? `Glimmer ×${v}` : null], ['shiny', (v) => v !== 1 ? `Schillernde ×${v}` : null], ['legend', (v) => v !== 1 ? `Legenden ×${v}` : null],
+  ['marks', (v) => v !== 1 ? `Nebelmarken ×${v}` : null], ['xp', (v) => v !== 1 ? `EP ×${v}` : null], ['gold', (v) => v !== 1 ? `Gold ×${v}` : null],
+  ['eliteAdd', (v) => v ? `+${Math.round((v as number) * 100)} % Elite` : null], ['ghosts', (v) => v ? 'Nebelfahrer auch am Tag' : null], ['storm', (v) => v ? 'Sturm' : null],
+  ['kraken', (v) => v ? 'Weltboss' : null], ['raiderLoot', (v) => v !== 1 ? `Plünderer-Beute ×${v}` : null],
 ];
 
 const RES_ORDER: ResKey[] = ['schwefel', 'kalk', 'salz', 'schrott', 'algen', 'perlmutt', 'kupfer', 'salpeter'];
@@ -78,16 +98,6 @@ const CHEM: Record<string, [string, string]> = {
   gold: ['Au', 'Edel: reagiert kaum mit Sauerstoff, deshalb glänzt es auch nach Jahren im Meer.'],
 };
 const RARITY: Record<string, [string, string]> = { gold: ['gold', 'Währung'], common: ['common', 'Gewöhnlich'], uncommon: ['uncommon', 'Ungewöhnlich'], rare: ['rare', 'Selten'], epic: ['epic', 'Episch'], legend: ['legend', 'Legendär'] };
-const TROPHIES: Record<string, { name: string; desc: string }> = {
-  aalzahn: { name: 'Aalzahn', desc: 'Ein gebogener Fangzahn eines Schlammaals. Sammler in Ankerstadt zahlen gut dafür – später.' },
-  quallenkern: { name: 'Quallenkern', desc: 'Pulsiert noch leise. Enthält Luciferin, den Stoff, der Quallen leuchten lässt.' },
-  plundererflagge: { name: 'Plündererflagge', desc: 'Schwarzes Tuch, rote Sägezähne. Beweis eines gewonnenen Gefechts.' },
-  rostzahnsaebel: { name: 'Rostzahns Säbel', desc: 'Schartig, rostig, gefürchtet. Wer ihn besitzt, hat den Schrecken der Bucht versenkt.' },
-  krebsschere: { name: 'Krebsschere', desc: 'Schwer wie ein Anker. Die Schere eines Rostkrebses – Rost und Kalk sind darin zusammengewachsen.' },
-  saeuredruese: { name: 'Säuredrüse', desc: 'Prall gefüllt und warm. Vorsicht beim Anfassen – sie ätzt noch.' },
-  bosskrone: { name: 'Herrscherkrone', desc: 'Jeder Herrscher der fernen Gewässer trägt eine. Nur wer ihn versenkt, nimmt sie mit.' },
-  nebelmarke: { name: 'Nebelmarke', desc: 'Kühl und leicht wie Dunst. Der Nebelfahrer lässt sie fallen, wenn er zerfällt. Zehn davon rufen das Irrlicht an deinen Steg.' },
-};
 const BEASTS = [
   { kind: 'jelly', name: 'Leuchtqualle', level: 1, zone: 'Startbucht, Leuchtalgen-Meer',
     t1: 'Treibt an der Oberfläche und hält Abstand. Spuckt Nesselkugeln, die man durch Wenden ausweichen kann.',
@@ -109,9 +119,6 @@ const BEASTS = [
     t1: 'Hält Abstand und spuckt ätzende Säure. Kommst du zu nah, beisst er zu. Fahr auf ihn zu, statt ihn zu umkreisen.',
     t2: 'Kalkkugeln neutralisieren seine Säure – und treffen ihn schwer. Frost bremst ihn aus.',
     t3: 'Neutralisation: Ca(OH)₂ + H₂SO₄ → CaSO₄ + 2 H₂O. Aus Säure und Lauge entstehen Gips und Wasser – darum hilft Kalk.' },
-];
-const LOCKED_BEASTS = [
-  { kind: 'kraken', name: 'Mutter der Tiefe', zone: 'Der Abgrund · Weltboss' },
 ];
 const ZONES: (ZoneInfo & { pvp: string; foes: string; chem: string })[] = [
   { id: 'anker', name: 'Ankerstadt', x: 170, y: 250, r: 55, color: '#3fb7b0', danger: 'Sicher', level: 1, open: true, pvp: 'Kein PvP', foes: 'Händler, Werft, Labor', chem: '–' },
@@ -165,7 +172,7 @@ export class Menu {
           <div class="m-set" id="mSet" hidden></div>
           <button class="m-close" data-act="close" aria-label="Logbuch schliessen" title="Schliessen (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6 L18 18 M18 6 L6 18"/></svg></button>
         </header>
-        <nav class="m-tabs" id="mTabs">${TABS.map((t) => `<button class="m-tab" data-act="tab" data-k="${t.id}"><svg viewBox="0 0 24 24">${t.icon}</svg><span>${t.name}</span><i class="m-badge" hidden></i></button>`).join('')}
+        <nav class="m-tabs" id="mTabs">${TABS.map((t, i) => `${i === 0 || TABS[i - 1].grp !== t.grp ? `<span class="m-grp">${t.grp}</span>` : ''}<button class="m-tab" data-act="tab" data-k="${t.id}"><svg viewBox="0 0 24 24">${t.icon}</svg><span>${t.name}</span><i class="m-badge" hidden></i></button>`).join('')}
           <div class="m-me" id="mMe"></div></nav>
         <main class="m-body" id="mBody"></main>
         <i class="m-orn tl"></i><i class="m-orn tr"></i><i class="m-orn bl"></i><i class="m-orn br"></i>
@@ -212,9 +219,12 @@ export class Menu {
     }).join('')}</span>`;
   }
   /** Schiff kaufbar: Kosten und (beim Glimmerklipper) Herrscherkronen */
-  private canShip(s: ShipDef) { return this.can(s.cost) && Object.entries(s.trophies ?? {}).every(([k, n]) => (this.p.trophies[k] ?? 0) >= n); }
+  private canShip(s: ShipDef) {
+    return this.can(s.cost) && Object.entries(s.trophies ?? {}).every(([k, n]) => (this.p.trophies[k] ?? 0) >= n)
+      && (!s.need || count(this.p, s.need.item) >= s.need.n) && (!s.album || setClaimed(this.p, s.album as ItemGroup));
+  }
   private trophyChips(t?: Record<string, number>) {
-    return t ? Object.entries(t).map(([k, n]) => `<span class="cchip ${(this.p.trophies[k] ?? 0) >= n ? '' : 'short'}" title="${TROPHIES[k]?.name ?? k}: ${this.p.trophies[k] ?? 0} vorhanden">${iconTrophy(k)}${n}</span>`).join('') : '';
+    return t ? Object.entries(t).map(([k, n]) => `<span class="cchip ${(this.p.trophies[k] ?? 0) >= n ? '' : 'short'}" title="${ITEMS[k]?.name ?? k}: ${this.p.trophies[k] ?? 0} vorhanden">${iconTrophy(k)}${n}</span>`).join('') : '';
   }
   private harborLock() { return this.d.inHarbor() ? '' : `disabled title="Nur im sicheren Hafen (${zone().port})"`; }
   private origin: DOMRect | null = null;
@@ -269,18 +279,20 @@ export class Menu {
   /** Wie viele Dinge gerade auf dich warten (Punkt am Logbuch-Knopf) */
   attention() {
     const p = this.p;
-    return talentPoints(p) + p.quests.filter(questDone).length + ((p.trophies.nebelmarke ?? 0) >= 10 && !p.ships.includes('irrlicht') ? 1 : 0);
+    return talentPoints(p) + p.quests.filter(questDone).length + ((p.trophies.nebelmarke ?? 0) >= 10 && !p.ships.includes('irrlicht') ? 1 : 0) + claimable(p);
   }
   private badges(): Partial<Record<Tab, number>> {
     const p = this.p, harbor = this.d.inHarbor();
     const upOk = (keys: UpKey[]) => harbor ? keys.filter((k) => p.up[k] < UPGRADES[k].max && p.level >= UP_REQ[p.up[k] + 1] && this.can(upgradeCost(k, p.up[k]))).length : 0;
-    const res = harbor ? AMMO_ORDER.filter((k) => !p.research[k] && p.level >= (AMMO_DEFS[k].research.level ?? 1) && this.can(researchCost(p, k))).length : 0;
-    const ships = harbor ? SHIP_ORDER.filter((k) => !p.ships.includes(k) && !SHIPS[k].event && !SHIPS[k].retired && p.level >= SHIPS[k].level && this.canShip(SHIPS[k])).length
+    const res = harbor ? AMMO_ORDER.filter((k) => !p.research[k] && p.level >= (AMMO_DEFS[k].research.level ?? 1) && this.can(researchCost(p, k))).length
+      + (p.level >= MORTAR_LEVEL ? BOMB_ORDER.filter((k) => !p.bombResearch[k] && p.level >= (BOMB_DEFS[k].research.level ?? 1) && this.can(bombResearchCost(p, k))).length : 0) : 0;
+    const ships = harbor ? SHIP_ORDER.filter((k) => !p.ships.includes(k) && k !== 'irrlicht' && !SHIPS[k].retired && !SHIPS[k].album && p.level >= SHIPS[k].level && this.canShip(SHIPS[k])).length
       + ((p.trophies.nebelmarke ?? 0) >= 10 && !p.ships.includes('irrlicht') ? 1 : 0) : 0;
     return {
       kapitaen: talentPoints(p), werft: upOk(['hull', 'armor', 'sails', 'pumps', 'salvage']) + ships, waffen: upOk(['cannons', 'reload', 'range', 'powder', 'harpoonDmg', 'harpoonHold', 'harpoonCd']),
       auftraege: p.quests.filter(questDone).length,
       labor: res, gilde: !p.guild && GUILDS.some((g) => p.level >= g.minLevel) ? 1 : 0,
+      sammlung: claimable(p),
     };
   }
 
@@ -335,7 +347,7 @@ export class Menu {
       }
       case 'buyship': {
         const key = k as ShipKey, c = SHIPS[key].cost;
-        if (!this.canShip(SHIPS[key]) || p.level < SHIPS[key].level) return;
+        if (!this.canShip(SHIPS[key]) || p.level < SHIPS[key].level || p.ships.includes(key)) return;
         this.spend(c); p.ships.push(key); p.ship = key;
         for (const [t, n] of Object.entries(SHIPS[key].trophies ?? {})) p.trophies[t] -= n;
         if (p.crew.length > crewSlots(p)) p.crew.length = crewSlots(p);
@@ -352,7 +364,7 @@ export class Menu {
       case 'useship': p.ship = k as ShipKey; if (p.crew.length > crewSlots(p)) p.crew.length = crewSlots(p); this.done(`Du segelst jetzt die ${SHIPS[k as ShipKey].name}`, 'level', 'spark'); return;
       case 'buysail': {
         const c = SAILS[k].cost;
-        if (!this.can(c)) return;
+        if (SAILS[k].reward || p.sails.includes(k) || !this.can(c)) return;
         this.spend(c); p.sails.push(k); p.sail = k;
         this.done(`Neue Segel: ${SAILS[k].name}`);
         return;
@@ -360,9 +372,47 @@ export class Menu {
       case 'usesail': p.sail = k; this.done(`Segel gewechselt: ${SAILS[k].name}`, 'tab', 'none'); return;
       case 'hire': {
         const c = CREW.find((x) => x.id === k)!;
-        if (p.crew.length >= crewSlots(p) || p.gold < c.cost) return;
-        p.gold -= c.cost; p.crew.push(k);
-        this.done(`${c.name} heuert an: «${c.quote}»`);
+        if (p.crew.length >= crewSlots(p) || p.crew.includes(k) || !this.crewOpen(c) || !this.can(this.crewCost(c))) return;
+        this.spend(this.crewCost(c)); p.crew.push(k);
+        this.done(`${c.name} heuert an: «${c.quote}»`, 'coin', c.rarity === 'legendär' || c.rarity === 'episch' ? 'spark' : 'coin');
+        return;
+      }
+      case 'goship': this.d.sound('tab'); this.tab = 'werft'; this.sel = k; this.render(); this.body.querySelector('.showcase')?.scrollIntoView({ block: 'start' }); return;
+      case 'gotab': this.d.sound('tab'); this.tab = k as Tab; this.sel = null; this.render(); this.body.scrollTop = 0; return;
+      case 'gokraken': this.close(); this.d.goKraken?.(); return;
+      case 'bresearch': {
+        const key = k as BombKey, c = bombResearchCost(p, key);
+        if (p.bombResearch[key] || p.level < (BOMB_DEFS[key].research.level ?? 1) || !this.can(c)) return;
+        this.spend(c); p.bombResearch[key] = true; p.bombs[key] += bombBatch(p, key); p.bomb = key;
+        this.done(`${BOMB_DEFS[key].name} erforscht – die ersten ${bombBatch(p, key)} liegen beim Mörser`, 'craft', 'spark');
+        return;
+      }
+      case 'bcraft': {
+        const key = k as BombKey, c = BOMB_DEFS[key].recipe;
+        if (!p.bombResearch[key] || !this.can(c)) return;
+        this.spend(c); const n = bombBatch(p, key); p.bombs[key] += n; p.stats.crafted += n;
+        this.d.quest('craft', n);
+        this.done(`${n} ${BOMB_DEFS[key].name}n gefüllt`, 'craft', 'spark');
+        return;
+      }
+      case 'aclaim': {
+        const [id, ks] = k.split(':'), t = Number(ks), it = ITEMS[id];
+        if (!it || count(p, id) < it.tiers[t] || tierClaimed(p, id, t)) return;
+        const r = tierReward(it, t);
+        p.gold += r.gold; this.d.glimmer.set(this.gl() + r.glimmer); p.albumClaimed.push(`${id}:${t}`);
+        this.done(`${['Bronze', 'Silber', 'Gold'][t]}-Medaille «${it.name}»: +${fmt(r.gold)} Gold, +${r.glimmer} Glimmer`, 'coin', 'spark');
+        return;
+      }
+      case 'sclaim': {
+        const set = SETS.find((x) => x.id === k);
+        if (!set || !setDone(p, set.id) || setClaimed(p, set.id)) return;
+        const r = set.reward;
+        if (r.gold) p.gold += r.gold;
+        if (r.glimmer) this.d.glimmer.set(this.gl() + r.glimmer);
+        if (r.sail && !p.sails.includes(r.sail)) p.sails.push(r.sail);
+        if (r.ship && !p.ships.includes(r.ship)) p.ships.push(r.ship);
+        p.albumClaimed.push(`set:${set.id}`);
+        this.done(`Album «${set.name}» vollständig! ${r.text}${r.crew ? ' – sie wartet in der Hafenkneipe' : ''}`, 'elite', 'spark');
         return;
       }
       case 'dismiss': p.crew = p.crew.filter((x) => x !== k); this.done('Abschied am Steg – man sieht sich in der Kneipe', 'close', 'none'); return;
@@ -450,7 +500,7 @@ export class Menu {
     (this.root.querySelector('#mMe') as HTMLElement).innerHTML = `<div class="me-lv"><b>${p.level}</b><small>Stufe</small></div>
       <div class="me-t"><b>${SHIPS[p.ship].name}</b><span class="me-xp"><i style="width:${Math.min(100, (p.xp / need) * 100)}%"></i></span><small>${fmt(p.xp)} / ${fmt(need)} EP</small></div>`;
     const view = { kapitaen: () => this.vKapitaen(), auftraege: () => this.vAuftraege(), laderaum: () => this.vLaderaum(), werft: () => this.vWerft(), waffen: () => this.vWaffen(), labor: () => this.vLabor(),
-      crew: () => this.vCrew(), gilde: () => this.vGilde(), bestiarium: () => this.vBestiarium(), karte: () => this.vKarte() }[this.tab];
+      crew: () => this.vCrew(), gilde: () => this.vGilde(), bestiarium: () => this.vBestiarium(), karte: () => this.vKarte(), sammlung: () => this.vSammlung(), events: () => this.vEvents() }[this.tab];
     const harborBanner = !this.d.inHarbor() && ['werft', 'waffen', 'labor', 'crew'].includes(this.tab)
       ? `<div class="banner sea"><span>Du bist auf See. Ausbauen, Forschen, Herstellen und Anheuern geht nur ${zone().harbor ? 'im Hafen von Ankerstadt' : `am ${zone().port}`}.</span><button class="btn-brass" data-act="harbor">${zone().harbor ? 'Kurs auf Ankerstadt' : 'Kurs auf den Ankerplatz'}</button></div>` : '';
     this.body.innerHTML = `<div class="m-view">${harborBanner}${view()}</div>`;
@@ -484,7 +534,7 @@ export class Menu {
     const slot = this.body.querySelector('.prev-slot') as HTMLElement | null;
     if (!slot) { this.preview.hide(); return; }
     const key = slot.dataset.ship as ShipKey;
-    const ok = this.preview.show(slot, key, SAILS[this.p.sail], key === 'irrlicht' ? 1 : 0);
+    const ok = this.preview.show(slot, key, SAILS[this.p.sail], GHOSTS.has(key) ? 1 : 0);
     if (!ok) slot.classList.remove('live');
   }
 
@@ -513,7 +563,7 @@ export class Menu {
 
   private head(title: string, lead: string) { return `<div class="v-head"><h3>${title}</h3><p>${lead}</p></div>`; }
   private banner(kind: string, title: string, lead: string, extra = '') {
-    return `<header class="vban ban-${kind}"><div class="vban-t"><span class="kicker">Logbuch · ${TABS.find((t) => t.id === kind)?.name ?? ''}</span><h3>${title}</h3><p>${lead}</p>${extra}</div><div class="vban-art">${bannerArt(kind)}</div></header>`;
+    return `<header class="vban ban-${kind}"><div class="vban-t"><span class="kicker">Logbuch · ${TABS.find((t) => t.id === kind)?.name ?? ''}</span><h3>${title}</h3><p>${lead}</p>${extra}</div><div class="vban-art">${bannerArt(kind) || bannerArt2(kind)}</div></header>`;
   }
 
   // --- Kapitän ---------------------------------------------------------------
@@ -522,7 +572,7 @@ export class Menu {
     const need = xpNext(p.level), k = p.xp / need;
     const C = 2 * Math.PI * 52;
     const g = this.guildInfo();
-    const kills = p.kills.jelly + p.kills.serpent + p.kills.raider;
+    const kills = Object.values(p.kills).reduce((a, n) => a + n, 0) + (p.stats.ghosts ?? 0);
     const acc = p.stats.shotsFired ? Math.round((p.stats.hits / p.stats.shotsFired) * 100) : 0;
     const bar = (label: string, val: string, frac: number, hint: string) =>
       `<div class="stat"><div class="stat-t"><span>${label}</span><b>${val}</b></div><div class="stat-b"><i style="width:${Math.min(100, frac * 100)}%"></i></div><small>${hint}</small></div>`;
@@ -531,7 +581,7 @@ export class Menu {
     return `
       <section class="hero">
         <div class="hero-ship card">
-          <div class="hero-sky ${p.ship === 'irrlicht' ? 'night' : ''}"><i class="sun"></i><i class="cloud c1"></i><i class="cloud c2"></i></div>
+          <div class="hero-sky ${GHOSTS.has(p.ship) ? 'night' : ''}"><i class="sun"></i><i class="cloud c1"></i><i class="cloud c2"></i></div>
           <div class="prev-slot" data-ship="${p.ship}">${shipProfile(p.ship, SAILS[p.sail])}</div>
           <div class="hero-cap">
             <span class="kicker">${ship.name} · ${ship.role}</span>
@@ -623,12 +673,16 @@ export class Menu {
       ]],
       ['Rohstoffe', RES_ORDER.map((r) => ({ k: r, name: RES[r].name, n: fmt(p.res[r]), icon: iconRes(r), desc: RES[r].desc, from: RES[r].from, use: uses(r), rar: r === 'algen' ? 'uncommon' : ['perlmutt', 'kupfer', 'salpeter'].includes(r) ? 'rare' : 'common' }))],
       ['Munition', AMMO_ORDER.map((a) => ({ k: `ammo-${a}`, name: AMMO_DEFS[a].name, n: a === 'iron' ? '∞' : fmt(p.ammo[a]), icon: iconAmmo(a), desc: `${AMMO_DEFS[a].desc}`, from: a === 'iron' ? 'Immer an Bord' : 'Labor, Beute', use: AMMO_DEFS[a].effect, dim: !p.research[a], rar: a === 'iron' ? 'common' : a === 'fire' ? 'uncommon' : 'rare' }))],
-      ['Trophäen', Object.entries(TROPHIES).map(([k, t]) => ({ k, name: t.name, n: fmt(p.trophies[k] ?? 0), icon: iconTrophy(k), desc: t.desc, from: k === 'nebelmarke' ? 'Nebelfahrer (nachts)' : k === 'rostzahnsaebel' ? 'Kapitän Rostzahn (bei den Ruinen)' : k === 'bosskrone' ? 'Bosse der fernen Gewässer' : 'Seltene Beute, Elite-Gegner', use: k === 'nebelmarke' ? '10 Stück rufen das Irrlicht' : 'Sammlung', dim: !(p.trophies[k] > 0), rar: k === 'nebelmarke' || k === 'rostzahnsaebel' || k === 'bosskrone' ? 'legend' : 'epic' }))],
+      ['Bomben', BOMB_ORDER.map((b) => ({ k: `bomb-${b}`, name: BOMB_DEFS[b].name, n: fmt(p.bombs[b]), icon: iconBomb(b), desc: BOMB_DEFS[b].desc, from: 'Labor (Mörser)', use: `Mörser · Taste ${['7', '8', '9', '0'][BOMB_ORDER.indexOf(b)]}, werfen mit G`, dim: !p.bombResearch[b], rar: b === 'splitter' ? 'uncommon' : 'rare' }))],
+      ['Trophäen', Object.values(ITEMS).filter((it) => it.group !== 'relikte').map((it) => ({ k: it.id, name: it.name, n: fmt(p.trophies[it.id] ?? 0), icon: iconTrophy(it.id), desc: it.desc, from: it.from,
+        use: it.id === 'nebelmarke' ? '10 rufen das Irrlicht · 100 gesammelt: Nebelgaleone · 1000: Nebelkaiserin' : it.id === 'kalmartinte' ? '5 Fässer: Kalmarjäger · Album' : it.id === 'bosskrone' ? '3 für den Glimmerklipper · Album' : 'Album, Medaillen',
+        dim: !(count(p, it.id) > 0), rar: it.group === 'legenden' || it.group === 'kronen' ? 'legend' : it.group === 'schiller' ? 'epic' : 'rare' }))],
+      ['Relikte', Object.values(ITEMS).filter((it) => it.group === 'relikte').map((it) => ({ k: it.id, name: it.name, n: fmt(count(p, it.id)), icon: iconTrophy(it.id), desc: it.desc, from: it.from, use: 'Album «Relikte der Alten Welt»', dim: !(count(p, it.id) > 0), rar: 'epic' }))],
     ];
     const all = groups.flatMap(([, l]) => l);
     const sel = all.find((x) => x.k === this.sel) ?? all[0];
     const worth = RES_ORDER.reduce((a, r) => a + p.res[r], 0);
-    return `${this.banner('laderaum', 'Laderaum', 'Alles, was du erbeutet hast. Tippe auf einen Gegenstand für Details.', `<div class="vban-chips"><span class="badge">${worth} Rohstoffe</span><span class="badge">${Object.values(p.trophies).reduce((a, n) => a + n, 0)} Trophäen</span></div>`)}
+    return `${this.banner('laderaum', 'Laderaum', 'Alles, was du erbeutet hast. Tippe auf einen Gegenstand für Details.', `<div class="vban-chips"><span class="badge">${worth} Rohstoffe</span><span class="badge">${Object.values(p.trophies).reduce((a, n) => a + n, 0)} Trophäen</span><span class="badge">${BOMB_ORDER.reduce((a, b) => a + p.bombs[b], 0)} Bomben</span></div>`)}
       <div class="hold">
         <div class="hold-grid">${groups.map(([title, list]) => `<h4>${title}</h4><div class="slots">${list.map((it) =>
           `<button class="islot r-${it.rar} ${it.k === sel.k ? 'sel' : ''} ${it.dim ? 'dim' : ''}" data-act="item" data-k="${it.k}" title="${it.name} · ${RARITY[it.rar][1]}">${it.icon}<span class="in">${it.n}</span><span class="nm">${it.name}</span></button>`).join('')}</div>`).join('')}</div>
@@ -638,7 +692,7 @@ export class Menu {
           <h3>${sel.name}</h3><p class="hd-n">${sel.n} an Bord</p>
           <p>${sel.desc}</p>
           <dl><dt>Fundort</dt><dd>${sel.from}</dd><dt>Verwendung</dt><dd>${sel.use || '–'}</dd></dl>
-          ${CHEM[sel.k] ? `<div class="chem"><span>Chemie</span><b>${CHEM[sel.k][0]}</b><p>${CHEM[sel.k][1]}</p></div>` : ''}
+          ${CHEM[sel.k] ? `<div class="chem"><span>Chemie</span><b>${CHEM[sel.k][0]}</b><p>${CHEM[sel.k][1]}</p></div>` : sel.k.startsWith('bomb-') ? `<div class="chem"><span>Chemie</span><b>${BOMB_DEFS[sel.k.slice(5) as BombKey].formula}</b><p>${BOMB_DEFS[sel.k.slice(5) as BombKey].why}</p></div>` : ITEMS[sel.k]?.science ? `<div class="chem"><span>Wissenschaft</span><p>${ITEMS[sel.k].science}</p></div>` : ''}
         </aside>
       </div>`;
   }
@@ -670,16 +724,22 @@ export class Menu {
       <div class="grid fleet">${SHIP_ORDER.map((k) => {
         const s = SHIPS[k], own = p.ships.includes(k), active = p.ship === k, picked = this.pickedShip() === k;
         const tag = s.retired ? '<span class="badge">Erinnerung</span>' : active ? '<span class="badge on">Aktiv</span>' : own ? '<span class="badge">Im Hafen</span>'
-          : k === 'irrlicht' ? `<span class="badge event">${p.trophies.nebelmarke ?? 0}/10 Marken</span>` : s.event ? '<span class="badge event">Event</span>' : p.level < s.level ? `<span class="badge lock">Ab Stufe ${s.level}</span>` : this.canShip(s) ? '<span class="badge gold">Kaufbar</span>' : '<span class="badge lock">Zu teuer</span>';
-        return `<button class="ship card ${active ? 'active' : ''} ${picked ? 'picked' : ''} ${k === 'irrlicht' ? 'ghost' : ''}" data-act="pick" data-k="${k}">
+          : k === 'irrlicht' ? `<span class="badge event">${p.trophies.nebelmarke ?? 0}/10 Marken</span>`
+          : s.need && count(p, s.need.item) < s.need.n ? `<span class="badge event">${fmt(count(p, s.need.item))}/${fmt(s.need.n)} Marken</span>`
+          : s.album ? '<span class="badge event">Album</span>'
+          : s.trophies && !Object.entries(s.trophies).every(([t, n]) => (p.trophies[t] ?? 0) >= n) && s.event ? `<span class="badge event">${Object.entries(s.trophies).map(([t, n]) => `${p.trophies[t] ?? 0}/${n}`).join(' ')} ${ITEMS[Object.keys(s.trophies)[0]]?.name ?? ''}</span>`
+          : p.level < s.level ? `<span class="badge lock">Ab Stufe ${s.level}</span>` : this.canShip(s) ? '<span class="badge gold">Kaufbar</span>' : '<span class="badge lock">Zu teuer</span>';
+        const rare = s.need || s.album || s.event ? (GHOSTS.has(k) ? 'ghost' : s.album ? 'shinyship' : 'eventship') : '';
+        return `<button class="ship card ${active ? 'active' : ''} ${picked ? 'picked' : ''} ${rare}" data-act="pick" data-k="${k}">
           <div class="ship-art" data-thumb="${k}">${shipProfile(k, SAILS[p.sail], own || active || !!s.event)}</div>
           <span class="ship-row"><b>${s.name}</b>${tag}</span><span class="role">${s.role}</span></button>`;
       }).join('')}</div>
-      ${this.head('Segel', 'Kosmetik für dein Schiff – reine Optik, bezahlt mit Glimmer.')}
+      ${this.head('Segel', 'Kosmetik für dein Schiff – reine Optik, bezahlt mit Glimmer. Die besonderen Segel gibt es nur für volle Album-Sets.')}
       <div class="grid sails">${Object.entries(SAILS).map(([k, s]) => {
         const own = p.sails.includes(k), active = p.sail === k;
-        return `<div class="sail card ${active ? 'active' : ''}"><div class="sail-sw" style="background:linear-gradient(180deg, ${s.top}, ${s.bottom})"><i style="background:${s.stripe}"></i></div>
+        return `<div class="sail card ${active ? 'active' : ''} ${s.reward ? 'reward' : ''} ${s.reward && !own ? 'locked' : ''}"><div class="sail-sw" style="background:linear-gradient(180deg, ${s.top}, ${s.bottom})"><i style="background:${s.stripe}"></i></div>
           <h4>${s.name}</h4>${active ? '<span class="badge on">Gesetzt</span>' : own ? `<button class="btn-ghost" data-act="usesail" data-k="${k}">Setzen</button>`
+          : s.reward ? `<span class="badge event" title="Belohnung für das vollständige Album">Album: ${s.reward}</span>`
           : `${this.costChips(s.cost)}<button class="btn-brass" data-act="buysail" data-k="${k}" ${this.can(s.cost) && this.d.inHarbor() ? '' : 'disabled'}>Kaufen</button>`}</div>`;
       }).join('')}</div>`;
   }
@@ -698,24 +758,30 @@ export class Menu {
       action = n >= 10 ? `<button class="btn-brass ghostbtn" data-act="ghostship" data-k="irrlicht" ${this.harborLock()}>Mit 10 Nebelmarken herbeirufen</button>`
         : `<span class="badge event big">${n} / 10 Nebelmarken</span><span class="tagline">Der Nebelfahrer taucht nachts auf. Versenke ihn!</span>`;
     }
-    else if (s.event) action = `<span class="badge event big">Nur aus dem Event «${s.event}»</span>`;
+    else if (s.album) action = `<span class="badge event big">Belohnung: Album «${SETS.find((x) => x.id === s.album)?.name}»</span><button class="btn-ghost" data-act="gotab" data-k="sammlung">Zum Album</button>`;
+    else if (s.need && count(p, s.need.item) < s.need.n) {
+      const n = count(p, s.need.item);
+      action = `<div class="need-bar"><span><i style="width:${Math.min(100, (n / s.need.n) * 100)}%"></i></span><b>${fmt(n)} / ${fmt(s.need.n)} ${ITEMS[s.need.item]?.name ?? s.need.item}n gesammelt</b></div>
+        <span class="tagline">Gezählt wird alles, was du je gesammelt hast – auch Marken, die du schon fürs Irrlicht ausgegeben hast. Der Nebelfahrer kommt nachts und während der Nebelnacht.</span>`;
+    }
     else if (p.level < s.level) action = `<span class="badge lock big">Ab Stufe ${s.level} · du bist Stufe ${p.level}</span>`;
-    else action = `${this.costChips(s.cost)}${this.trophyChips(s.trophies)}<button class="btn-brass" data-act="buyship" data-k="${k}" ${this.canShip(s) && this.d.inHarbor() ? '' : 'disabled'}>Kaufen</button>`;
-    if (s.trophies && !own && p.level >= s.level) action += `<span class="tagline">Herrscherkronen erbeutest du von den Bossen in Leuchtalgen-Meer, Rostsee und Schwefelgraben.</span>`;
+    else action = `${this.costChips(s.cost)}${this.trophyChips(s.trophies)}<button class="btn-brass" data-act="buyship" data-k="${k}" ${this.canShip(s) && this.d.inHarbor() ? '' : 'disabled'}>${s.need ? 'Rufen' : 'Kaufen'}</button>`;
+    if (s.trophies?.bosskrone && !own && p.level >= s.level) action += `<span class="tagline">Herrscherkronen erbeutest du von den Bossen in Leuchtalgen-Meer, Rostsee und Schwefelgraben.</span>`;
+    if (s.trophies?.kalmartinte && !own) action += `<span class="tagline">Kalmartinte bekommst du nur vom Tiefenkalmar – er taucht täglich um ${this.localHour(18)} und ${this.localHour(20)} Uhr auf.</span>`;
     const row = (label: string, v: number, c: number, max: number, show: string, inv = false) => {
       const diff = inv ? c - v : v - c;
       return `<li><span>${label}</span><div class="cbar"><i style="width:${Math.min(100, (v / max) * 100)}%"></i><em style="left:${Math.min(100, (c / max) * 100)}%"></em></div><b>${show}</b>${!active && diff ? `<small class="${diff > 0 ? 'up' : 'dn'}">${diff > 0 ? '▲' : '▼'}</small>` : '<small></small>'}</li>`;
     };
-    return `<div class="showcase card ${k === 'irrlicht' ? 'ghost' : ''}">
+    return `<div class="showcase card ${GHOSTS.has(k) ? 'ghost' : s.album ? 'shinyship' : ''}">
       <div class="sc-stage"><div class="prev-slot" data-ship="${k}">${shipProfile(k, SAILS[p.sail], true)}</div><span class="hero-hint">Ziehen zum Drehen</span></div>
       <div class="sc-info">
         <span class="kicker">${s.role}</span><h3>${s.name}</h3><p class="desc">${s.desc}</p>
         <ul class="cmp-list">
-          ${row('Rumpf', s.hp, cur.hp, 3600, fmt(s.hp))}
+          ${row('Rumpf', s.hp, cur.hp, 7000, fmt(s.hp))}
           ${row('Tempo', s.speed, cur.speed, 24, `${s.speed} kn`)}
-          ${row('Feuerkraft', s.dmg, cur.dmg, 1.6, `×${s.dmg}`)}
-          ${row('Panzerung', s.armor, cur.armor, 0.25, `${Math.round(s.armor * 100)} %`)}
-          ${row('Kojen', s.slots, cur.slots, 7, String(s.slots))}
+          ${row('Feuerkraft', s.dmg, cur.dmg, 2.2, `×${s.dmg}`)}
+          ${row('Panzerung', s.armor, cur.armor, 0.3, `${Math.round(s.armor * 100)} %`)}
+          ${row('Kojen', s.slots, cur.slots, 8, String(s.slots))}
         </ul>
         <div class="sc-act">${action}</div>
       </div>
@@ -751,7 +817,7 @@ export class Menu {
       <rect x="150" y="40" width="22" height="68" rx="8" fill="#dff8ff22" stroke="#e8f8ff" stroke-width="2.5"/><rect x="152" y="70" width="18" height="36" rx="6" fill="url(#lb3)"/><rect x="180" y="50" width="18" height="58" rx="7" fill="#dff8ff22" stroke="#e8f8ff" stroke-width="2.5"/><rect x="182" y="84" width="14" height="22" rx="5" fill="url(#lb1)"/>
       <circle cx="104" cy="54" r="3" fill="#ffd27a" class="bub"/><circle cx="48" cy="70" r="2.5" fill="#9fffb0" class="bub b2"/><circle cx="160" cy="62" r="2.5" fill="#bfe8ff" class="bub b3"/></svg>`;
     return `<div class="lab-head card">${flasks}<div><h3>Prof. Qs Labor</h3><p>Aus Rohstoffen wird Munition. Jede Kugel hat ihre Chemie – wer will, liest nach, warum sie wirkt.</p>
-      <p class="hint-s">Pro Herstellung entstehen ${craftBatch(p, 'fire')} Kugeln${p.crew.includes('lina') ? ' (Dr. Kolben hilft mit)' : ''}.</p></div></div>
+      <p class="hint-s">Pro Herstellung entstehen ${craftBatch(p, 'fire')} Kugeln${p.crew.includes('lina') ? ' (Dr. Kolben hilft mit)' : ''}${p.crew.includes('selma') ? ' – Selma zaubert eine dazu' : ''}.</p></div></div>
       <div class="grid ammo-grid">${AMMO_ORDER.map((k) => {
         const d = AMMO_DEFS[k], done = p.research[k];
         const rc = researchCost(p, k), lv = d.research.level ?? 1, lvOk = p.level >= lv;
@@ -766,31 +832,66 @@ export class Menu {
           <details><summary>Warum funktioniert das?</summary><p>${d.why}</p></details>
           <div class="ammo-act">${act}</div></div>`;
       }).join('')}
-        <div class="ammo card undone soon"><div class="ammo-top"><div class="ammo-ic">${iconAmmo('iron')}</div><div><h4>Rauch- & Leuchtkugel</h4><p class="eff">Tarnen und Aufdecken</p></div></div>
-          <p>Aerosole und Chemolumineszenz – kommen mit den nächsten Zonen.</p><div class="ammo-act"><span class="badge lock">Bald</span></div></div>
-      </div>`;
+      </div>
+      ${this.head('Mörser', p.level >= MORTAR_LEVEL ? 'Bomben fliegen im hohen Bogen und treffen alles im Umkreis. Werfen mit G, wählen mit 7 bis 0 – Ziel ist der nächste Gegner vor dir.' : `Ab Stufe ${MORTAR_LEVEL} baut dir die Werft einen Mörser an Deck.`)}
+      <div class="grid ammo-grid bombs">${BOMB_ORDER.map((k, i) => {
+        const d = BOMB_DEFS[k], done = p.bombResearch[k], rc = bombResearchCost(p, k), lv = Math.max(MORTAR_LEVEL, d.research.level ?? 1), lvOk = p.level >= lv;
+        const act = done ? `${this.costChips(d.recipe)}<button class="btn-brass" data-act="bcraft" data-k="${k}" ${this.can(d.recipe) && this.d.inHarbor() && lvOk ? '' : 'disabled'}>${bombBatch(p, k)} füllen</button>`
+          : !lvOk ? `<span class="badge lock">Ab Stufe ${lv}</span>`
+          : `${this.costChips(rc)}<button class="btn-brass" data-act="bresearch" data-k="${k}" ${this.can(rc) && this.d.inHarbor() ? '' : 'disabled'}>Erforschen</button>`;
+        return `<div class="ammo bomb card ${done && lvOk ? '' : 'undone'}" style="--bc:${d.color}">
+          <div class="ammo-top"><div class="ammo-ic">${iconBomb(k)}</div><div><h4>${d.name}</h4><p class="eff">${d.effect} · ${d.radius} m</p><p class="own">${fmt(p.bombs[k])} an Bord · Taste ${['7', '8', '9', '0'][i]}</p></div></div>
+          <p>${d.desc}</p>
+          <div class="formula">${d.formula}</div>
+          <details><summary>Warum funktioniert das?</summary><p>${d.why}</p></details>
+          <div class="ammo-act">${act}</div></div>`;
+      }).join('')}</div>`;
   }
 
   // --- Crew -----------------------------------------------------------------------
+  /** freigeschaltet? (legendäre Crew braucht ein Album oder Sammelstücke) */
+  private crewOpen(c: CrewDef) {
+    const u = c.unlock;
+    if (u?.album && !setClaimed(this.p, u.album as ItemGroup)) return false;
+    if (u?.item && count(this.p, u.item) < (u.n ?? 1)) return false;
+    return this.p.level >= (c.level ?? 1);
+  }
+  /** Album-Crew kommt umsonst (sie ist die Belohnung) */
+  private crewCost(c: CrewDef): Cost { return c.unlock?.album ? {} : { gold: c.cost, ...(c.glimmer ? { glimmer: c.glimmer } : {}) }; }
+  private mateCard(c: CrewDef, hired: boolean) {
+    const p = this.p, rar = c.rarity ?? 'gewöhnlich', cls = RAR_CLS[rar];
+    const head = `${portrait(c.seed, c.role, rar)}<div><span class="rar-chip r-${cls}" style="--rc:${RAR_COL[rar]}">${rar}</span><h4>${c.name} <span>«${c.nick}»</span></h4><p class="role">${c.role}</p><p class="bonus">${c.bonus}</p><p class="quote">«${c.quote}»</p>`;
+    if (hired) return `<div class="mate card hired m-${cls}">${head}<button class="btn-ghost" data-act="dismiss" data-k="${c.id}">Entlassen</button></div></div>`;
+    const u = c.unlock, lvOk = p.level >= (c.level ?? 1);
+    let foot: string;
+    if (u && !this.crewOpen(c) && (u.album ? !setClaimed(p, u.album as ItemGroup) : count(p, u.item!) < (u.n ?? 1))) {
+      const have = u.item ? count(p, u.item) : SETS.find((x) => x.id === u.album) ? itemsOf(u.album as ItemGroup).filter((it) => count(p, it.id) > 0).length : 0;
+      const need = u.item ? (u.n ?? 1) : itemsOf(u.album as ItemGroup).length;
+      foot = `<div class="unlock"><small>Freischalten: ${u.text}</small><div class="need-bar"><span><i style="width:${Math.min(100, (have / need) * 100)}%"></i></span><b>${fmt(Math.min(have, need))} / ${fmt(need)}</b></div></div>`;
+    } else if (!lvOk) foot = `<span class="badge lock">Ab Stufe ${c.level}</span>`;
+    else {
+      const cost = this.crewCost(c), slotsFull = p.crew.length >= crewSlots(p);
+      const ok = !slotsFull && this.can(cost) && this.d.inHarbor();
+      foot = `<div class="mate-buy">${Object.keys(cost).length ? this.costChips(cost) : '<span class="badge on">Album-Belohnung · gratis</span>'}<button class="btn-brass" data-act="hire" data-k="${c.id}" ${ok ? '' : 'disabled'} ${slotsFull ? 'title="Keine freie Koje"' : ''}>Anheuern</button></div>`;
+    }
+    return `<div class="mate card m-${cls} ${u && !this.crewOpen(c) ? 'sealed' : ''}">${head}${foot}</div></div>`;
+  }
   private vCrew() {
     const p = this.p, slots = crewSlots(p);
     const hired = p.crew.map((id) => CREW.find((c) => c.id === id)!).filter(Boolean);
     const free = CREW.filter((c) => !p.crew.includes(c.id));
+    const byRar = (r: Rarity) => free.filter((c) => (c.rarity ?? 'gewöhnlich') === r);
+    const RAR_TXT: Record<Rarity, string> = { 'gewöhnlich': 'Matrosen am Tresen – bezahlbar und zuverlässig.', selten: 'Fachleute mit Erfahrung. Sie kommen erst, wenn du dir einen Namen gemacht hast.', episch: 'Gesuchte Spezialisten – kosten Gold und Glimmer.', 'legendär': 'Man kann sie nicht kaufen. Man muss sie beeindrucken.' };
     return `${this.banner('crew', 'Deine Crew', `${hired.length} von ${slots} Kojen besetzt – grössere Schiffe haben mehr Platz.`, `<div class="vban-chips">${Array.from({ length: slots }, (_, i) => `<i class="bunk ${i < hired.length ? 'on' : ''}"></i>`).join('')}</div>`)}
-      <div class="grid crew-grid">${hired.map((c) => `<div class="mate card hired">
-          ${portrait(c.seed, c.role)}<div><h4>${c.name} <span>«${c.nick}»</span></h4><p class="role">${c.role}</p><p class="bonus">${c.bonus}</p><p class="quote">«${c.quote}»</p>
-          <button class="btn-ghost" data-act="dismiss" data-k="${c.id}">Entlassen</button></div></div>`).join('')}
+      <div class="grid crew-grid">${hired.map((c) => this.mateCard(c, true)).join('')}
         ${Array.from({ length: Math.max(0, slots - hired.length) }, () => `<div class="mate card empty"><div class="empty-port">+</div><div><h4>Freie Koje</h4><p>Heuere in der Kneipe jemanden an.</p></div></div>`).join('')}
       </div>
       <div class="tavern card">
         <div class="tav-sign"><svg viewBox="0 0 64 64"><path d="M14 10 H50 M18 10 V20 M46 10 V20" stroke="#d6b26a" stroke-width="3"/><rect x="10" y="20" width="44" height="30" rx="5" fill="#5a3a24" stroke="#d6b26a" stroke-width="2.5"/><path d="M32 26 V42 M24 30 H40 M22 38 Q32 48 42 38" stroke="#e8c878" stroke-width="2.5" fill="none" stroke-linecap="round"/></svg></div>
-        <div><h3>Hafenkneipe «Zum rostigen Anker»</h3><p>Wer hier sitzt, sucht eine Koje. Jede Person bringt einen eigenen Bonus mit.</p></div>
+        <div><h3>Hafenkneipe «Zum rostigen Anker»</h3><p>Wer hier sitzt, sucht eine Koje. Jede Person bringt einen eigenen Bonus mit – je seltener, desto stärker.</p></div>
       </div>
-      <div class="grid crew-grid">${free.map((c) => {
-        const ok = p.gold >= c.cost && hired.length < slots && this.d.inHarbor();
-        return `<div class="mate card">${portrait(c.seed, c.role)}<div><h4>${c.name} <span>«${c.nick}»</span></h4><p class="role">${c.role}</p><p class="bonus">${c.bonus}</p><p class="quote">«${c.quote}»</p>
-          <div class="mate-buy">${this.costChips({ gold: c.cost })}<button class="btn-brass" data-act="hire" data-k="${c.id}" ${ok ? '' : 'disabled'} ${hired.length >= slots ? 'title="Keine freie Koje"' : ''}>Anheuern</button></div></div></div>`;
-      }).join('')}</div>`;
+      ${RAR_ORDER.filter((r) => byRar(r).length).map((r) => `<h4 class="sub rar-h" style="--rc:${RAR_COL[r]}"><span>${r}</span><small>${RAR_TXT[r]}</small></h4>
+        <div class="grid crew-grid">${byRar(r).map((c) => this.mateCard(c, false)).join('')}</div>`).join('')}`;
   }
 
   // --- Gilde --------------------------------------------------------------------
@@ -841,8 +942,8 @@ export class Menu {
   // --- Bestiarium ------------------------------------------------------------------
   private vBestiarium() {
     const p = this.p;
-    const known = BEASTS.filter((b) => p.kills[b.kind as 'jelly'] > 0).length + ((p.stats.ghosts ?? 0) > 0 ? 1 : 0);
-    return `${this.banner('bestiarium', 'Bestiarium', 'Je öfter du ein Wesen besiegst, desto mehr verrät es. Ab 10 Siegen kennst du es so gut, dass du +5 % Schaden machst.', `<div class="vban-chips"><span class="badge">${known} von ${BEASTS.length + LOCKED_BEASTS.length + 1} Wesen entdeckt</span></div>`)}
+    const known = BEASTS.filter((b) => p.kills[b.kind as 'jelly'] > 0).length + ((p.stats.ghosts ?? 0) > 0 ? 1 : 0) + (p.kills.kraken > 0 ? 1 : 0);
+    return `${this.banner('bestiarium', 'Bestiarium', 'Je öfter du ein Wesen besiegst, desto mehr verrät es. Ab 10 Siegen kennst du es so gut, dass du +5 % Schaden machst.', `<div class="vban-chips"><span class="badge">${known} von ${BEASTS.length + 2} Wesen entdeckt</span><span class="badge">${Object.values(LEGENDS).filter((l) => count(p, l.trophy) > 0).length} von 4 Legenden</span></div>`)}
       <div class="grid beasts">${BEASTS.map((b) => {
         const n = p.kills[b.kind as 'jelly'], tier = bestiaryTier(n);
         const row = (need: number, label: string, text: string) => `<li class="${tier >= need ? 'open' : ''}"><span>${label}</span><p>${tier >= need ? text : `Nach ${[0, 1, 5, 10][need]} Sieg${need > 1 ? 'en' : ''} sichtbar`}</p></li>`;
@@ -856,8 +957,17 @@ export class Menu {
         </div>`;
       }).join('')}
       ${this.ghostCard()}
-      ${LOCKED_BEASTS.map((b) => `<div class="beast card locked"><div class="beast-art">${monster(b.kind, true)}</div><div class="beast-top"><h4>???</h4></div><p class="role">${b.zone}</p><p class="hint-s">Noch nicht entdeckt.</p></div>`).join('')}
-      </div>`;
+      ${this.krakenCard()}
+      </div>
+      ${this.head('Legenden der Tiefe', 'In den äusseren Ringen jedes Seegebiets lebt eine Legende – immer nur eine zur selben Zeit. Wenn sie auftaucht, hört man es im Hafen.')}
+      <div class="grid legends">${Object.values(LEGENDS).map((l) => {
+        const n = count(p, l.trophy), zn = WORLD_ZONES[l.zone as 'bucht'];
+        return `<div class="legend card ${n ? '' : 'unknown'}" style="--lg:${l.glow}">
+          <div class="leg-ic">${iconTrophy(l.trophy)}</div>
+          <div><span class="kicker">${zn?.name ?? l.zone} · äussere Ringe</span><h4>${n ? l.name : '???'}</h4>
+          <p>${n ? l.lore : 'Fischer erzählen von einem leuchtenden Schatten weit draussen. Niemand hat ihn je nah gesehen.'}</p>
+          <span class="badge ${n ? 'on' : 'lock'}">${n ? `${n}× besiegt` : 'Noch nie besiegt'}</span></div></div>`;
+      }).join('')}</div>`;
   }
 
   /** Nebelfahrer im Bestiarium: Wissen wächst mit jedem versenkten Geisterschiff */
@@ -875,15 +985,28 @@ export class Menu {
     </div>`;
   }
 
+  /** Tiefenkalmar: Weltboss aus dem Event */
+  private krakenCard() {
+    const p = this.p, n = p.kills.kraken ?? 0;
+    return `<div class="beast card ${n ? 'krakenb' : 'locked'}">
+      <div class="beast-art">${monster('kraken', n === 0)}</div>
+      <div class="beast-top"><h4>${n ? 'Tiefenkalmar' : '???'}</h4><span class="badge event">${n} besiegt</span></div>
+      <p class="role">Stufe 14 · Weltboss · Event täglich ${this.localHour(18)} und ${this.localHour(20)} Uhr</p>
+      <ul class="lore"><li class="${n ? 'open' : ''}"><span>Verhalten</span><p>${n ? 'Taucht nur während seines Events auf. Spuckt Tinte (bremst und blendet) und schlägt mit acht Armen auf alles in seiner Nähe. Allein kaum zu schaffen – ruft Freunde.' : 'Nach dem ersten Sieg sichtbar'}</p></li>
+        <li class="${n ? 'open' : ''}"><span>Wissenschaft</span><p>${n ? 'Riesenkalmare haben die grössten Augen im Tierreich – bis 27 cm. Ihr Blut ist blau: Hämocyanin transportiert Sauerstoff mit Kupfer statt Eisen.' : 'Nach dem ersten Sieg sichtbar'}</p></li></ul>
+      <span class="badge">Kalmartinte: ${count(p, 'kalmartinte')} gesammelt</span>
+    </div>`;
+  }
+  /** Uhrzeit (lokal) eines UTC-Zeitpunkts heute */
+  private localHour(utcHour: number) {
+    const d = new Date(); d.setUTCHours(utcHour, 0, 0, 0);
+    return d.toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
+  }
+
   // --- Seekarte & Events -----------------------------------------------------------
   private vKarte() {
-    const p = this.p;
-    const now = new Date();
-    const next = new Date(now);
-    next.setDate(now.getDate() + ((6 - now.getDay() + 7) % 7 || 7));
-    next.setHours(20, 0, 0, 0);
-    const ms = next.getTime() - now.getTime();
-    const dd = Math.floor(ms / 864e5), hh = Math.floor((ms % 864e5) / 36e5);
+    const p = this.p, now = Date.now();
+    const cur = activeEvents(now).filter((r) => r.def.id !== 'flutfest')[0], nx = upcomingEvents(now, 2).find((r) => r.start > now)!;
     return `${this.banner('karte', 'Seekarte', 'Die Welt nach der Grossen Flut. Neue Zonen öffnen sich mit deiner Stufe und den nächsten Meilensteinen.')}
       <div class="wchart card">${worldChart(ZONES.map((z) => ({ ...z, open: z.id !== 'abgrund' && p.level >= z.level })))}</div>
       <div class="grid zones">${ZONES.map((z) => {
@@ -900,13 +1023,105 @@ export class Menu {
           <dl><dt>PvP</dt><dd>${z.pvp}</dd><dt>Gegner</dt><dd>${z.foes}</dd><dt>Chemie</dt><dd>${z.chem}</dd></dl>
           <div class="zone-act">${act}</div></div>`;
       }).join('')}</div>
-      ${this.head('Events', 'Zeitlich begrenzt – wer dabei ist, bekommt Seltenes.')}
-      <div class="evcard card">
-        <div class="event-art" data-thumb="irrlicht">${shipProfile('irrlicht', SAILS.klassisch, true)}</div>
-        <div><span class="kicker">Jede Nacht · seltene Begegnung</span><h3>Der Nebelfahrer</h3>
-          <p>In manchen Nächten gleitet ein Geisterschiff durch die Bucht – golden umrandete Elite-Gegner sind dann auch häufiger. Wer den <b>Nebelfahrer</b> versenkt, sammelt Nebelmarken. Zehn davon rufen das <b>Irrlicht</b> an deinen Steg. Du hast <b>${p.trophies.nebelmarke ?? 0} / 10</b>.</p>
-          <div class="countdown"><span><b>${dd}</b>Tage</span><span><b>${hh}</b>Std.</span><span class="ev-when">Samstag, 20:00</span></div>
-          <p class="sample-note">Das grosse Nebelnacht-Event für alle Spieler kommt mit dem Mehrspieler. Die Uhr zeigt, wann es bei dir Samstagabend wäre.</p></div>
+      <button class="evlink card" data-act="gotab" data-k="events" style="--ec:${(cur ?? nx).def.color}">
+        <span class="ev-ic">${iconEvent((cur ?? nx).def.id, (cur ?? nx).def.color)}</span>
+        <span><span class="kicker">${cur ? `Jetzt · noch ${fmtLeft(cur.end - now)}` : `Nächstes Event in ${fmtLeft(nx.start - now)}`}</span><b>${(cur ?? nx).def.name}</b><small>${(cur ?? nx).def.short}</small></span>
+        <span class="btn-ghost">Kalender</span>
+      </button>`;
+  }
+
+  // --- Sammelalbum -----------------------------------------------------------------
+  private vSammlung() {
+    const p = this.p, ap = albumProgress(p), now = count(p, 'nebelmarke');
+    const sel = ITEMS[this.sel ?? ''] ?? null;
+    const miles: [ShipKey, number, number, string][] = [
+      ['irrlicht', p.ships.includes('irrlicht') ? 10 : Math.min(10, p.trophies.nebelmarke ?? 0), 10, '10 Nebelmarken im Laderaum'],
+      ['nebelgaleone', now, 100, '100 Nebelmarken gesammelt'],
+      ['nebelkaiserin', now, 1000, '1000 Nebelmarken gesammelt'],
+    ];
+    const medalRow = (id: string) => {
+      const it = ITEMS[id], n = count(p, id);
+      return it.tiers.map((t, k) => {
+        const got = n >= t, cl = tierClaimed(p, id, k);
+        return got && !cl ? `<button class="alb-med can t-${MEDAL[k]}" data-act="aclaim" data-k="${id}:${k}" title="${['Bronze', 'Silber', 'Gold'][k]}-Medaille abholen: +${fmt(tierReward(it, k).gold)} Gold, +${tierReward(it, k).glimmer} Glimmer">${medal(MEDAL[k], true, ['●', '✦', '★'][k])}</button>`
+          : `<span class="alb-med ${got ? 'got' : ''} t-${MEDAL[k]}" title="${['Bronze', 'Silber', 'Gold'][k]}: ${fmt(t)}×">${medal(MEDAL[k], got, ['●', '✦', '★'][k])}</span>`;
+      }).join('');
+    };
+    const detail = sel ? (() => {
+      const n = count(p, sel.id);
+      return `<aside class="alb-detail card g-${sel.group}">
+        <div class="hd-icon">${n ? iconTrophy(sel.id) : `<div class="unk">${iconTrophy(sel.id)}</div>`}</div>
+        <h3>${n || sel.group !== 'legenden' ? sel.name : '???'}</h3><p class="hd-n">${fmt(n)}× gesammelt · ${fmt(p.trophies[sel.id] ?? 0)} im Laderaum</p>
+        <p>${sel.desc}</p><dl><dt>Fundort</dt><dd>${sel.from}</dd></dl>
+        <ul class="alb-tiers">${sel.tiers.map((t, k) => { const r = tierReward(sel, k); return `<li class="${n >= t ? 'got' : ''}">${medal(MEDAL[k], n >= t, ['●', '✦', '★'][k])}<span><b>${fmt(t)}×</b><small>+${fmt(r.gold)} Gold · +${r.glimmer} Glimmer</small></span>${tierClaimed(p, sel.id, k) ? '<i>✓</i>' : n >= t ? `<button class="btn-brass sm" data-act="aclaim" data-k="${sel.id}:${k}">Abholen</button>` : `<em>${fmt(Math.min(n, t))}/${fmt(t)}</em>`}</li>`; }).join('')}</ul>
+        ${sel.science ? `<div class="chem"><span>Wissenschaft</span><p>${n ? sel.science : 'Sammle das Stück einmal, um mehr zu erfahren.'}</p></div>` : ''}
+      </aside>`;
+    })() : '';
+    return `${this.banner('sammlung', 'Sammelalbum', 'Alles, was du je erbeutet hast, landet hier – auch Stücke, die du schon verbaut hast. Jedes Stück hat drei Medaillen, jedes volle Set eine grosse Belohnung.',
+      `<div class="vban-chips"><span class="badge">${ap.found} / ${ap.total} Stücke</span><span class="badge">${ap.medals} / ${ap.medalsTotal} Medaillen</span><span class="badge">${SETS.filter((x) => setClaimed(p, x.id)).length} / ${SETS.length} Sets</span></div>`)}
+      ${this.head('Nebelflotte', 'Der Nebelfahrer lässt Nebelmarken fallen. Wer genug sammelt, ruft immer grössere Geisterschiffe.')}
+      <div class="grid miles">${miles.map(([k, n, need, txt]) => {
+        const own = p.ships.includes(k), ok = n >= need;
+        return `<button class="mile card ghost ${own ? 'own' : ok ? 'ready' : ''}" data-act="goship" data-k="${k}">
+          <div class="mile-art" data-thumb="${k}">${shipProfile(k, SAILS[p.sail], own)}</div>
+          <span class="mile-t"><b>${SHIPS[k].name}</b><small>${txt}</small></span>
+          <span class="need-bar"><span><i style="width:${Math.min(100, (n / need) * 100)}%"></i></span><b>${own ? 'Am Steg' : `${fmt(Math.min(n, need))} / ${fmt(need)}`}</b></span>
+        </button>`;
+      }).join('')}</div>
+      <div class="album ${sel ? 'has-detail' : ''}"><div class="alb-sets">${SETS.map((set) => {
+        const items = itemsOf(set.id), have = items.filter((it) => count(p, it.id) > 0).length, done = setDone(p, set.id), cl = setClaimed(p, set.id);
+        return `<section class="alb-set card g-${set.id} ${cl ? 'claimed' : done ? 'done' : ''}">
+          <header><div><h4>${set.name}</h4><p>${set.desc}</p></div><span class="alb-cnt">${have}/${items.length}</span></header>
+          <div class="alb-items">${items.map((it) => {
+            const n = count(p, it.id), hidden = !n && it.group === 'legenden';
+            const cls = n ? '' : 'missing';
+            return `<div class="alb-item ${cls} ${this.sel === it.id ? 'sel' : ''}"><button class="alb-ic" data-act="item" data-k="${it.id}" title="${hidden ? '???' : it.name}">${n ? iconTrophy(it.id) : `<span class="unk">${iconTrophy(it.id)}</span>`}${n ? `<i class="alb-n">${fmt(n)}</i>` : ''}</button>
+              <b>${hidden ? '???' : it.name}</b><span class="alb-meds">${medalRow(it.id)}</span></div>`;
+          }).join('')}</div>
+          <footer><span class="alb-rw"><small>Belohnung</small>${set.reward.text}</span>${cl ? '<span class="badge on">Abgeholt</span>' : done ? `<button class="btn-brass" data-act="sclaim" data-k="${set.id}">Set einlösen</button>` : `<span class="need-bar sm"><span><i style="width:${(have / items.length) * 100}%"></i></span></span>`}</footer>
+        </section>`;
+      }).join('')}</div>${detail}</div>
+      <p class="sample-note">Schillernde Wesen (etwa 1 von 70) leuchten in Regenbogenfarben und lassen eigene Trophäen fallen. Legenden leben nur in den äusseren Ringen. Relikte findest du beim Durchsuchen von Orten und in Schatzkisten.</p>`;
+  }
+
+  // --- Events ---------------------------------------------------------------------------
+  private vEvents() {
+    const p = this.p, now = Date.now();
+    const act = activeEvents(now), up = upcomingEvents(now, 13);
+    const day = (ms: number) => new Date(ms).toLocaleDateString('de-CH', { weekday: 'short' });
+    const time = (ms: number) => new Date(ms).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
+    const mods = (m: Partial<EventMods>) => MOD_TEXT.map(([k, f]) => m[k] !== undefined ? f(m[k] as number) : null).filter(Boolean).map((t) => `<span class="badge">${t}</span>`).join('');
+    const cell = this.d.krakenCell?.() ?? null;
+    const kr = act.find((r) => r.def.id === 'kalmar');
+    const nextKr = up.find((r) => r.def.id === 'kalmar' && r.start > now);
+    return `${this.banner('events', 'Events & Weltbosse', 'Alle zwei Stunden beginnt ein Event und läuft eine Stunde – für alle Spieler gleichzeitig. Am Wochenende ist Flutfest.',
+      `<div class="vban-chips"><span class="badge">Tiefenkalmar täglich ${this.localHour(18)} und ${this.localHour(20)}</span><span class="badge">Zeiten in deiner Ortszeit</span></div>`)}
+      <div class="ev-now">${act.length ? act.map((r) => `<article class="evnow card" style="--ec:${r.def.color}">
+          <div class="ev-big">${iconEvent(r.def.id, r.def.color)}</div>
+          <div class="ev-body"><span class="kicker"><i class="ev-live"></i>Läuft · noch ${fmtLeft(r.end - now)}</span><h3>${r.def.name}</h3><p>${r.def.desc}</p>
+            <div class="ev-mods">${mods(r.def.mods)}</div>
+            <details><summary>Die Wissenschaft dahinter</summary><p>${r.def.science}</p></details>
+            ${r.def.id === 'kalmar' ? `<div class="ev-act">${cell ? `<span class="badge event big">Gesichtet in Feld ${cell}</span>` : ''}${this.d.goKraken && cell ? '<button class="btn-brass" data-act="gokraken">Kurs auf den Kalmar</button>' : ''}</div>` : ''}
+          </div></article>`).join('')
+        : `<article class="evnow card idle"><div class="ev-big">${iconEvent(up[0].def.id, up[0].def.color)}</div><div class="ev-body"><span class="kicker">Gerade ruhig</span><h3>Nächstes: ${up[0].def.name}</h3><p>Beginnt in ${fmtLeft(up[0].start - now)} (${time(up[0].start)} Uhr). ${up[0].def.desc}</p></div></article>`}</div>
+      <div class="ev-cols">
+        <section class="card ev-cal"><h4>Kalender</h4><ol>${up.map((r) => {
+          const on = r.start <= now && now < r.end;
+          return `<li class="${on ? 'on' : ''} ${r.def.id === 'kalmar' ? 'boss' : ''}" style="--ec:${r.def.color}"><span class="ev-t"><small>${day(r.start)}</small><b>${time(r.start)}</b></span><span class="ev-i">${iconEvent(r.def.id, r.def.color)}</span><span class="ev-n"><b>${r.def.name}</b><small>${r.def.short}</small></span>${on ? '<i class="ev-live"></i>' : ''}</li>`;
+        }).join('')}</ol></section>
+        <div class="ev-side">
+          <section class="card ev-boss">
+            <div class="ev-boss-art">${monster('kraken', false)}</div>
+            <div><span class="kicker">Weltboss</span><h4>Tiefenkalmar</h4>
+              <p>Taucht jeden Tag um ${this.localHour(18)} und ${this.localHour(20)} Uhr in jedem Seegebiet auf – im tiefen Wasser der äusseren Ringe. 22 000 Lebenspunkte, Tintenspucke und Armschläge. Bringt Kalmartinte: 5 Fässer bauen den <b>Kalmarjäger</b>, 3 holen <b>Ada Kalmarbann</b> in die Kneipe.</p>
+              <p class="hint-s">${kr ? `Er ist jetzt da${cell ? ` – Feld ${cell}` : ''}!` : nextKr ? `Nächster Auftritt in ${fmtLeft(nextKr.start - now)}.` : ''} Bisher besiegt: ${p.kills.kraken ?? 0}×</p></div>
+          </section>
+          <section class="card ev-fest" style="--ec:${EVENTS.flutfest.color}">
+            <div class="ev-i">${iconEvent('flutfest', EVENTS.flutfest.color)}</div>
+            <div><h4>${EVENTS.flutfest.name}</h4><p>${EVENTS.flutfest.desc}</p><div class="ev-mods">${mods(EVENTS.flutfest.mods)}</div></div>
+          </section>
+          <section class="card ev-all"><h4>Alle Events</h4><ul>${Object.values(EVENTS).filter((e) => e.id !== 'flutfest').map((e) => `<li style="--ec:${e.color}"><span class="ev-i">${iconEvent(e.id, e.color)}</span><span><b>${e.name}</b><small>${e.short}</small></span></li>`).join('')}</ul></section>
+        </div>
       </div>`;
   }
 }
