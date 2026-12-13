@@ -36,6 +36,8 @@ export interface ZoneDef {
   anchorage: boolean;
   /** Name des sicheren Liegeplatzes (Werft, Labor, Kneipe) */
   port: string;
+  /** «in der Startbucht», «im Leuchtalgen-Meer» … */
+  loc: string;
 }
 
 const bucht: ZoneDef = {
@@ -61,6 +63,7 @@ const bucht: ZoneDef = {
   pois: [],
   anchorage: false,
   port: 'Ankerstadt',
+  loc: 'in der Startbucht',
 };
 
 // Leuchtalgen-Meer: warmes, tiefblaues Wasser, Riffe und Lagunen, das Meer leuchtet – viele Quallen, viel Glimmer
@@ -96,6 +99,7 @@ const leucht: ZoneDef = {
   pois: [],
   anchorage: true,
   port: 'Ankerplatz im Leuchtalgen-Meer',
+  loc: 'im Leuchtalgen-Meer',
 };
 
 // Rostsee: rotbraunes Wasser voller Eisenoxid, Schrottinseln, Wracks – Rostkrebse und viele Plünderer
@@ -129,6 +133,7 @@ const rost: ZoneDef = {
   pois: [],
   anchorage: true,
   port: 'Ankerplatz der Rostsee',
+  loc: 'in der Rostsee',
 };
 
 // Schwefelgraben: gelbgrünes Säurewasser, Vulkaninseln mit dampfenden Schloten – Säurewürmer, gesetzlos
@@ -162,6 +167,7 @@ const schwefel: ZoneDef = {
   pois: [],
   anchorage: true,
   port: 'Ankerplatz im Schwefelgraben',
+  loc: 'im Schwefelgraben',
 };
 
 // Kern bleibt, ringsum entsteht das weite Meer (src/world/worldgen.ts)

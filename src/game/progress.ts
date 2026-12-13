@@ -1,4 +1,5 @@
 // Spielfortschritt und Wirtschaft: Rohstoffe, Upgrades, Labor, Crew, Talente, Gilde, Bestiarium.
+import type { Riddle } from './riddles';
 import type { Quest } from './quests';
 // Alle Kampfwerte werden hier aus dem Fortschritt abgeleitet (computeStats).
 
@@ -151,6 +152,12 @@ export interface Progress {
   quests: Quest[]; questN: number; questsDone: number;
   /** eingesammelte Glimmer (Kristalle) */
   glimmer: number;
+  /** Erkundung: entdeckte Orte (Ort-IDs), letzte Durchsuchung je Ort (ms), Flaschenpost-Rätsel */
+  found: string[];
+  searched: Record<string, number>;
+  riddles: Riddle[]; riddleN: number;
+  /** Zähler fürs Logbuch */
+  explore: { searches: number; riddles: number; treasures: number; bottles: number };
 }
 
 export function newProgress(): Progress {
@@ -169,6 +176,8 @@ export function newProgress(): Progress {
     stats: { goldEarned: 0, shotsFired: 0, hits: 0, sunk: 0, crafted: 0, ghosts: 0, elites: 0, bosses: 0, glimmer: 0, crits: 0 },
     achievements: [],
     quests: [], questN: 0, questsDone: 0, glimmer: 0,
+    found: [], searched: {}, riddles: [], riddleN: 0,
+    explore: { searches: 0, riddles: 0, treasures: 0, bottles: 0 },
   };
 }
 
@@ -181,7 +190,7 @@ export function loadProgress(): Progress {
       const s = JSON.parse(raw);
       Object.assign(p, s, {
         res: { ...p.res, ...s.res }, ammo: { ...p.ammo, ...s.ammo, iron: Infinity }, research: { ...p.research, ...s.research },
-        up: { ...p.up, ...s.up }, kills: { ...p.kills, ...s.kills }, stats: { ...p.stats, ...s.stats },
+        up: { ...p.up, ...s.up }, kills: { ...p.kills, ...s.kills }, stats: { ...p.stats, ...s.stats }, explore: { ...p.explore, ...s.explore },
       });
     }
   } catch { /* kein Speicher verfügbar – neues Spiel */ }

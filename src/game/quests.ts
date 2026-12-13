@@ -1,7 +1,11 @@
 // Aufträge vom Kopfgeld-Brett in Ankerstadt: immer drei offen, Fortschritt über Spielereignisse.
 import type { Progress, EnemyKind, ResKey } from './progress';
+import { zone, ringOf, ZoneDef } from '../world/zones';
+import { cellOf, NCELL, COLS } from '../world/grid';
 
-export type QuestKind = 'kill' | 'elite' | 'glimmer' | 'craft' | 'harpoon' | 'sail' | 'crit';
+export type QuestKind = 'kill' | 'elite' | 'glimmer' | 'craft' | 'harpoon' | 'sail' | 'crit' | 'search' | 'probe' | 'survey' | 'hunt';
+/** wo ein Ereignis passiert ist (für Raster-Aufträge) */
+export interface QuestCtx { zone?: string; cell?: string; poi?: string }
 export interface QuestReward { gold: number; xp: number; glimmer?: number; res?: Partial<Record<ResKey, number>> }
 export interface Quest {
   id: number; kind: QuestKind; foe?: EnemyKind;
@@ -9,6 +13,8 @@ export interface Quest {
   title: string; text: string; short: string;
   reward: QuestReward;
   seal: string; // Farbe des Wachssiegels
+  /** Raster-Aufträge: Seegebiet, Feld, Ort, Felderliste (Vermessung) und Zielpunkt für die Seekarte */
+  zone?: string; cell?: string; poi?: string; cells?: string[]; got?: string[]; x?: number; z?: number;
 }
 
 const FOE = {
@@ -90,6 +96,61 @@ const TEMPLATES: Tpl[] = [
   },
 ];
 
+// ---------------------------------------------------------------- Raster-Aufträge (Seekarte)
+const SEARCHABLE = new Set(['wrack', 'turm', 'plattform', 'riff', 'kristall', 'schlot', 'ruinen']);
+const MEASURE: Record<string, { what: string; why: string; res: Partial<Record<ResKey, number>> }> = {
+  bucht: { what: 'den Salzgehalt', why: 'Prof. Q will wissen, wie viel Meersalz die Flut zurückgelassen hat.', res: { salz: 4 } },
+  leucht: { what: 'die Dichte der Leuchtalgen', why: 'Die Algen leuchten durch Biolumineszenz – Prof. Q sucht die Stelle mit den meisten.', res: { algen: 4, perlmutt: 1 } },
+  rost: { what: 'den Eisengehalt', why: 'Rostbraunes Wasser heisst gelöstes Eisen(III). Prof. Q will den Gehalt messen.', res: { schrott: 3, kupfer: 1 } },
+  schwefel: { what: 'den pH-Wert', why: 'Im Schwefelgraben ist das Wasser sauer. Wie sauer genau? Prof. Q braucht Messwerte.', res: { schwefel: 4, salpeter: 1 } },
+};
+const zoneScale = (zn: ZoneDef, x: number, z: number) => zn.tier.reward * (1 + 0.4 * ringOf(x, z));
+/** eine Stelle im Wasser (Gegner-Reviere liegen immer im tiefen Wasser), möglichst ausserhalb des Kerns */
+const waterSpot = (zn: ZoneDef, r: () => number) => {
+  const far = zn.foes.filter((f) => ringOf(f.x, f.z) > 0);
+  const list = far.length && r() < 0.8 ? far : zn.foes;
+  return list[Math.floor(r() * list.length)];
+};
+const GRID_TEMPLATES: Tpl[] = [
+  (lvl, r) => {
+    const zn = zone(), ps = zn.pois.filter((p) => SEARCHABLE.has(p.kind));
+    if (!ps.length) return null;
+    const p = pick(ps, r), c = cellOf(p.x, p.z), k = zoneScale(zn, p.x, p.z);
+    return { kind: 'search', zone: zn.id, poi: p.id, cell: c, x: p.x, z: p.z, need: 1, title: 'Bergungsauftrag', short: `${p.name} durchsuchen (${c})`, seal: '#7a5a3a',
+      text: `Die Bergungsgilde zahlt für alles, was ${zn.loc} bei «${p.name}» in Feld ${c} liegt. Fahre hin, halte an und durchsuche den Ort (Taste F).`,
+      reward: { gold: Math.round((90 + lvl * 30) * k), xp: Math.round((90 + lvl * 30) * Math.sqrt(k)), res: { schrott: 2 } } };
+  },
+  (lvl, r) => {
+    const zn = zone(), f = waterSpot(zn, r);
+    if (!f) return null;
+    const c = cellOf(f.x, f.z), m = MEASURE[zn.id] ?? MEASURE.bucht, k = zoneScale(zn, f.x, f.z);
+    return { kind: 'probe', zone: zn.id, cell: c, x: f.x, z: f.z, need: 1, title: 'Wasserprobe', short: `Probe nehmen in ${c}`, seal: '#2a8a87',
+      text: `${m.why} Miss ${m.what} in Feld ${c} (${zn.name}): hinfahren, anhalten, Probe nehmen (Taste F).`,
+      reward: { gold: Math.round((70 + lvl * 25) * k), xp: Math.round((100 + lvl * 30) * Math.sqrt(k)), res: m.res } };
+  },
+  (lvl, r) => {
+    const zn = zone(), f = waterSpot(zn, r);
+    if (!f) return null;
+    const i = COLS.indexOf(cellOf(f.x, f.z)[0]), j = Number(cellOf(f.x, f.z).slice(1)) - 1;
+    const cells = [[i, j], [i + (r() < 0.5 ? 1 : -1), j], [i, j + (r() < 0.5 ? 1 : -1)]]
+      .map(([a, b]) => [Math.max(0, Math.min(NCELL - 1, a)), Math.max(0, Math.min(NCELL - 1, b))]).map(([a, b]) => `${COLS[a]}${b + 1}`);
+    const uniq = [...new Set(cells)], k = zoneScale(zn, f.x, f.z);
+    return { kind: 'survey', zone: zn.id, cells: uniq, got: [], cell: uniq[0], x: f.x, z: f.z, need: uniq.length, title: 'Lotung für die Seekarte', short: `Felder ${uniq.join(', ')} vermessen`, seal: '#3a5a8a',
+      text: `Die Seekarten-Gilde braucht neue Lotungen ${zn.loc}. Fahre durch die Felder ${uniq.join(', ')} – die Seekarte (M) zeigt sie dir.`,
+      reward: { gold: Math.round((80 + lvl * 25) * k), xp: Math.round((80 + lvl * 25) * Math.sqrt(k)), glimmer: 3 } };
+  },
+  (lvl, r) => {
+    const zn = zone(), far = zn.foes.filter((f) => ringOf(f.x, f.z) > 0);
+    if (!far.length) return null;
+    const f = pick(far, r), c = cellOf(f.x, f.z), n = Math.min(3, zn.foes.filter((o) => cellOf(o.x, o.z) === c).length) || 1, k = zoneScale(zn, f.x, f.z);
+    return { kind: 'hunt', zone: zn.id, cell: c, x: f.x, z: f.z, need: n, title: 'Revier säubern', short: `${n} Gegner aus Revier ${c} besiegen`, seal: '#8a2a20',
+      text: `In Feld ${c} (${zn.name}) hat sich ein Rudel eingenistet. Besiege ${n} Gegner aus diesem Revier – weit draussen sind sie stärker, aber die Beute ist besser.`,
+      reward: { gold: Math.round((140 + lvl * 45) * k), xp: Math.round((130 + lvl * 40) * Math.sqrt(k)), glimmer: 4 } };
+  },
+];
+// Raster-Aufträge kommen häufiger (doppelt im Topf)
+TEMPLATES.push(...GRID_TEMPLATES, ...GRID_TEMPLATES);
+
 /** Neuen Auftrag würfeln, der sich nicht mit offenen Aufträgen doppelt */
 export function makeQuest(p: Progress, r: () => number = Math.random): Quest {
   const busy = new Set(p.quests.map((q) => q.kind + (q.foe ?? '')));
@@ -120,11 +181,21 @@ export function ensureQuests(p: Progress) {
 }
 
 /** Ereignis melden; gibt die dadurch gerade erfüllten Aufträge zurück */
-export function questEvent(p: Progress, kind: QuestKind, n = 1, foe?: EnemyKind): Quest[] {
+export function questEvent(p: Progress, kind: QuestKind, n = 1, foe?: EnemyKind, ctx?: QuestCtx): Quest[] {
   const done: Quest[] = [];
   for (const q of p.quests) {
     if (q.kind !== kind || q.have >= q.need) continue;
     if (q.foe && q.foe !== foe) continue;
+    if (q.zone && q.zone !== ctx?.zone) continue;
+    if (q.kind === 'survey') {
+      if (!ctx?.cell || !q.cells?.includes(ctx.cell) || q.got?.includes(ctx.cell)) continue;
+      q.got = [...(q.got ?? []), ctx.cell];
+      q.have = q.got.length;
+      if (q.have >= q.need) done.push(q);
+      continue;
+    }
+    if (q.cell && q.cell !== ctx?.cell) continue;
+    if (q.poi && q.poi !== ctx?.poi) continue;
     q.have = Math.min(q.need, q.have + n);
     if (q.have >= q.need) done.push(q);
   }

@@ -40,8 +40,13 @@ import { Menu } from './menu/menu';
 import { HARBOR } from './world/layout';
 import { loadProgress as loadProgress0 } from './game/progress';
 import { Navigator, routeLength } from './game/nav';
+import { Explore } from './game/explore';
+import { makeRiddle } from './game/riddles';
+import { RiddleDialog } from './ui/riddle';
+import type { QuestCtx, QuestReward } from './game/quests';
+import { ZONES as ALLZONES } from './world/zones';
 import { SeaChart, ChartMarker, RING_NAME, RING_NOTE } from './ui/seachart';
-import { cellOf } from './world/grid';
+import { cellOf, cellCenter } from './world/grid';
 import { ringOf } from './world/zones';
 
 declare global {
@@ -182,7 +187,7 @@ async function start(saved: Saved = {}) {
   };
   lootN.textContent = String(glimmer.count);
   const popV = new THREE.Vector3();
-  let onQuest: ((k: QuestKind, n?: number, foe?: EnemyKind) => void) | null = null;
+  let onQuest: ((k: QuestKind, n?: number, foe?: EnemyKind, ctx?: QuestCtx) => void) | null = null;
   glimmer.onCollect = (kind, x, y, z) => {
     onQuest?.('glimmer', kind ? 3 : 1);
     lootN.textContent = String(glimmer.count);
@@ -305,6 +310,13 @@ async function start(saved: Saved = {}) {
     q.set('zone', id); q.delete('x'); q.delete('z');
     setTimeout(() => { location.href = location.pathname + (q.toString() ? `?${q}` : ''); }, 500);
   };
+  const grant = (r: QuestReward) => {
+    prog.gold += r.gold; prog.stats.goldEarned += r.gold;
+    if (r.glimmer) { glimmer.count += r.glimmer; lootN.textContent = String(glimmer.count); }
+    for (const [k, n] of Object.entries(r.res ?? {})) prog.res[k as keyof typeof prog.res] += n as number;
+    if (r.xp) combat.grantXp(r.xp);
+    combat.onChange?.();
+  };
   const menu = new Menu({
     prog,
     glimmer: { get: () => glimmer.count, set: (n) => { glimmer.count = n; lootN.textContent = String(n); } },
@@ -317,12 +329,7 @@ async function start(saved: Saved = {}) {
     zoneId: zn.id,
     applied: () => { combat.refresh(); ship.setSails(SAILS[prog.sail] ?? SAILS.klassisch); syncNames(); renderQuests(); },
     quest: (k, n) => onQuest?.(k, n),
-    grant: (r) => {
-      prog.gold += r.gold; prog.stats.goldEarned += r.gold;
-      if (r.glimmer) { glimmer.count += r.glimmer; lootN.textContent = String(glimmer.count); }
-      for (const [k, n] of Object.entries(r.res ?? {})) prog.res[k as keyof typeof prog.res] += n as number;
-      combat.grantXp(r.xp);
-    },
+    grant: (r) => grant(r),
     sound: (n) => soundRef?.sfx(n, 0.5),
     toast: (t) => toast(t),
     onOpenChange: (open) => {
@@ -337,13 +344,22 @@ async function start(saved: Saved = {}) {
     const fmtN = (q: Quest, n: number) => (q.kind === 'sail' ? `${Math.floor(n).toLocaleString('de-CH')}` : String(n));
     questsEl.innerHTML = `<div class="q-head"><span>Aufträge</span><small>B · Logbuch</small></div>` + prog.quests.map((q) => {
       const done = q.have >= q.need;
-      return `<div class="qline ${done ? 'done' : ''}" style="--c:${q.seal}"><i class="qseal"></i><span class="q-t">${done ? 'Erfüllt – Belohnung abholen' : q.short}</span><b>${done ? '✓' : `${fmtN(q, q.have)}/${fmtN(q, q.need)}`}</b><span class="qbar"><i style="width:${Math.min(100, (q.have / q.need) * 100)}%"></i></span></div>`;
+      const away = q.zone && q.zone !== zn.id ? ` <em>(${ALLZONES[q.zone as ZoneId]?.name ?? ''})</em>` : '';
+      return `<div class="qline ${done ? 'done' : ''}" style="--c:${q.seal}"><i class="qseal"></i><span class="q-t">${done ? 'Erfüllt – Belohnung abholen' : q.short + away}</span><b>${done ? '✓' : `${fmtN(q, q.have)}/${fmtN(q, q.need)}`}</b><span class="qbar"><i style="width:${Math.min(100, (q.have / q.need) * 100)}%"></i></span></div>`;
+    }).join('') + prog.riddles.filter((r) => !r.found).map((r) => {
+      const here = r.zone === zn.id;
+      return `<div class="qline riddle-line" data-rd="${r.id}" style="--c:#2a8a6a"><i class="qseal"></i><span class="q-t">${r.solved ? `Schatz in ${r.cell}${here ? '' : ` <em>(${ALLZONES[r.zone as ZoneId]?.name ?? ''})</em>`}` : 'Flaschenpost: Rätsel lösen'}</span><b>${r.solved ? '⚓' : '?'}</b></div>`;
     }).join('');
+    questsEl.querySelectorAll<HTMLElement>('.riddle-line').forEach((el) => el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const rd = prog.riddles.find((x) => String(x.id) === el.dataset.rd);
+      if (rd) riddleDlg.open(rd);
+    }));
   };
-  onQuest = (k, n = 1, foe) => {
+  onQuest = (k, n = 1, foe, ctx) => {
     if (k === 'glimmer') prog.stats.glimmer = (prog.stats.glimmer ?? 0) + n;
     const before = prog.quests.map((q) => q.have).join();
-    const done = questEvent(prog, k, n, foe);
+    const done = questEvent(prog, k, n, foe, ctx);
     if (prog.quests.map((q) => q.have).join() !== before) renderQuests();
     if (done.length) setTimeout(() => barks.say('quest', 0.8), 1500);
     for (const q of done) {
@@ -357,6 +373,7 @@ async function start(saved: Saved = {}) {
   combat.onKill = (kind, e) => {
     if (prog.guild) prog.gq++;
     onQuest?.('kill', 1, kind);
+    onQuest?.('hunt', 1, undefined, { zone: zn.id, cell: cellOf(e.spawnX, e.spawnZ) });
     if (e.elite || e.ghost) onQuest?.('elite');
     barks.say('kill', e.elite || e.ghost || e.boss ? 1 : 0.35);
   };
@@ -503,6 +520,60 @@ async function start(saved: Saved = {}) {
   const gpCell = $('gpCell'), gpZone = $('gpZone'), gpRing = $('gpRing'), gpRoute = $('gpRoute');
   gpZone.textContent = zn.name;
   let lastCell = '', lastRing = -1, chartT = 0;
+
+  // --- Erkundung: Orte, Durchsuchen, Proben, Flaschenpost, Schätze
+  const riddleDlg = new RiddleDialog($('app'));
+  const deepWater = (x: number, z: number) => hm.heightAt(x, z) < -4.5 && nav.clear(x, z, x + 1, z + 1);
+  riddleDlg.onChange = () => { saveProgress(prog); renderQuests(); };
+  riddleDlg.onSolved = (rd, firstTry) => {
+    prog.explore.riddles++;
+    const xp = rd.peeked ? 0 : Math.round((firstTry ? 90 : 45) + prog.level * (firstTry ? 22 : 10));
+    if (xp) grant({ gold: 0, xp });
+    toast(`Rätsel gelöst${xp ? ` · +${xp} EP` : ''}: Die Kiste liegt in ${ALLZONES[rd.zone as ZoneId]?.name ?? ''} ${rd.cell}`);
+    soundRef?.sfx('level', 0.5);
+  };
+  const explore = new Explore(hm, prog, {
+    toast, grant,
+    sound: (n) => (n === 'chime' ? soundRef?.chime(1) : soundRef?.sfx(n, 0.6)),
+    quest: (k, ctx) => onQuest?.(k, 1, undefined, ctx),
+    bottle: () => {
+      if (prog.riddles.filter((r) => !r.solved).length >= 3) {
+        const g = 40 + prog.level * 12;
+        grant({ gold: g, xp: 0, glimmer: 3 });
+        toast(`Die Flasche enthält nur ein paar Münzen: +${g} Gold, +3 Glimmer (erst offene Rätsel lösen)`);
+        return;
+      }
+      const rd = makeRiddle(++prog.riddleN, zn.id, zn.loc, prog.level, deepWater);
+      if (!rd) return;
+      prog.riddles.push(rd);
+      saveProgress(prog);
+      renderQuests();
+      riddleDlg.open(rd);
+    },
+    treasure: (rd) => {
+      toast(`Schatz gehoben in ${rd.cell}! Gold, Glimmer und Rohstoffe an Bord`);
+      prog.riddles = prog.riddles.filter((r) => !r.found);
+      renderQuests();
+    },
+    save: () => saveProgress(prog),
+  }, hud);
+  scene.add(explore.group);
+  chartMarkers = () => {
+    const out: ChartMarker[] = [];
+    for (const q of prog.quests) {
+      if (q.zone !== zn.id || q.have >= q.need || q.x === undefined) continue;
+      if (q.kind === 'survey') {
+        for (const c of q.cells ?? []) if (!q.got?.includes(c)) { const p = cellCenter(c)!; out.push({ x: p.x, z: p.z, r: 45, label: `Lotung ${c}`, color: q.seal, cell: c }); }
+      } else out.push({ x: q.x, z: q.z!, r: q.kind === 'probe' || q.kind === 'hunt' ? 45 : 0, label: q.short, color: q.seal, cell: q.cell });
+    }
+    for (const r of prog.riddles) {
+      if (!r.solved || r.found || r.zone !== zn.id) continue;
+      const c = cellCenter(r.cell)!;
+      out.push({ x: c.x, z: c.z, r: 48, label: `Schatz ${r.cell}`, color: '#ffd77a', cell: r.cell });
+    }
+    return out;
+  };
+  chart.isFound = (id) => prog.found.includes(id);
   // Kurs mit Wegpunkten abfahren (ein eigener Klick oder Tastensteuerung beendet ihn)
   const routeTick = () => {
     if (!route.length) return;
@@ -674,6 +745,7 @@ async function start(saved: Saved = {}) {
     if (k === 'enter' && !menu.isOpen) { if (mp.openChat()) { e.preventDefault(); return; } }
     if (menu.isOpen) { if (k === 'escape') menu.close(); return; }
     if (chart.isOpen && k === 'escape') { chart.close(); return; }
+    if (riddleDlg.isOpen) { if (k === 'escape') riddleDlg.close(); return; }
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { keys.add(k); e.preventDefault(); return; }
     if (k === 'q') rig.rotate(0.5);
     else if (k === 'e') rig.rotate(-0.5);
@@ -682,6 +754,7 @@ async function start(saved: Saved = {}) {
     else if (k === 't') { dayNight.running = !dayNight.running; syncPlay(); }
     else if (k === 'h') hud.classList.toggle('hidden');
     else if (k === 'm') chart.toggle();
+    else if (k === 'f') explore.interact();
     else if (k === 'l') toggleSound();
     else if (k === 'n') {
       sound.setMusic(!sound.musicOn);
@@ -700,7 +773,7 @@ async function start(saved: Saved = {}) {
     gold: combat.gold, level: combat.player.level, xp: combat.xp, fire: combat.fireAmmo }));
 
   // Hilfen für automatische Tests und Screenshots
-  window.__fw = { zone: zn.id, barks, net, ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), navigate: (x: number, z: number) => navigate(x, z, 'Test'), pois: zn.pois, route: () => route, __routeTick: routeTick, chart, ready: false };
+  window.__fw = { zone: zn.id, barks, net, ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), navigate: (x: number, z: number) => navigate(x, z, 'Test'), pois: zn.pois, route: () => route, __routeTick: routeTick, chart, explore, riddleDlg, prog, ready: false };
 
   await step(100, 'Leinen los!');
   let t = Number(params.get('t') ?? 0);
@@ -887,6 +960,7 @@ async function start(saved: Saved = {}) {
     post.render(dt);
 
     routeTick();
+    explore.update(dt, t, { x: ship.x, z: ship.z, speed: ship.speed, alive: ship.alive });
     // Koordinate, Gewässer-Ring und Kurs unter der Mini-Karte
     const cellNow = cellOf(ship.x, ship.z);
     if (cellNow !== lastCell) { lastCell = cellNow; gpCell.textContent = cellNow; }

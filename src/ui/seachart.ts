@@ -41,6 +41,9 @@ export class SeaChart {
   onCourse?: (x: number, z: number, name: string) => void;
   /** liefert den aktuellen Zustand für die Zeichnung */
   state?: () => ChartState;
+  /** schon entdeckter Ort? (unentdeckte erscheinen als «?») */
+  isFound: (id: string) => boolean = () => true;
+  private listKey = '';
 
   constructor(private base: HTMLCanvasElement, host: HTMLElement) {
     const zn = zone();
@@ -81,15 +84,6 @@ export class SeaChart {
       this.input.value = '';
       this.input.blur();
     });
-    // Orte-Liste: sortiert nach Feld
-    const pois = [...zn.pois].sort((a, b) => a.name.localeCompare(b.name, 'de'));
-    for (const p of pois) {
-      const li = document.createElement('li');
-      li.innerHTML = `<button type="button"><i style="background:${KIND[p.kind].color}"></i><span>${p.name}</span><b>${cellOf(p.x, p.z)}</b></button>`;
-      li.querySelector('button')!.addEventListener('click', () => this.onCourse?.(p.x, p.z, `${p.name} (${cellOf(p.x, p.z)})`));
-      li.title = `${KIND[p.kind].label} · ${RING_NAME[ringOf(p.x, p.z)]}`;
-      this.list.appendChild(li);
-    }
     this.cv.addEventListener('pointermove', (e) => { this.hover = this.toWorld(e); this.draw(); });
     this.cv.addEventListener('pointerleave', () => { this.hover = null; this.tip.hidden = true; this.draw(); });
     this.cv.addEventListener('click', (e) => {
@@ -101,7 +95,32 @@ export class SeaChart {
     addEventListener('resize', () => { if (this.isOpen) this.layout(); });
   }
 
-  open() { this.isOpen = true; this.el.hidden = false; this.layout(); this.refresh(0); }
+  open() { this.isOpen = true; this.el.hidden = false; this.buildList(); this.layout(); this.refresh(0); }
+
+  /** Orte-Liste: nur entdeckte Orte, alphabetisch */
+  private buildList() {
+    const zn = zone();
+    const found = zn.pois.filter((p) => this.isFound(p.id));
+    const key = found.map((p) => p.id).join();
+    if (key === this.listKey) return;
+    this.listKey = key;
+    this.list.innerHTML = '';
+    const head = this.list.previousElementSibling as HTMLElement;
+    head.textContent = `Orte · ${found.length} / ${zn.pois.length} entdeckt`;
+    for (const p of [...found].sort((a, b) => a.name.localeCompare(b.name, 'de'))) {
+      const li = document.createElement('li');
+      li.innerHTML = `<button type="button"><i style="background:${KIND[p.kind].color}"></i><span>${p.name}</span><b>${cellOf(p.x, p.z)}</b></button>`;
+      li.querySelector('button')!.addEventListener('click', () => this.onCourse?.(p.x, p.z, `${p.name} (${cellOf(p.x, p.z)})`));
+      li.title = `${KIND[p.kind].label} · ${RING_NAME[ringOf(p.x, p.z)]}`;
+      this.list.appendChild(li);
+    }
+    if (found.length < zn.pois.length) {
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = `${zn.pois.length - found.length} Orte warten noch – fahr nahe an ein «?» auf der Karte.`;
+      this.list.appendChild(li);
+    }
+  }
   close() { this.isOpen = false; this.el.hidden = true; this.tip.hidden = true; }
   toggle() { if (this.isOpen) this.close(); else this.open(); }
 
@@ -125,7 +144,7 @@ export class SeaChart {
   private poiAt(x: number, z: number): Poi | null {
     const rad = (14 / this.inner) * WORLD;
     let best: Poi | null = null, bd = rad;
-    for (const p of zone().pois) { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = p; } }
+    for (const p of zone().pois) { if (!this.isFound(p.id)) continue; const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = p; } }
     return best;
   }
 
@@ -200,6 +219,12 @@ export class SeaChart {
     const small = I < 480;
     for (const p of zn.pois) {
       const x = this.px(p.x), z = this.px(p.z), col = KIND[p.kind].color;
+      if (!this.isFound(p.id)) {
+        // unentdeckt: nur ein Fragezeichen
+        c.fillStyle = 'rgba(20,12,6,0.6)'; c.beginPath(); c.arc(x, z, 6.5, 0, Math.PI * 2); c.fill();
+        c.fillStyle = 'rgba(244,234,210,0.85)'; c.font = "800 10px 'Barlow Condensed', system-ui, sans-serif"; c.fillText('?', x, z + 0.5);
+        continue;
+      }
       if (p.kind === 'insel') {
         c.font = `italic 600 ${small ? 9 : 11}px 'Barlow Condensed', system-ui, sans-serif`; c.fillStyle = 'rgba(20,50,24,0.9)';
         c.fillText(p.name, x, z);
