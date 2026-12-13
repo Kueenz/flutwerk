@@ -111,9 +111,11 @@ export class Glimmer {
   setScale(_px: number, _fov: number) { /* Billboards nutzen Welteinheiten */ }
 
   private spawn(g: G, initial = false, avoidX = 0, avoidZ = 0) {
+    // die Welt ist gross: Glimmer treibt immer rund um das Schiff an
+    const cx = initial ? this.cx : avoidX, cz = initial ? this.cz : avoidZ;
     for (let k = 0; k < 80; k++) {
-      const a = this.R() * Math.PI * 2, r = 12 + Math.sqrt(this.R()) * 160;
-      const x = this.cx + Math.cos(a) * r, z = this.cz + Math.sin(a) * r;
+      const a = this.R() * Math.PI * 2, r = initial ? 12 + Math.sqrt(this.R()) * 170 : 50 + Math.sqrt(this.R()) * 170;
+      const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
       if (this.hm.heightAt(x, z) > -1.5) continue;
       if (!initial && Math.hypot(x - avoidX, z - avoidZ) < 45) continue;
       g.x = x; g.z = z; g.state = 'alive'; g.pull = 0; g.fade = initial ? 1 : 0;
@@ -156,7 +158,11 @@ export class Glimmer {
         g.life = (g.life ?? 0) - dt;
         if (g.life <= 0) { g.fade -= dt * 0.8; if (g.fade <= 0) { g.state = 'gone'; g.fade = 0; } }
         else g.fade = Math.min(1, g.fade + dt * 1.5);
-      } else if (g.state === 'alive') g.fade = Math.min(1, g.fade + dt * 0.8);
+      } else if (g.state === 'alive') {
+        g.fade = Math.min(1, g.fade + dt * 0.8);
+        // weit zurückgelassene Glimmer tauchen wieder in der Nähe auf
+        if (Math.abs(shipX - g.x) > 330 || Math.abs(shipZ - g.z) > 330) this.spawn(g, false, shipX, shipZ);
+      }
       const dx = shipX - g.x, dz = shipZ - g.z;
       const dist = Math.hypot(dx, dz);
       // Magnet: nahe Glimmer treiben zum Schiff

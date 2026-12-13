@@ -1,7 +1,7 @@
 // Nachrichten zwischen Spiel und Server (JSON über WebSocket).
 import type { ShipKind, ShotAmmo } from './rules';
 
-export const PROTO = 3;
+export const PROTO = 4;
 export const MAX_PLAYERS = 20;
 export const SNAP_HZ = 12;
 export const STATE_HZ = 12;

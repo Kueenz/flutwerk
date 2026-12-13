@@ -7,7 +7,8 @@ import { U } from '../gfx/uniforms';
 import { Projectiles, Impact, leadAim } from './projectiles';
 import { Loot, LootContent } from './loot';
 import { PlayerUnit, Enemy, Serpent, Jelly, Raider, Crab, EnemyCtx } from './units';
-import { zone } from '../world/zones';
+import { zone, tierAt } from '../world/zones';
+import { HALF } from '../config';
 import { inSafe } from '../shared/rules';
 import { Unit, AmmoKind, DamageKind } from './types';
 import { Progress, Stats, computeStats, AMMO_DEFS, xpNext, EnemyKind, ResKey, ShipKey, RES, ZONE_RES } from '../game/progress';
@@ -95,7 +96,7 @@ export class Combat {
     for (const s of zn.foes) {
       const p = this.deepNear(s.x, s.z);
       const e = s.kind === 'serpent' || s.kind === 'worm' ? new Serpent(p.x, p.z, s.kind === 'worm') : s.kind === 'jelly' ? new Jelly(p.x, p.z) : s.kind === 'crab' ? new Crab(p.x, p.z) : new Raider(p.x, p.z, s.design);
-      e.tier = zn.tier;
+      e.tier = tierAt(zn, p.x, p.z);
       this.enemies.push(e);
       this.group.add(e.object3d);
       if (e instanceof Raider) { this.group.add(e.wake.mesh); e.ship.fire = fx.sparks; }
@@ -198,10 +199,10 @@ export class Combat {
     for (let k = 0; k < 24; k++) {
       const a = this.R() * Math.PI * 2, r = near ? 50 + this.R() * 20 : 90 + this.R() * 60;
       const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
-      if (Math.abs(x) < 300 && Math.abs(z) < 300 && this.hm.heightAt(x, z) < -6 && !this.safe(x, z)) { pos = { x, z }; break; }
+      if (Math.abs(x) < HALF - 40 && Math.abs(z) < HALF - 40 && this.hm.heightAt(x, z) < -6 && !this.safe(x, z)) { pos = { x, z }; break; }
     }
     const g = new Raider(pos.x, pos.z, 'irrlicht', 'ghost');
-    const T = zone().tier;
+    const T = tierAt(zone(), pos.x, pos.z);
     g.tier = T;
     g.maxHp = g.hp = Math.round(g.maxHp * T.hp); g.level += T.lvl; g.xp = Math.round(g.xp * T.reward);
     g.gold = [g.gold[0] * T.reward, g.gold[1] * T.reward]; g.dmgMul *= T.dmg;
@@ -773,6 +774,14 @@ export class Combat {
       broadside: (from, side) => this.fireBroadside(from.ship, side, p, from, false),
     };
     for (const e of [...this.enemies]) {
+      // ferne, ruhige Gegner schlafen (die Welt ist gross) – erst in Sichtweite rechnen und zeichnen
+      const far = !e.puppet && e.alive && !e.aggro && !e.boss && (Math.abs(e.x - p.x) > 380 || Math.abs(e.z - p.z) > 380);
+      if (far !== !!e.asleep) {
+        e.asleep = far;
+        e.object3d.visible = !far;
+        if (e instanceof Raider) e.wake.mesh.visible = !far;
+      }
+      if (far) continue;
       e.update(dt, ctx);
       if (e.puppet) { this.updateRings(e, t); continue; }
       if (e.noRespawn && !e.alive && e.deathT > 7) { this.removeEnemy(e); continue; }

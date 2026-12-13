@@ -24,6 +24,19 @@ export class Life {
   private debris: { im: THREE.InstancedMesh; items: { x: number; z: number; ph: number; rot: number; s: number }[] }[] = [];
   private R = rng(77);
 
+  private flyAt = { x: 0, z: 0 };
+  /** Glühwürmchen über den Inseln rund um einen Punkt verteilen (die Welt ist zu gross für alle) */
+  private placeFlies(cx: number, cz: number) {
+    this.flyAt = { x: cx, z: cz };
+    this.flyPos.length = 0;
+    for (let k = 0; k < 5000 && this.flyPos.length < 260; k++) {
+      const x = cx - 240 + this.R() * 480, z = cz - 240 + this.R() * 480;
+      const h = this.hm.heightAt(x, z);
+      if (h < 1.6 || h > 11) continue;
+      this.flyPos.push({ x, y: h + 1 + this.R() * 3, z, ph: this.R() * 100, sp: 0.5 + this.R() });
+    }
+  }
+
   constructor(private hm: Heightmap) {
     const mat = flatMat({ side: THREE.DoubleSide });
     const wingShape = (pts: [number, number][], color: string) => {
@@ -87,12 +100,7 @@ export class Life {
     this.flies = new Billboards(260, true, 2.0);
     this.flies.mesh.renderOrder = 26;
     this.group.add(this.flies.mesh);
-    for (let k = 0; k < 4000 && this.flyPos.length < 260; k++) {
-      const x = -220 + this.R() * 440, z = -220 + this.R() * 440;
-      const h = this.hm.heightAt(x, z);
-      if (h < 1.6 || h > 11) continue;
-      this.flyPos.push({ x, y: h + 1 + this.R() * 3, z, ph: this.R() * 100, sp: 0.5 + this.R() });
-    }
+    this.placeFlies(0, 0);
 
     // Springende Fische
     const fishGeo = merge([
@@ -111,7 +119,7 @@ export class Life {
     const barrel = merge([cyl(0.38, 0.38, 1.0, 10, '#7a5230', {}, 0.08), cyl(0.4, 0.4, 0.07, 10, '#2b2e33', { y: 0.3 }, 0), cyl(0.4, 0.4, 0.07, 10, '#2b2e33', { y: -0.3 }, 0)]);
     const plank = box(2.6, 0.14, 0.45, '#8a6a48', {}, 0.1);
     const crate = merge([box(0.9, 0.9, 0.9, '#a07a4a', {}, 0.06), box(0.95, 0.12, 0.95, '#7a5a34', { y: 0.2 }, 0)]);
-    const centers = zone().id === 'bucht' ? [{ x: WRECK.x, z: WRECK.z, r: 16, n: 9 }, ...TOWERS.slice(0, 5).map((t) => ({ x: t.x, z: t.z, r: 14, n: 3 }))] : zone().debris;
+    const centers = zone().id === 'bucht' ? [{ x: WRECK.x, z: WRECK.z, r: 16, n: 9 }, ...TOWERS.slice(0, 5).map((t) => ({ x: t.x, z: t.z, r: 14, n: 3 })), ...zone().debris] : zone().debris;
     const kinds = [barrel, plank, crate];
     const lists: { x: number; z: number; ph: number; rot: number; s: number }[][] = [[], [], []];
     for (const c of centers) {
@@ -190,7 +198,13 @@ export class Life {
       d.im.instanceMatrix.needsUpdate = true;
     }
 
+    if (night > 0 && Math.hypot(shipX - this.flyAt.x, shipZ - this.flyAt.z) > 160) this.placeFlies(shipX, shipZ);
     for (const s of this.gulls) {
+      // Möwen begleiten das Schiff über die weite See
+      if (Math.abs(s.cx - shipX) > 330 || Math.abs(s.cz - shipZ) > 330) {
+        const a = this.R() * Math.PI * 2, d = 200 + this.R() * 90;
+        s.cx = shipX + Math.cos(a) * d; s.cz = shipZ + Math.sin(a) * d;
+      }
       const a = t * s.sp + s.ph;
       const x = s.cx + Math.cos(a) * s.r, z = s.cz + Math.sin(a) * s.r;
       const y = s.h + Math.sin(t * 0.7 + s.ph) * 1.5;

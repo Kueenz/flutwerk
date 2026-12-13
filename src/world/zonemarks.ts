@@ -61,7 +61,7 @@ export function buildZoneMarks(hm: Heightmap, zn: ZoneDef, fx: { smoke?: Particl
       g.castShadow = true;
       group.add(g);
       solid.push(place(cyl(0.18 * s, 0.25 * s, 9 * s, 6, '#4a3424'), { x: m.x + Math.sin(m.r ?? 0) * 2, y: 2.4, z: m.z + Math.cos(m.r ?? 0) * 2, rz: 0.5, rx: 0.2 }));
-      obstacles.push({ x: m.x, z: m.z, r: 8 * s });
+      obstacles.push({ x: m.x, z: m.z, r: 3.5 * s });
     } else if (m.kind === 'tower') {
       // verrosteter Turm einer versunkenen Fabrik
       const h = (10 + R() * 10) * s, w = 7 * s;
@@ -75,6 +75,37 @@ export function buildZoneMarks(hm: Heightmap, zn: ZoneDef, fx: { smoke?: Particl
       solid.push(place(paint(new THREE.ConeGeometry(6 * s, 9 * s, 9, 1, true), '#2e2a26', 0.12), { x: m.x, y: top - 4.5 * s, z: m.z }));
       glow.push(place(paint(new THREE.CylinderGeometry(1.6 * s, 1.2 * s, 0.4, 10), '#ff8a20', 0), { x: m.x, y: top - 0.4, z: m.z }));
       vents.push({ x: m.x, y: top, z: m.z, s });
+    } else if (m.kind === 'platform') {
+      // verlassene Bohrinsel: vier Beine, Deck, Kran, Fackel – Rost überall
+      const rot = m.r ?? 0, ca = Math.cos(rot), sa = Math.sin(rot);
+      const at = (lx: number, lz: number) => ({ x: m.x + lx * ca - lz * sa, z: m.z + lx * sa + lz * ca });
+      const L = 7 * s;
+      for (const [lx, lz] of [[-L, -L], [L, -L], [-L, L], [L, L]]) {
+        const p = at(lx, lz);
+        solid.push(cyl(0.7 * s, 0.9 * s, 14, 8, '#6a4a34', { x: p.x, y: -2, z: p.z }, 0.08));
+        solid.push(cyl(0.95 * s, 0.95 * s, 0.6, 8, '#c9a23a', { x: p.x, y: 0.4, z: p.z }, 0.05));
+        obstacles.push({ x: p.x, z: p.z, r: 1.3 * s });
+      }
+      // Querstreben
+      for (const [lx, lz, len, ry] of [[0, -L, 2 * L, 0], [0, L, 2 * L, 0], [-L, 0, 2 * L, Math.PI / 2], [L, 0, 2 * L, Math.PI / 2]] as const) {
+        const p = at(lx, lz);
+        solid.push(box(len, 0.35, 0.35, '#5a3a28', { x: p.x, y: 2.2, z: p.z, ry: ry - rot }, 0.06));
+      }
+      const c = at(0, 0);
+      solid.push(box(2 * L + 4 * s, 0.9, 2 * L + 4 * s, '#7a5a40', { x: c.x, y: 5.2, z: c.z, ry: -rot }, 0.1));
+      const hut = at(-L * 0.4, -L * 0.3);
+      solid.push(box(5 * s, 3.2 * s, 4 * s, '#a8a196', { x: hut.x, y: 5.6 + 1.6 * s, z: hut.z, ry: -rot }, 0.08));
+      solid.push(box(5.4 * s, 0.4, 4.4 * s, '#8a3a2a', { x: hut.x, y: 5.8 + 3.2 * s, z: hut.z, ry: -rot }, 0.05));
+      // Kranarm
+      const cr = at(L * 0.6, L * 0.5);
+      solid.push(cyl(0.4, 0.5, 9 * s, 6, '#c9a23a', { x: cr.x, y: 5.6 + 4.5 * s, z: cr.z }, 0.05));
+      solid.push(box(12 * s, 0.5, 0.5, '#c9a23a', { x: cr.x - 4 * s * ca, y: 5.6 + 9 * s, z: cr.z - 4 * s * sa, ry: -rot, rz: 0.25 }, 0.05));
+      // Fackelturm mit ewiger Flamme
+      const fl = at(L + 2 * s, -L - 2 * s);
+      solid.push(cyl(0.3, 0.45, 12 * s, 6, '#4a3a30', { x: fl.x, y: 5.6 + 6 * s, z: fl.z, rz: 0.12 }, 0.05));
+      glow.push(place(paint(new THREE.ConeGeometry(0.9 * s, 2.6 * s, 7), '#ff9a2a', 0), { x: fl.x + 0.7 * s, y: 5.6 + 12.6 * s, z: fl.z }));
+      vents.push({ x: fl.x + 0.7 * s, y: 5.6 + 13 * s, z: fl.z, s: 0.5 });
+
     } else if (m.kind === 'crystal') {
       // gelbe Schwefelkristalle, die aus dem Wasser ragen
       for (let k = 0; k < 7; k++) {
@@ -92,7 +123,7 @@ export function buildZoneMarks(hm: Heightmap, zn: ZoneDef, fx: { smoke?: Particl
   if (lamps.length) group.add(new THREE.Mesh(merge(lamps.map((g) => paint(g, '#ffffff', 0))), lampMat));
 
   let steamT = 0;
-  const update = (t: number, lampsK: number) => {
+  const update = (t: number, lampsK: number, fx0 = 0, fz0 = 0) => {
     lampMat.color.setRGB(1, 0.78, 0.45).multiplyScalar(0.6 + lampsK * 4);
     glowMat.emissiveIntensity = 0.45 + lampsK * 1.1 + Math.sin(t * 1.3) * 0.05;
     // Dampf und Funken aus den Schloten
@@ -101,6 +132,7 @@ export function buildZoneMarks(hm: Heightmap, zn: ZoneDef, fx: { smoke?: Particl
       const smoke = fx.smoke, sparks = fx.sparks;
       steamT = 0;
       for (const v of vents) {
+        if (Math.abs(v.x - fx0) > 260 || Math.abs(v.z - fz0) > 260) continue;
         smoke.emit({ x: v.x + (Math.random() - 0.5) * 2 * v.s, y: v.y, z: v.z + (Math.random() - 0.5) * 2 * v.s, vx: 0.6, vy: 3 + Math.random() * 2, vz: 0.3, drag: 0.4,
           max: 5, s0: 2.5 * v.s, s1: 9 * v.s, r: 0.85, g: 0.86, b: 0.7, a: 0.28, fadeIn: 0.3 });
         if (Math.random() < 0.3) sparks.emit({ x: v.x, y: v.y, z: v.z, vy: 4 + Math.random() * 3, vx: (Math.random() - 0.5) * 2, vz: (Math.random() - 0.5) * 2, grav: 6, max: 1, s0: 0.6, s1: 0.1, r: 3, g: 1.4, b: 0.3, a: 1, fadeIn: 0.02 });

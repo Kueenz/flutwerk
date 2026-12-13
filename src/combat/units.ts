@@ -80,6 +80,8 @@ export abstract class Enemy implements Unit {
   abstract readonly kind: 'serpent' | 'jelly' | 'raider' | 'crab' | 'worm';
   /** Stärke des Seegebiets (Stufen-Aufschlag, Faktoren für Leben, Schaden, Beute) */
   tier = { lvl: 0, hp: 1, dmg: 1, reward: 1 };
+  /** weit weg vom Spieler: wird nicht gerechnet */
+  asleep = false;
   level = 1;
   /** Elite: stärker, grösser, mehr Beute */
   elite = false;

@@ -1,7 +1,8 @@
 // Gemeinsame Welt auf dem Server: Gegner mit KI, Tageszeit, Sturm, Nebelfahrer, Zwischenboss.
 // Gleiches Verhalten wie im Einzelspieler (src/combat/units.ts), aber ohne Grafik.
 import { Heightmap } from '../src/world/heightmap';
-import { ZoneDef } from '../src/world/zones';
+import { ZoneDef, tierAt } from '../src/world/zones';
+import { HALF } from '../src/config';
 import { ShipKind, SHIP_DIMS, CANNONS, inSafe, hullHit, lead, toLocal, broadsideAim, BALL_SPEED, besidePoint } from '../src/shared/rules';
 import { FoeKind, FOE_CODE, FoeFlag } from '../src/shared/protocol';
 
@@ -38,6 +39,8 @@ export interface Foe {
   /** wer hat wann Schaden gemacht (für Beute an alle Beteiligten) */
   dmgBy: Map<number, number>;
   target?: { x: number; z: number } | null;
+  /** Stärke an der Heimatstelle (weiter draussen stärker) */
+  tier: { lvl: number; hp: number; dmg: number; reward: number };
 }
 
 const BASE: Record<FoeKind, { hp: number; xp: number; gold: [number, number]; level: number; r: number }> = {
@@ -90,14 +93,14 @@ export class World {
 
   make(kind: FoeKind, x: number, z: number, design: ShipKind, variant: 'normal' | 'ghost' | 'boss' | 'escort' = 'normal') {
     const b = BASE[kind];
-    const T = this.zn.tier;
+    const T = tierAt(this.zn, x, z);
     const f: Foe = {
       id: this.nextId++, kind, design, x, z, h: R() * 6, speed: 0, maxSpeed: 12.5,
       hp: b.hp, maxHp: b.hp, alive: true, level: b.level, elite: false, ghost: false, boss: false, escort: variant === 'escort',
       spawnX: x, spawnZ: z, respawnT: 0, deathT: 0, aggro: false, tgt: null, dmgMul: 1, size: 1, xp: b.xp, gold: [...b.gold],
       burn: 0, burnBy: 0, burnTick: 0, corroded: 0, chilled: 0, hooked: 0, warn: 0, lunge: 0, dash: 0, dashCd: 2, windup: 0, windSide: 1,
       shotCd: 1 + R() * 2, biteCd: 0, reload: { 1: 0, [-1]: 0 }, reloadTime: 3.8, range: 36, wander: R() * 6, calledHelp: false,
-      pts: Array.from({ length: 14 }, (_, i) => ({ x, z: z - i * 1.15 })), dmgBy: new Map(),
+      pts: Array.from({ length: 14 }, (_, i) => ({ x, z: z - i * 1.15 })), dmgBy: new Map(), tier: T,
     };
     // Stärke des Seegebiets
     Object.assign(f, { hp: Math.round(b.hp * T.hp), maxHp: Math.round(b.hp * T.hp), level: b.level + T.lvl, xp: Math.round(b.xp * T.reward), gold: [b.gold[0] * T.reward, b.gold[1] * T.reward], dmgMul: T.dmg });
@@ -111,7 +114,7 @@ export class World {
   private rollElite(f: Foe) {
     if (f.ghost || f.boss || f.escort) return;
     const on = R() < 0.08 + this.night * 0.08 + this.storm * 0.14;
-    const b = BASE[f.kind], T = this.zn.tier;
+    const b = BASE[f.kind], T = f.tier;
     f.elite = on;
     f.maxHp = f.hp = Math.round(b.hp * T.hp * (on ? 2.4 : 1));
     f.xp = Math.round(b.xp * T.reward * (on ? 2.5 : 1));
@@ -201,7 +204,7 @@ export class World {
           const p = players[Math.floor(R() * players.length)];
           for (let k = 0; k < 24; k++) {
             const a = R() * Math.PI * 2, r = 90 + R() * 60, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
-            if (Math.abs(x) < 290 && Math.abs(z) < 290 && this.hm.heightAt(x, z) < -6 && !this.safe(x, z)) {
+            if (Math.abs(x) < HALF - 40 && Math.abs(z) < HALF - 40 && this.hm.heightAt(x, z) < -6 && !this.safe(x, z)) {
               const g = this.make('raider', x, z, 'irrlicht', 'ghost');
               g.design = 'irrlicht';
               this.ev.say('Nebel zieht auf … ein Geisterschiff gleitet durch die Nacht: der Nebelfahrer!');

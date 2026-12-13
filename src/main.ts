@@ -17,7 +17,7 @@ import { Post } from './gfx/post';
 import { CameraRig } from './gfx/camera';
 import { setZone, ZONES, ZoneId } from './world/zones';
 import { buildZoneMarks } from './world/zonemarks';
-import { clamp } from './config';
+import { clamp, HALF } from './config';
 import { Minimap } from './ui/minimap';
 import { Sound } from './ui/sound';
 import { Combat } from './combat/combat';
@@ -81,7 +81,11 @@ async function start(saved: Saved = {}) {
   const town = bay ? buildTown(hm) : { group: new THREE.Group(), obstacles: [], exclude: () => false, update: (_t: number, _l: number) => {} };
   scene.add(town.group);
   const zoneFx: { smoke?: Particles; sparks?: Particles } = {};
-  const marks = bay ? buildLandmarks(hm) : buildZoneMarks(hm, zn, zoneFx);
+  // Bucht: handgebaute Wahrzeichen im Kern, ringsum die Orte des Weltgenerators
+  const zmarks = buildZoneMarks(hm, zn, zoneFx);
+  const land = bay ? buildLandmarks(hm) : null;
+  const marks = land ? { group: new THREE.Group().add(land.group, zmarks.group), obstacles: [...land.obstacles, ...zmarks.obstacles],
+    update: (t: number, l: number, x: number, z: number) => { land.update(t, l); zmarks.update(t, l, x, z); } } : zmarks;
   scene.add(marks.group);
   hm.stamp([...town.obstacles, ...marks.obstacles]);
   U.uHM.value = hm.buildTexture();
@@ -662,7 +666,7 @@ async function start(saved: Saved = {}) {
     for (let k = 0; k < 30; k++) {
       const a = Math.random() * Math.PI * 2, r = params.has('swarm') ? 30 : 60 + Math.random() * 70;
       const x = ship.x + Math.sin(a) * r, z = ship.z + Math.cos(a) * r;
-      if (Math.abs(x) > 290 || Math.abs(z) > 290 || hm.heightAt(x, z) > -4 || combat.safe(x, z)) continue;
+      if (Math.abs(x) > HALF - 40 || Math.abs(z) > HALF - 40 || hm.heightAt(x, z) > -4 || combat.safe(x, z)) continue;
       if (glimmer.startSwarm(x, z)) {
         toast('Ein Glimmerschwarm funkelt in der Nähe – schnell, er hält nur eine Minute! (Seekarte)');
         soundRef?.chime(1);
@@ -785,7 +789,7 @@ async function start(saved: Saved = {}) {
     wake.update(dt, ship.x, ship.z, ship.heading, ship.speed / ship.maxSpeed, ship.sternOffset);
     glimmer.update(dt, t, ship.x, ship.z, mood.night, sparks);
     town.update(t, mood.lamps);
-    marks.update(t, mood.lamps);
+    marks.update(t, mood.lamps, ship.x, ship.z);
     life.update(dt, t, mood.night, ship.x, ship.z, spray);
     sparks.update(dt); smoke.update(dt); spray.update(dt); debris.update(dt);
     rain.update(dt, t, rig.target);

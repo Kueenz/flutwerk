@@ -3,11 +3,43 @@ import { Heightmap } from '../world/heightmap';
 import { WORLD, HALF } from '../config';
 import { LIGHTHOUSE, HARBOR } from '../world/layout';
 import { zone } from '../world/zones';
+import { CELL, COLS, NCELL } from '../world/grid';
 
 const VIEW = 300; // sichtbarer Ausschnitt in Metern (Durchmesser)
+const CHART = 1024; // Auflösung der vorberechneten Seekarte (≈ 2 m pro Pixel)
+
+/** Grundkarte der ganzen Welt (wird auch von der grossen Seekarte genutzt) */
+export function buildChart(hm: Heightmap) {
+  const n = CHART;
+  const base = document.createElement('canvas');
+  base.width = base.height = n;
+  const bctx = base.getContext('2d')!;
+  const img = bctx.createImageData(n, n);
+  const col = (h: number): [number, number, number] => {
+    if (h > 9) return [104, 140, 78];
+    if (h > 1.4) return [122, 170, 88];
+    if (h > 0) return [232, 212, 160];
+    if (h > -1.5) return [120, 214, 200];
+    if (h > -4) return [62, 168, 178];
+    if (h > -9) return [30, 112, 150];
+    return [18, 72, 112];
+  };
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const x = -HALF + ((i + 0.5) / n) * WORLD, z = -HALF + ((j + 0.5) / n) * WORLD;
+      const [r, g, b] = col(hm.heightAt(x, z));
+      const k = (j * n + i) * 4;
+      // feines Papierkorn
+      const grain = ((i * 7 + j * 13) % 5) - 2;
+      img.data[k] = r + grain; img.data[k + 1] = g + grain; img.data[k + 2] = b + grain; img.data[k + 3] = 255;
+    }
+  }
+  bctx.putImageData(img, 0, 0);
+  return base;
+}
 
 export class Minimap {
-  private base: HTMLCanvasElement;
+  readonly base: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private size: number;
   onPick?: (x: number, z: number) => void;
@@ -15,35 +47,8 @@ export class Minimap {
   constructor(private canvas: HTMLCanvasElement, hm: Heightmap) {
     this.size = canvas.width;
     this.ctx = canvas.getContext('2d')!;
-    // Grundkarte einmal vorberechnen (ganze Welt, 1 Pixel ≈ 1.25 m)
-    const n = 512;
-    this.base = document.createElement('canvas');
-    this.base.width = this.base.height = n;
-    const bctx = this.base.getContext('2d')!;
-    const img = bctx.createImageData(n, n);
-    const col = (h: number): [number, number, number] => {
-      if (h > 9) return [104, 140, 78];
-      if (h > 1.4) return [122, 170, 88];
-      if (h > 0) return [232, 212, 160];
-      if (h > -1.5) return [120, 214, 200];
-      if (h > -4) return [62, 168, 178];
-      if (h > -9) return [30, 112, 150];
-      return [18, 72, 112];
-    };
-    for (let j = 0; j < n; j++) {
-      for (let i = 0; i < n; i++) {
-        const x = -HALF + ((i + 0.5) / n) * WORLD, z = -HALF + ((j + 0.5) / n) * WORLD;
-        const h = hm.heightAt(x, z);
-        const [r, g, b] = col(h);
-        const k = (j * n + i) * 4;
-        // feines Papierkorn
-        const grain = ((i * 7 + j * 13) % 5) - 2;
-        img.data[k] = r + grain; img.data[k + 1] = g + grain; img.data[k + 2] = b + grain; img.data[k + 3] = 255;
-      }
-    }
-    bctx.putImageData(img, 0, 0);
-    // Küstenlinien dunkel nachzeichnen
-    bctx.globalCompositeOperation = 'source-over';
+    // Grundkarte einmal vorberechnen (ganze Welt)
+    this.base = buildChart(hm);
     canvas.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
       const r = canvas.getBoundingClientRect();
@@ -74,15 +79,25 @@ export class Minimap {
     c.translate(S / 2, S / 2);
     c.rotate(yaw);
     // Weltkarte so verschieben, dass das Schiff in der Mitte liegt
-    const px = (WORLD / 512) ;
-    c.drawImage(this.base, (-HALF - shipX) * scale, (-HALF - shipZ) * scale, 512 * px * scale, 512 * px * scale);
-    // Gitter wie auf einer Seekarte
-    c.strokeStyle = 'rgba(255,255,255,0.12)';
+    c.drawImage(this.base, (-HALF - shipX) * scale, (-HALF - shipZ) * scale, WORLD * scale, WORLD * scale);
+    // Raster der Seekarte (100-m-Felder) mit Feldnamen
+    c.strokeStyle = 'rgba(255,255,255,0.16)';
     c.lineWidth = 1;
-    for (let g = -HALF; g <= HALF; g += 80) {
-      c.beginPath(); c.moveTo((g - shipX) * scale, -S); c.lineTo((g - shipX) * scale, S); c.stroke();
-      c.beginPath(); c.moveTo(-S, (g - shipZ) * scale); c.lineTo(S, (g - shipZ) * scale); c.stroke();
+    for (let g = -HALF; g <= HALF; g += CELL) {
+      if (Math.abs(g - shipX) < VIEW) { c.beginPath(); c.moveTo((g - shipX) * scale, -S); c.lineTo((g - shipX) * scale, S); c.stroke(); }
+      if (Math.abs(g - shipZ) < VIEW) { c.beginPath(); c.moveTo(-S, (g - shipZ) * scale); c.lineTo(S, (g - shipZ) * scale); c.stroke(); }
     }
+    c.font = '600 10px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillStyle = 'rgba(255,255,255,0.32)';
+    const i0 = Math.max(0, Math.floor((shipX - VIEW / 2 + HALF) / CELL)), i1 = Math.min(NCELL - 1, Math.floor((shipX + VIEW / 2 + HALF) / CELL));
+    const j0 = Math.max(0, Math.floor((shipZ - VIEW / 2 + HALF) / CELL)), j1 = Math.min(NCELL - 1, Math.floor((shipZ + VIEW / 2 + HALF) / CELL));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const cx = -HALF + (i + 0.5) * CELL, cz = -HALF + (j + 0.5) * CELL;
+      c.save(); c.translate((cx - shipX) * scale, (cz - shipZ) * scale); c.rotate(-yaw); c.fillText(`${COLS[i]}${j + 1}`, 0, 0); c.restore();
+    }
+    // Weltrand
+    c.strokeStyle = 'rgba(255,120,90,0.6)'; c.lineWidth = 2;
+    c.strokeRect((-HALF - shipX) * scale, (-HALF - shipZ) * scale, WORLD * scale, WORLD * scale);
     // Orte
     const dot = (x: number, z: number, r: number, fill: string) => {
       c.beginPath(); c.arc((x - shipX) * scale, (z - shipZ) * scale, r, 0, Math.PI * 2); c.fillStyle = fill; c.fill();
@@ -97,6 +112,14 @@ export class Minimap {
       c.beginPath(); c.arc((zn.safe.x - shipX) * scale, (zn.safe.z - shipZ) * scale, zn.safe.r * scale, 0, Math.PI * 2); c.stroke();
       c.setLineDash([]);
       dot(zn.safe.x, zn.safe.z, 3.2, '#3b2c1e');
+    }
+    // benannte Orte: kleine Rauten
+    for (const p of zn.pois) {
+      if (Math.abs(p.x - shipX) > VIEW * 0.75 || Math.abs(p.z - shipZ) > VIEW * 0.75 || p.kind === 'insel' || p.kind === 'hafen') continue;
+      c.save(); c.translate((p.x - shipX) * scale, (p.z - shipZ) * scale); c.rotate(Math.PI / 4);
+      c.fillStyle = 'rgba(30,20,10,0.7)'; c.fillRect(-3.6, -3.6, 7.2, 7.2);
+      c.fillStyle = '#f4e3b8'; c.fillRect(-2.4, -2.4, 4.8, 4.8);
+      c.restore();
     }
     // Glimmer
     for (const g of glims) {

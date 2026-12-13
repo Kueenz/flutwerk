@@ -57,8 +57,9 @@ export class NetFoes {
       en.flags = flags;
     }
     // vom Server entfernte Gegner (Geist, Maate) nach der Untergangs-Animation wegräumen
+    // (ferne Gegner kommen nur einmal pro Sekunde – deshalb grosszügig warten)
     for (const [id, en] of this.map) {
-      if (en.seen < time - 1500 && (!en.e.alive ? en.e.deathT > 4 : true)) { this.map.delete(id); this.changed = true; }
+      if (en.seen < time - 3500 && (!en.e.alive ? en.e.deathT > 4 : true)) { this.map.delete(id); this.changed = true; }
     }
   }
 

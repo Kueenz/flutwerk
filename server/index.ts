@@ -11,6 +11,7 @@ import { PROTO, MAX_PLAYERS, SNAP_HZ, PlayerInfo, PlayerState, ClientMsg, Server
 import { ShipKind, SHIP_DIMS, CANNONS, inSafe, PVP_MIN_LEVEL, broadsideAim, hullHit, lead, toLocal, BALL_SPEED, HARPOON_SPEED, ARC_SIN } from '../src/shared/rules';
 import { World, Sailor } from './world';
 import { ZONES, ZoneDef, ZoneId } from '../src/world/zones';
+import { HALF } from '../src/config';
 
 const PORT = Number(process.env.PORT || 2567);
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -31,6 +32,9 @@ interface Pending { at: number; fn: () => void }
 
 let nextId = 1;
 const now = () => Date.now();
+
+/** Sichtweite für schnelle Gegner-Updates (Meter, quadratisch um das Schiff) */
+const INTEREST = 420;
 
 class Room {
   players = new Map<number, Player>();
@@ -97,7 +101,7 @@ class Room {
       case 'info': p.info = sanitizeInfo(m.info, p.info.name); this.broadcast({ t: 'info', id: p.id, info: p.info }, p.id); return;
       case 'st': {
         const t = now(), since = Math.max(0.05, (t - p.lastSt) / 1000);
-        const x = clampN(m.x, -320, 320, p.st.x), z = clampN(m.z, -320, 320, p.st.z);
+        const x = clampN(m.x, -HALF, HALF, p.st.x), z = clampN(m.z, -HALF, HALF, p.st.z);
         // Plausibel? Ein Schiff kommt höchstens ~40 m/s weit (plus etwas Spielraum).
         // Kommen Pakete gebündelt an (Netz-Ruckler), wird die Position NICHT verworfen – sonst friert sie ein
         // und alle Schüsse gehen ins Leere. Stattdessen läuft der Server der Meldung begrenzt hinterher.
@@ -286,10 +290,18 @@ class Room {
     for (const q of due) q.fn();
   }
 
+  private snapN = 0;
   snapshot() {
     if (!this.players.size) return;
-    this.broadcast({ t: 'snap', time: now(), p: [...this.players.values()].map((p) => [p.id, +p.st.x.toFixed(2), +p.st.z.toFixed(2), +p.st.h.toFixed(3), +p.st.s.toFixed(2), Math.round(p.st.hp), Math.round(p.st.mhp), p.st.alive ? 1 : 0]),
-      e: this.world.snap(), hour: +this.world.hour.toFixed(3), storm: +this.world.storm.toFixed(3) });
+    const time = now(), full = this.snapN++ % SNAP_HZ === 0;
+    const p = [...this.players.values()].map((p): [number, number, number, number, number, number, number, number] => [p.id, +p.st.x.toFixed(2), +p.st.z.toFixed(2), +p.st.h.toFixed(3), +p.st.s.toFixed(2), Math.round(p.st.hp), Math.round(p.st.mhp), p.st.alive ? 1 : 0]);
+    const rows = this.world.snap(), foes = this.world.foes;
+    const hour = +this.world.hour.toFixed(3), storm = +this.world.storm.toFixed(3);
+    // Sichtweite: nahe Gegner mit voller Rate, ferne nur einmal pro Sekunde (die Welt ist 2 km gross)
+    for (const pl of this.players.values()) {
+      const e = full ? rows : rows.filter((_, i) => { const f = foes[i]; return f.boss || f.ghost || (Math.abs(f.x - pl.st.x) < INTEREST && Math.abs(f.z - pl.st.z) < INTEREST); });
+      this.send(pl, { t: 'snap', time, p, e, hour, storm });
+    }
   }
 }
 

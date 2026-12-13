@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WORLD, HALF, HM_RES, DEEP, smoothstep, lerp, clamp } from '../config';
 import { fbm, noise2 } from '../noise';
 import { zone, ZoneDef } from './zones';
+import type { Island, Sandbar } from './layout';
 
 export interface Obstacle { x: number; z: number; r: number }
 
@@ -21,9 +22,28 @@ function segDist(px: number, pz: number, x1: number, z1: number, x2: number, z2:
   return Math.hypot(px - (x1 + dx * t), pz - (z1 + dz * t));
 }
 
+// Räumlicher Index: welche Inseln und Sandbänke reichen in welches 100-m-Feld?
+const BK = 100, NB = Math.ceil(WORLD / BK);
+interface Index { isl: Island[][]; sb: Sandbar[][] }
+const INDEX = new WeakMap<ZoneDef, Index>();
+const bk = (v: number) => clamp(Math.floor((v + HALF) / BK), 0, NB - 1);
+function indexOf(zn: ZoneDef) {
+  let ix = INDEX.get(zn);
+  if (ix) return ix;
+  ix = { isl: Array.from({ length: NB * NB }, () => []), sb: Array.from({ length: NB * NB }, () => []) };
+  const put = <T,>(arr: T[][], o: T, x0: number, z0: number, x1: number, z1: number) => {
+    for (let j = bk(z0); j <= bk(z1); j++) for (let i = bk(x0); i <= bk(x1); i++) arr[j * NB + i].push(o);
+  };
+  for (const is of zn.islands) { const e = is.r * 1.7 + 60; put(ix.isl, is, is.x - e, is.z - e, is.x + e, is.z + e); }
+  for (const s of zn.sandbars) { const e = s.w * 1.3 + 26; put(ix.sb, s, Math.min(s.x1, s.x2) - e, Math.min(s.z1, s.z2) - e, Math.max(s.x1, s.x2) + e, Math.max(s.z1, s.z2) + e); }
+  INDEX.set(zn, ix);
+  return ix;
+}
+
 export function rawHeight(x: number, z: number, zn: ZoneDef = zone()) {
   let h = DEEP + fbm(x * 0.012, z * 0.012, 3, 7) * 2.5;
-  for (const is of zn.islands) {
+  const ix = indexOf(zn), cellK = bk(z) * NB + bk(x);
+  for (const is of ix.isl[cellK]) {
     const dist = Math.hypot(x - is.x, z - is.z);
     if (dist > is.r * 1.7 + 60) continue;
     const warp = 1 + 0.32 * fbm(x * 0.021 + is.seed * 13.1, z * 0.021 - is.seed * 7.7, 4, 3);
@@ -35,7 +55,7 @@ export function rawHeight(x: number, z: number, zn: ZoneDef = zone()) {
     }
     h = Math.max(h, ih);
   }
-  for (const s of zn.sandbars) {
+  for (const s of ix.sb[cellK]) {
     const ds = segDist(x, z, s.x1, s.z1, s.x2, s.z2);
     if (ds > s.w * 1.3 + 26) continue;
     const sh = ds < s.w * 1.3

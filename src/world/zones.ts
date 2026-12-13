@@ -2,9 +2,13 @@
 // Reine Daten (ohne three.js) – Spiel und Server nutzen dieselben Zonen.
 import { Island, Sandbar, ISLANDS, SANDBARS, HARBOR, SHIP_SPAWN, RUIN_CRANE } from './layout';
 import type { ShipKind } from '../shared/rules';
+import { expandZone, ringOf } from './worldgen';
 
 export type ZoneId = 'bucht' | 'leucht' | 'rost' | 'schwefel';
 export type FoeType = 'jelly' | 'serpent' | 'raider' | 'crab' | 'worm';
+export type PoiKind = 'hafen' | 'leuchtturm' | 'ruinen' | 'wrack' | 'turm' | 'riff' | 'schlot' | 'kristall' | 'plattform' | 'insel';
+/** benannter Ort auf der Seekarte (Ziel für Aufträge, Rätsel, Erkundung) */
+export interface Poi { id: string; name: string; kind: PoiKind; x: number; z: number }
 
 export interface ZoneDef {
   id: ZoneId; name: string; level: number;
@@ -25,7 +29,9 @@ export interface ZoneDef {
   /** Treibgut-Stellen */
   debris: { x: number; z: number; r: number; n: number }[];
   /** Sehenswertes (Wracks, Schlote, Korallen) */
-  marks: { kind: 'wreck' | 'tower' | 'vent' | 'coral' | 'crystal'; x: number; z: number; s: number; r?: number }[];
+  marks: { kind: 'wreck' | 'tower' | 'vent' | 'coral' | 'crystal' | 'platform'; x: number; z: number; s: number; r?: number }[];
+  /** benannte Orte (vom Weltgenerator ergänzt) */
+  pois: Poi[];
   /** Ankerplatz-Bojen (nicht in Ankerstadt) */
   anchorage: boolean;
   /** Name des sicheren Liegeplatzes (Werft, Labor, Kneipe) */
@@ -51,6 +57,7 @@ const bucht: ZoneDef = {
   glimmer: { n: 34, blue: 0.22 },
   debris: [],
   marks: [],
+  pois: [],
   anchorage: false,
   port: 'Ankerstadt',
 };
@@ -85,6 +92,7 @@ const leucht: ZoneDef = {
     { kind: 'coral', x: -20, z: 10, s: 1.2 }, { kind: 'coral', x: 90, z: 80, s: 1 }, { kind: 'coral', x: -90, z: -100, s: 1.4 },
     { kind: 'coral', x: 150, z: -90, s: 1.1 }, { kind: 'coral', x: 20, z: 210, s: 0.9 }, { kind: 'coral', x: 230, z: -60, s: 1.2 },
   ],
+  pois: [],
   anchorage: true,
   port: 'Ankerplatz im Leuchtalgen-Meer',
 };
@@ -117,6 +125,7 @@ const rost: ZoneDef = {
     { kind: 'wreck', x: 30, z: 20, s: 1, r: 0.6 }, { kind: 'wreck', x: 150, z: 40, s: 1.2, r: 2.4 }, { kind: 'wreck', x: -60, z: 60, s: 0.9, r: 4 },
     { kind: 'tower', x: 110, z: -120, s: 1 }, { kind: 'tower', x: 90, z: -150, s: 0.8 }, { kind: 'tower', x: -100, z: -180, s: 1.1 },
   ],
+  pois: [],
   anchorage: true,
   port: 'Ankerplatz der Rostsee',
 };
@@ -149,9 +158,13 @@ const schwefel: ZoneDef = {
     { kind: 'vent', x: 220, z: -160, s: 1 }, { kind: 'crystal', x: 10, z: 40, s: 1 }, { kind: 'crystal', x: 120, z: -90, s: 1.2 },
     { kind: 'crystal', x: -80, z: -40, s: 0.9 }, { kind: 'crystal', x: 180, z: 180, s: 1.1 },
   ],
+  pois: [],
   anchorage: true,
   port: 'Ankerplatz im Schwefelgraben',
 };
+
+// Kern bleibt, ringsum entsteht das weite Meer (src/world/worldgen.ts)
+for (const z of [bucht, leucht, rost, schwefel]) expandZone(z);
 
 export const ZONES: Record<ZoneId, ZoneDef> = { bucht, leucht, rost, schwefel };
 export const ZONE_ORDER: ZoneId[] = ['bucht', 'leucht', 'rost', 'schwefel'];
@@ -160,3 +173,10 @@ export const ZONE_ORDER: ZoneId[] = ['bucht', 'leucht', 'rost', 'schwefel'];
 let active: ZoneDef = bucht;
 export const zone = () => active;
 export function setZone(id: string | null | undefined) { active = ZONES[(id ?? 'bucht') as ZoneId] ?? bucht; return active; }
+
+export { ringOf };
+/** Stärke der Gegner an einer Stelle: je weiter draussen, desto stärker – und lohnender */
+export function tierAt(zn: ZoneDef, x: number, z: number) {
+  const r = ringOf(x, z), T = zn.tier;
+  return { lvl: T.lvl + r * 2, hp: T.hp * (1 + 0.25 * r), dmg: T.dmg * (1 + 0.15 * r), reward: T.reward * (1 + 0.3 * r) };
+}

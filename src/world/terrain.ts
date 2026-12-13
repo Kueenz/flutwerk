@@ -19,7 +19,10 @@ export function buildTerrain(hm: Heightmap) {
   const pal = zone().palette;
   const SAND = pal.sand ? pal.sand.map(C) : SAND0, GRASS = pal.grass ? pal.grass.map(C) : GRASS0, ROCK = pal.rock ? pal.rock.map(C) : ROCK0;
   const GRASS_HIGH = pal.grass ? [GRASS[1].clone().multiplyScalar(0.85), GRASS[3].clone().multiplyScalar(0.85)] : GRASS_HIGH0;
-  const N = 300;
+  // gleiche Facettengrösse wie früher (≈ 2.1 m), das Gelände ist in Kacheln aufgeteilt,
+  // damit nur sichtbare Kacheln gezeichnet werden (die Welt ist 2 km gross)
+  const N = Math.round(WORLD / 2.133);
+  const TILES = 10, per = Math.ceil(N / TILES);
   const step = WORLD / N;
   const R = rng(42);
   const vx = new Float32Array((N + 1) * (N + 1));
@@ -36,8 +39,8 @@ export function buildTerrain(hm: Heightmap) {
       vy[k] = Math.max(hm.heightAt(x, z), -7);
     }
   }
-  const pos: number[] = [];
-  const col: number[] = [];
+  let pos: number[] = [];
+  let col: number[] = [];
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   const ab = new THREE.Vector3(), ac = new THREE.Vector3(), nrm = new THREE.Vector3();
 
@@ -68,19 +71,29 @@ export function buildTerrain(hm: Heightmap) {
     }
   };
 
-  for (let j = 0; j < N; j++) {
-    for (let i = 0; i < N; i++) {
-      const k00 = j * (N + 1) + i, k10 = k00 + 1, k01 = k00 + N + 1, k11 = k01 + 1;
-      if ((i + j) % 2 === 0) { tri(k00, k01, k11); tri(k00, k11, k10); }
-      else { tri(k00, k01, k10); tri(k10, k01, k11); }
+  const group = new THREE.Group();
+  const mat = flatMat({ roughness: 0.95 });
+  for (let tj = 0; tj < TILES; tj++) {
+    for (let ti = 0; ti < TILES; ti++) {
+      pos = []; col = [];
+      for (let j = tj * per; j < Math.min(N, (tj + 1) * per); j++) {
+        for (let i = ti * per; i < Math.min(N, (ti + 1) * per); i++) {
+          const k00 = j * (N + 1) + i, k10 = k00 + 1, k01 = k00 + N + 1, k11 = k01 + 1;
+          if ((i + j) % 2 === 0) { tri(k00, k01, k11); tri(k00, k11, k10); }
+          else { tri(k00, k01, k10); tri(k10, k01, k11); }
+        }
+      }
+      if (!pos.length) continue;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      geo.computeVertexNormals();
+      geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.receiveShadow = true;
+      mesh.castShadow = true;
+      group.add(mesh);
     }
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, flatMat({ roughness: 0.95 }));
-  mesh.receiveShadow = true;
-  mesh.castShadow = true;
-  return mesh;
+  return group;
 }

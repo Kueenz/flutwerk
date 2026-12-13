@@ -138,12 +138,17 @@ export function buildVegetation(hm: Heightmap, exclude: (x: number, z: number) =
     }
   }
   const group = new THREE.Group();
+  // in 250-m-Felder aufteilen: nur sichtbare Felder werden gezeichnet
+  const CH = 250;
+  const chunks = (list: Spot[]) => {
+    const m = new Map<number, Spot[]>();
+    for (const s of list) { const k = Math.floor((s.x + 5000) / CH) * 1000 + Math.floor((s.z + 5000) / CH); (m.get(k) ?? m.set(k, []).get(k)!).push(s); }
+    return [...m.values()];
+  };
   const mk = (geos: THREE.BufferGeometry[], spots: Spot[], sway: number, shadow = true) => {
     const mat = flatMat({ side: THREE.DoubleSide }, sway);
-    const per = Math.ceil(spots.length / geos.length);
     geos.forEach((geo, gi) => {
-      const sub = spots.slice(gi * per, (gi + 1) * per);
-      if (!sub.length) return;
+      for (const sub of chunks(spots.filter((_, i) => i % geos.length === gi))) {
       const im = new THREE.InstancedMesh(geo, mat, sub.length);
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
       sub.forEach((s, i) => {
@@ -155,7 +160,9 @@ export function buildVegetation(hm: Heightmap, exclude: (x: number, z: number) =
       });
       im.castShadow = shadow;
       im.receiveShadow = true;
+      im.computeBoundingSphere();
       group.add(im);
+      }
     });
   };
   mk([palmGeometry(1), palmGeometry(2), palmGeometry(3)], palms, 1);
