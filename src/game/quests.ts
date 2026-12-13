@@ -3,7 +3,7 @@ import type { Progress, EnemyKind, ResKey } from './progress';
 import { zone, ringOf, ZoneDef } from '../world/zones';
 import { cellOf, NCELL, COLS } from '../world/grid';
 
-export type QuestKind = 'kill' | 'elite' | 'glimmer' | 'craft' | 'harpoon' | 'sail' | 'crit' | 'search' | 'probe' | 'survey' | 'hunt';
+export type QuestKind = 'kill' | 'elite' | 'glimmer' | 'craft' | 'harpoon' | 'sail' | 'crit' | 'search' | 'probe' | 'survey' | 'hunt' | 'bomb' | 'relic' | 'ghost';
 /** wo ein Ereignis passiert ist (für Raster-Aufträge) */
 export interface QuestCtx { zone?: string; cell?: string; poi?: string }
 export interface QuestReward { gold: number; xp: number; glimmer?: number; res?: Partial<Record<ResKey, number>> }
@@ -23,6 +23,7 @@ const FOE = {
   raider: { one: 'Plünderer', many: 'Plünderer' },
   crab: { one: 'Rostkrebs', many: 'Rostkrebse' },
   worm: { one: 'Säurewurm', many: 'Säurewürmer' },
+  kraken: { one: 'Tiefenkalmar', many: 'Tiefenkalmare' },
 } as const;
 
 type Tpl = (lvl: number, r: () => number) => Omit<Quest, 'id' | 'have'> | null;
@@ -94,6 +95,22 @@ const TEMPLATES: Tpl[] = [
       text: `Jola Brenner wettet, dass du keine ${n} Volltreffer schaffst. Zeig es ihr.`,
       reward: { gold: 80 + lvl * 30, xp: 80 + lvl * 30 } };
   },
+  // Mörser (ab Stufe 3)
+  (lvl, r) => {
+    if (lvl < 3) return null;
+    const n = 4 + Math.floor(r() * 4);
+    return { kind: 'bomb', need: n, title: 'Probe für den Mörser', short: `${n} Gegner mit Bomben treffen`, seal: '#c86a2a',
+      text: `Oskar Lunte will wissen, ob der neue Mörser hält, was er verspricht. Triff ${n}× einen Gegner mit einer Bombe (G) – mehrere auf einmal zählen einzeln.`,
+      reward: { gold: 120 + lvl * 40, xp: 110 + lvl * 35, res: { schwefel: 2, schrott: 2 } } };
+  },
+  // Relikte beim Durchsuchen
+  (lvl) => ({ kind: 'relic', need: 1, title: 'Für das Museum', short: '1 Relikt finden', seal: '#5a8a7a',
+    text: 'Der Hafenmeister baut eine Sammlung über die Zeit vor der Flut auf. Durchsuche Wracks, Türme und Ruinen, bis du ein Relikt findest – weiter draussen ist die Chance grösser.',
+    reward: { gold: 150 + lvl * 45, xp: 140 + lvl * 40, glimmer: 6 } }),
+  // Nebelfahrer (ab Stufe 5)
+  (lvl) => lvl < 5 ? null : ({ kind: 'ghost', need: 1, title: 'Jagd im Nebel', short: '1 Nebelfahrer versenken', seal: '#3a8a8a',
+    text: 'Ein Geisterschiff macht die Fischer nervös. Versenke einen Nebelfahrer – er kommt nachts, und während der Nebelnacht auch am Tag.',
+    reward: { gold: 260 + lvl * 60, xp: 240 + lvl * 55, glimmer: 10 } }),
 ];
 
 // ---------------------------------------------------------------- Raster-Aufträge (Seekarte)

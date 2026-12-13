@@ -21,7 +21,7 @@ export interface Sailor { id: number; x: number; z: number; h: number; vx: numbe
 export interface WorldEvents {
   shot(from: number, kind: 'ball' | 'spit', p0: [number, number, number], p1: [number, number, number], dur: number, delay: number, target: number): void;
   hitPlayer(from: number, to: number, dmg: number, ammo: 'iron' | 'spit' | 'bite' | 'acid', x: number, z: number): void;
-  hitFoe(id: number, from: number, dmg: number, crit: boolean, x: number, z: number): void;
+  hitFoe(id: number, from: number, dmg: number, crit: boolean, x: number, z: number, bomb?: boolean): void;
   killFoe(f: Foe, by: number[], killer: number): void;
   say(text: string): void;
 }
@@ -188,7 +188,7 @@ export class World {
     if (ammo === 'thermit') { f.burn = Math.max(f.burn, 8); f.burnBy = from; }
     if (ammo === 'phosphor') { f.chilled = 6; f.corroded = 6; if (!f.boss) { f.aggro = false; f.tgt = null; f.warn = 0; } }
     if (ammo === 'harpoon') f.hooked = hold || 3;
-    this.ev.hitFoe(f.id, from, n, crit, x, z);
+    this.ev.hitFoe(f.id, from, n, crit, x, z, ['splitter', 'thermit', 'natrium', 'phosphor'].includes(ammo));
     if (f.hp <= 0) this.kill(f, from);
   }
 

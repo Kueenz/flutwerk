@@ -393,9 +393,10 @@ async function start(saved: Saved = {}) {
     onQuest?.('kill', 1, kind);
     onQuest?.('hunt', 1, undefined, { zone: zn.id, cell: cellOf(e.spawnX, e.spawnZ) });
     if (e.elite || e.ghost) onQuest?.('elite');
+    if (e.ghost) onQuest?.('ghost');
     barks.say('kill', e.elite || e.ghost || e.boss ? 1 : 0.35);
   };
-  combat.onEvent = (k) => { onQuest?.(k); barks.say(k, k === 'crit' ? 0.6 : 0.5); };
+  combat.onEvent = (k) => { onQuest?.(k); if (k !== 'bomb') barks.say(k, k === 'crit' ? 0.6 : 0.5); };
 
   // --- Mehrspieler ---
   const net = new Net();
@@ -457,7 +458,7 @@ async function start(saved: Saved = {}) {
         if (m.to === net.myId) combat.pvpHit(m.from, m.dmg, m.ammo, m.x, m.z, m.hold);
         else { const u = remotes.byNet(m.to); if (u) combat.remoteHit(u, m.dmg, m.from === net.myId, m.x, m.z); }
         break;
-      case 'ehit': { const e = foes.get(m.id); if (e) combat.foeHit(e, m.dmg, m.crit, m.from === net.myId, m.x, m.z); break; }
+      case 'ehit': { const e = foes.get(m.id); if (e) combat.foeHit(e, m.dmg, m.crit, m.from === net.myId, m.x, m.z); if (m.bomb && m.from === net.myId) onQuest?.('bomb'); break; }
       case 'ekill': {
         const e = foes.get(m.id);
         if (!e) break;
@@ -614,6 +615,7 @@ async function start(saved: Saved = {}) {
     },
     relic: () => {
       const it = rollRelic(prog);
+      onQuest?.('relic');
       setTimeout(() => { toast(`Relikt gefunden: ${it.name}! (${prog.collected[it.id]}× im Album)`); soundRef?.chime(2); }, 900);
       saveProgress(prog);
     },

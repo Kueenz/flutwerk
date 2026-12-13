@@ -45,7 +45,7 @@ class Room {
     this.world = new World({
       shot: (from, kind, p0, p1, dur, delay, target) => this.broadcast({ t: 'shot', from, kind, ammo: 'iron', p0, p1, dur, delay, target }),
       hitPlayer: (from, to, dmg, ammo, x, z) => this.broadcast({ t: 'hit', from, to, dmg, ammo, x, z }),
-      hitFoe: (id, from, dmg, crit, x, z) => this.broadcast({ t: 'ehit', id, from, dmg, crit, x: +x.toFixed(2), z: +z.toFixed(2) }),
+      hitFoe: (id, from, dmg, crit, x, z, bomb) => this.broadcast({ t: 'ehit', id, from, dmg, crit, x: +x.toFixed(2), z: +z.toFixed(2), ...(bomb ? { bomb: true } : {}) }),
       killFoe: (f, by, killer) => this.broadcast({ t: 'ekill', id: f.id, kind: f.kind, level: f.level, xp: f.xp, gold: f.gold, elite: f.elite, ghost: f.ghost, boss: f.boss, escort: f.escort, rank: f.rank, x: f.x, z: f.z, by, killer }),
       say: (text) => { this.broadcast({ t: 'event', text }); this.broadcast({ t: 'sys', text }); },
     }, zn);

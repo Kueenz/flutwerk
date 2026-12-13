@@ -47,7 +47,7 @@ export type ServerMsg =
   /** from < 0: ein Gegner (−ID) */
   | { t: 'shot'; from: number; kind: 'ball' | 'fire' | 'harpoon' | 'spit'; ammo: ShotAmmo; p0: [number, number, number]; p1: [number, number, number]; dur: number; delay: number; target: number }
   | { t: 'hit'; from: number; to: number; dmg: number; ammo: ShotAmmo | 'harpoon' | 'spit' | 'bite'; x: number; z: number; hold?: number }
-  | { t: 'ehit'; id: number; from: number; dmg: number; crit: boolean; x: number; z: number }
+  | { t: 'ehit'; id: number; from: number; dmg: number; crit: boolean; x: number; z: number; bomb?: boolean }
   | { t: 'ekill'; id: number; kind: FoeKind; level: number; xp: number; gold: [number, number]; elite: boolean; ghost: boolean; boss: boolean; escort: boolean; rank?: string; x: number; z: number; by: number[]; killer: number }
   | { t: 'event'; text: string }
   | { t: 'boom'; from: number; kind: string; x0: number; z0: number; x: number; z: number; r: number; delay: number }

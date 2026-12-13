@@ -511,3 +511,13 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 @media (max-width: 600px) { .evchip { width: 110px; top: calc(env(safe-area-inset-top, 0px) + 232px); padding: 4px 6px; } .evchip .ev-t span { display: none; } }
 @media (max-height: 500px) { .evchip { top: calc(env(safe-area-inset-top, 0px) + 238px); width: 112px; padding: 3px 6px; } .evchip .ev-t span { display: none; } }
 @media (prefers-reduced-motion: reduce) { .evchip .ev-dot, .ico.bombico::after { animation: none; } }
+
+/* Handy hochkant: Schnellleiste passt auch mit Mörser und allen Kugeln (Kugeln scrollen seitlich) */
+@media (max-width: 600px) {
+  .hotbar { max-width: calc(100% - 12px); gap: 4px; padding: 5px; }
+  .side { width: 22px; padding: 0 4px; }
+  .side-l { display: none; }
+  .slot { width: 46px; height: 46px; flex: none; }
+  .ammo-slots { gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .ammo-slots::-webkit-scrollbar { display: none; }
+}

@@ -83,7 +83,7 @@ export class Combat {
   onGlimmer?: (n: number) => void;
   onKill?: (kind: EnemyKind, e: Enemy) => void;
   /** Ereignisse für Aufträge: Harpunentreffer, Volltreffer */
-  onEvent?: (k: 'harpoon' | 'crit') => void;
+  onEvent?: (k: 'harpoon' | 'crit' | 'bomb') => void;
   /** laufende Welt-Events (aus der Uhrzeit) */
   mods: EventMods = { ...NO_MODS };
   /** Mörser */
@@ -289,7 +289,7 @@ export class Combat {
       if (k === 'thermit') e.burning = Math.max(e.burning, 8);
       if (k === 'phosphor') { e.chilled = 6; e.corroded = 6; if (!e.boss) { e.aggro = false; e.warn = 0; } }
       this.damage(e, n, 'bomb', mine ? this.player : null, e.x, e.aimY, e.z);
-      if (mine) this.prog.stats.hits++;
+      if (mine) { this.prog.stats.hits++; this.onEvent?.('bomb'); }
     }
   }
 

@@ -29,6 +29,7 @@ const { chromium } = require('playwright');
     out.kraken = k && { name: k.name, hp: k.hp, lvl: k.level, dist: Math.round(Math.hypot(k.x - c.player.x, k.z - c.player.z)) };
     c.lock(k);
     // --- Mörser auf den Kalmar
+    c.prog.quests.push({ id: 9999, kind: 'bomb', need: 3, have: 0, title: 't', short: 't', text: 't', reward: { gold: 1, xp: 1 }, seal: '#000' });
     const b0 = c.prog.bombs.splitter, hp0 = k.hp;
     c.throwBomb();
     step(3.5);
@@ -36,6 +37,7 @@ const { chromium } = require('playwright');
     // Thermit
     c.selectBomb('thermit'); step(6);
     const hp1 = k.hp; c.throwBomb(); step(5);
+    out.bombQuest = c.prog.quests.find((q) => q.id === 9999).have;
     out.thermit = { hpBefore: Math.round(hp1), hpAfter: Math.round(k.hp), burning: +k.burning.toFixed(1) };
     // Kalmar-Angriff: 20 s daneben stehen
     const php = c.player.hp; step(20);
