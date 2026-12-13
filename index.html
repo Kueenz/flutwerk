@@ -82,6 +82,7 @@
       <canvas id="minimap" width="300" height="300" aria-label="Seekarte"></canvas>
       <span class="chart-n" aria-hidden="true">N</span>
     </div>
+    <button class="gridpos" id="gridpos" type="button" title="Seekarte öffnen (M)"><b class="gp-cell" id="gpCell">–</b><span class="gp-zone" id="gpZone"></span><span class="gp-ring" id="gpRing" hidden></span><span class="gp-route" id="gpRoute" hidden></span><span class="gp-key">M · Seekarte</span></button>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
@@ -104,12 +105,12 @@
       </div>
     </section>
 
-    <p class="hint"><b>Klick aufs Wasser</b>: Kurs · <b>halten</b>: folgen · <b>Klick auf Gegner</b>: Ziel – die Kanonen feuern, sobald es seitlich liegt · <b>Leertaste</b>: Harpune · <b>1–5</b>: Munition · <b>B</b>: Logbuch · <b>N</b>: Musik</p>
+    <p class="hint"><b>Klick aufs Wasser</b>: Kurs · <b>halten</b>: folgen · <b>Klick auf Gegner</b>: Ziel – die Kanonen feuern, sobald es seitlich liegt · <b>Leertaste</b>: Harpune · <b>1–5</b>: Munition · <b>B</b>: Logbuch · <b>M</b>: Seekarte · <b>N</b>: Musik</p>
 
     <div class="corner">
       <div class="corner-row">
         <button class="btn-log" id="btnLog" title="Logbuch: Laderaum, Werft, Labor, Crew, Gilde … (B)"><svg viewBox="0 0 24 24"><path d="M4 5 Q8 3 12 5 Q16 3 20 5 V19 Q16 17 12 19 Q8 17 4 19 Z"/><path d="M12 5 V19"/></svg><span>Logbuch</span><span class="dotn" id="logDot" hidden>!</span></button>
-        <button class="btn icon" id="btnSound" aria-label="Ton aus" title="Ton an/aus (M)">
+        <button class="btn icon" id="btnSound" aria-label="Ton aus" title="Ton an/aus (L)">
           <svg viewBox="0 0 20 20" id="icoSound"><path d="M3 7h3l4-3v12l-4-3H3z"/><path d="M13 6.5q2.5 3.5 0 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M15.5 4.5q4 5.5 0 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           <svg viewBox="0 0 20 20" id="icoMute" hidden><path d="M3 7h3l4-3v12l-4-3H3z"/><path d="M13 7l5 6M18 7l-5 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         </button>

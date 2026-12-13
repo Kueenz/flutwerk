@@ -259,7 +259,7 @@ export class Menu {
       `<button class="set-row" data-act="set" data-k="${k}"><span><b>${label}</b><small>${hint}</small></span><i class="tog ${on ? 'on' : ''}">${txt ?? ''}</i></button>`;
     box.innerHTML = `<h4>Einstellungen</h4>
       ${row('music', 'Musik', 'Lo-Fi auf See, Boom-Bap im Kampf · Taste N', st.music)}
-      ${row('sound', 'Ton', 'Meer, Kanonen, Klänge · Taste M', st.sound)}
+      ${row('sound', 'Ton', 'Meer, Kanonen, Klänge · Taste L', st.sound)}
       ${row('quality', 'Grafik', st.quality === 'hoch' ? 'Hoch: alle Effekte' : 'Mittel: flüssiger auf schwachen Geräten', st.quality === 'hoch', st.quality === 'hoch' ? 'Hoch' : 'Mittel')}
       <div class="set-sep"></div>
       <button class="set-reset ${this.resetArmed ? 'armed' : ''}" data-act="reset">${this.resetArmed ? 'Wirklich? Alles geht verloren – nochmal klicken' : 'Spielstand zurücksetzen'}</button>

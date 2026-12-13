@@ -39,6 +39,10 @@ import { SEA } from './gfx/waves';
 import { Menu } from './menu/menu';
 import { HARBOR } from './world/layout';
 import { loadProgress as loadProgress0 } from './game/progress';
+import { Navigator, routeLength } from './game/nav';
+import { SeaChart, ChartMarker, RING_NAME, RING_NOTE } from './ui/seachart';
+import { cellOf } from './world/grid';
+import { ringOf } from './world/zones';
 
 declare global {
   interface Window { claude?: any; __fw?: any }
@@ -306,8 +310,8 @@ async function start(saved: Saved = {}) {
     glimmer: { get: () => glimmer.count, set: (n) => { glimmer.count = n; lootN.textContent = String(n); } },
     inHarbor: () => combat.safe(ship.x, ship.z),
     goHarbor: () => {
-      if (zn.harbor) { ship.setTarget(HARBOR.x + 6, HARBOR.z); toast('Kurs auf Ankerstadt'); }
-      else { ship.setTarget(zn.safe.x, zn.safe.z); toast(`Kurs auf den ${zn.port}`); }
+      if (zn.harbor) navigate(HARBOR.x + 6, HARBOR.z, 'Ankerstadt');
+      else navigate(zn.safe.x, zn.safe.z, zn.port);
     },
     travel: (id) => travel(id as ZoneId),
     zoneId: zn.id,
@@ -467,7 +471,50 @@ async function start(saved: Saved = {}) {
 
   // Seekarte
   const minimap = new Minimap($('minimap') as unknown as HTMLCanvasElement, hm);
-  minimap.onPick = (x, z) => { setCourse(new THREE.Vector3(x, 0, z), true); toast('Kurs gesetzt'); };
+
+  // Lotse: Kurs mit Wegpunkten um Inseln herum
+  const nav = new Navigator(hm);
+  let route: { x: number; z: number }[] = [];
+  let routeVec: unknown = null, routeName = '';
+  const navigate = (x: number, z: number, name: string) => {
+    const r = nav.route(ship.x, ship.z, x, z);
+    if (!r || !r.length) { toast('Dorthin führt kein Seeweg'); return false; }
+    route = r; routeName = name;
+    setCourse(new THREE.Vector3(r[0].x, 0, r[0].z), true);
+    routeVec = ship.target;
+    toast(`Kurs auf ${name} · ${Math.round(routeLength(ship.x, ship.z, r))} m`);
+    return true;
+  };
+  minimap.onPick = (x, z) => {
+    if (Math.hypot(x - ship.x, z - ship.z) < 50 && nav.clear(ship.x, ship.z, x, z)) { route = []; setCourse(new THREE.Vector3(x, 0, z), true); toast('Kurs gesetzt'); }
+    else navigate(x, z, `${zn.name} ${cellOf(x, z)}`);
+  };
+
+  // Grosse Seekarte (M)
+  let chartMarkers: () => ChartMarker[] = () => [];
+  const chart = new SeaChart(minimap.base, $('app'));
+  chart.state = () => {
+    const boss = combat.enemies.find((e) => e.boss && e.alive);
+    return { ship: { x: ship.x, z: ship.z, heading: ship.heading }, route, players: remotes.list().map((u) => ({ x: u.x, z: u.z, name: u.name })),
+      markers: chartMarkers(), boss: boss ? { x: boss.x, z: boss.z, name: boss.name } : null, swarm: glimmer.swarm };
+  };
+  chart.onCourse = (x, z, name) => { if (navigate(x, z, name)) chart.close(); };
+  $('gridpos').addEventListener('click', () => chart.toggle());
+  const gpCell = $('gpCell'), gpZone = $('gpZone'), gpRing = $('gpRing'), gpRoute = $('gpRoute');
+  gpZone.textContent = zn.name;
+  let lastCell = '', lastRing = -1, chartT = 0;
+  // Kurs mit Wegpunkten abfahren (ein eigener Klick oder Tastensteuerung beendet ihn)
+  const routeTick = () => {
+    if (!route.length) return;
+    if (ship.target !== routeVec) {
+      if (!ship.target && route.length === 1 && Math.hypot(ship.x - route[0].x, ship.z - route[0].z) < 8) toast(`Angekommen: ${routeName}`);
+      route = [];
+    } else if (route.length > 1 && Math.hypot(ship.x - route[0].x, ship.z - route[0].z) < 18) {
+      route.shift();
+      setCourse(new THREE.Vector3(route[0].x, 0, route[0].z), false);
+      routeVec = ship.target;
+    }
+  };
 
   // Ton
   const sound = new Sound();
@@ -626,6 +673,7 @@ async function start(saved: Saved = {}) {
     if (k === 'b' || k === 'i') { menu.toggle(); return; }
     if (k === 'enter' && !menu.isOpen) { if (mp.openChat()) { e.preventDefault(); return; } }
     if (menu.isOpen) { if (k === 'escape') menu.close(); return; }
+    if (chart.isOpen && k === 'escape') { chart.close(); return; }
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { keys.add(k); e.preventDefault(); return; }
     if (k === 'q') rig.rotate(0.5);
     else if (k === 'e') rig.rotate(-0.5);
@@ -633,7 +681,8 @@ async function start(saved: Saved = {}) {
     else if (k === '-') rig.zoom(0.15);
     else if (k === 't') { dayNight.running = !dayNight.running; syncPlay(); }
     else if (k === 'h') hud.classList.toggle('hidden');
-    else if (k === 'm') toggleSound();
+    else if (k === 'm') chart.toggle();
+    else if (k === 'l') toggleSound();
     else if (k === 'n') {
       sound.setMusic(!sound.musicOn);
       try { localStorage.setItem('flutwerk-music', sound.musicOn ? '1' : '0'); } catch { /* egal */ }
@@ -651,7 +700,7 @@ async function start(saved: Saved = {}) {
     gold: combat.gold, level: combat.player.level, xp: combat.xp, fire: combat.fireAmmo }));
 
   // Hilfen für automatische Tests und Screenshots
-  window.__fw = { zone: zn.id, barks, net, ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), ready: false };
+  window.__fw = { zone: zn.id, barks, net, ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), navigate: (x: number, z: number) => navigate(x, z, 'Test'), pois: zn.pois, route: () => route, __routeTick: routeTick, chart, ready: false };
 
   await step(100, 'Leinen los!');
   let t = Number(params.get('t') ?? 0);
@@ -836,6 +885,24 @@ async function start(saved: Saved = {}) {
     post.bloom.strength = quality === 'hoch' ? mood.bloom : mood.bloom * 0.6;
     post.grade.uniforms.uTint.value.copy(mood.tint);
     post.render(dt);
+
+    routeTick();
+    // Koordinate, Gewässer-Ring und Kurs unter der Mini-Karte
+    const cellNow = cellOf(ship.x, ship.z);
+    if (cellNow !== lastCell) { lastCell = cellNow; gpCell.textContent = cellNow; }
+    const ringNow = ringOf(ship.x, ship.z);
+    if (ringNow !== lastRing) {
+      if (lastRing >= 0) toast(ringNow > lastRing ? `${RING_NAME[ringNow]}: ${RING_NOTE[ringNow]}` : `Zurück in den ${RING_NAME[ringNow]}`);
+      lastRing = ringNow;
+      gpRing.textContent = ringNow ? RING_NAME[ringNow] : '';
+      gpRing.hidden = !ringNow;
+    }
+    if (route.length) {
+      gpRoute.hidden = false;
+      const end = route[route.length - 1];
+      gpRoute.textContent = `→ ${cellOf(end.x, end.z)} · ${Math.round(routeLength(ship.x, ship.z, route))} m`;
+    } else gpRoute.hidden = true;
+    if (chart.isOpen && (chartT -= dt) <= 0) { chartT = 0.2; chart.refresh(t); }
 
     // Seekarte (jedes zweite Bild reicht) und Ton
     if ((mapTick = (mapTick + 1) % 2) === 0) {

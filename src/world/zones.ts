@@ -40,7 +40,8 @@ export interface ZoneDef {
 
 const bucht: ZoneDef = {
   id: 'bucht', name: 'Startbucht', level: 1,
-  islands: ISLANDS, sandbars: SANDBARS, harbor: HARBOR,
+  // Kopien: der Weltgenerator hängt Inseln an, die Kernkarte bleibt unverändert
+  islands: [...ISLANDS], sandbars: [...SANDBARS], harbor: HARBOR,
   safe: { x: HARBOR.x - 8, z: HARBOR.z, r: 58 },
   spawn: SHIP_SPAWN,
   foes: [
