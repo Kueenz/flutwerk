@@ -6,7 +6,8 @@ import {
   BOMB_DEFS, BOMB_ORDER, BombKey, bombBatch, bombResearchCost, MORTAR_LEVEL, CrewDef, Rarity,
 } from '../game/progress';
 import { ITEMS, SETS, MEDAL, ItemGroup, itemsOf, count, setDone, setClaimed, tierClaimed, tierReward, claimable, albumProgress } from '../game/album';
-import { iconBomb, iconEvent, bannerArt2 } from './art2';
+import { iconBomb, iconEvent, bannerArt2, iconRank } from './art2';
+import { RANKS, rankOf, WANTED_AT, GANK_GAP } from '../shared/pvp';
 import { activeEvents, upcomingEvents, fmtLeft, EVENTS, EventMods } from '../shared/events';
 import { LEGENDS } from '../shared/collect';
 import { ZONES as WORLD_ZONES } from '../world/zones';
@@ -43,9 +44,11 @@ export interface MenuDeps {
   /** Tiefenkalmar: Feld im aktuellen Seegebiet und Kurs dorthin */
   krakenCell?(): string | null;
   goKraken?(): void;
+  /** PvP: verbunden? Raum und Rangliste dieser Fahrt */
+  pvpBoard?(): { online: boolean; room: number; rows: { name: string; level: number; rank: number; kills: number; deaths: number; streak: number; head: number; mine: boolean }[] };
 }
 
-export type Tab = 'kapitaen' | 'auftraege' | 'laderaum' | 'werft' | 'waffen' | 'labor' | 'crew' | 'gilde' | 'bestiarium' | 'karte' | 'sammlung' | 'events';
+export type Tab = 'kapitaen' | 'auftraege' | 'laderaum' | 'werft' | 'waffen' | 'labor' | 'crew' | 'gilde' | 'bestiarium' | 'karte' | 'sammlung' | 'events' | 'ruhm';
 const TABS: { id: Tab; name: string; icon: string; grp: string }[] = [
   { id: 'kapitaen', grp: 'Kommando', name: 'Kapitän', icon: '<path d="M4 15 Q12 6 20 15 Z" /><path d="M3 15 H21" /><circle cx="12" cy="11" r="1.6" />' },
   { id: 'crew', grp: 'Kommando', name: 'Crew', icon: '<circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M2 20 Q8 13 14 20 M10 20 Q16 13 22 20"/>' },
@@ -59,6 +62,7 @@ const TABS: { id: Tab; name: string; icon: string; grp: string }[] = [
   { id: 'sammlung', grp: 'Sammlung', name: 'Album', icon: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3 V21"/><path d="M14 8 l1 2 2 .3 -1.5 1.4 .4 2 -1.9 -1 -1.9 1 .4 -2 -1.5 -1.4 2 -.3 Z"/>' },
   { id: 'bestiarium', grp: 'Sammlung', name: 'Bestiarium', icon: '<path d="M4 5 Q8 3 12 5 Q16 3 20 5 V19 Q16 17 12 19 Q8 17 4 19 Z"/><path d="M12 5 V19"/>' },
   { id: 'gilde', grp: 'Gemeinschaft', name: 'Gilde', icon: '<path d="M5 4 H19 V11 Q19 18 12 21 Q5 18 5 11 Z"/><path d="M9 11 L12 8 L15 11 L12 14 Z"/>' },
+  { id: 'ruhm', grp: 'Gemeinschaft', name: 'Ruhm', icon: '<path d="M4 4 L18 18 M15 21 L21 15 M20 4 L6 18 M3 15 L9 21"/>' },
 ];
 const RAR_ORDER: Rarity[] = ['gewöhnlich', 'selten', 'episch', 'legendär'];
 const RAR_CLS: Record<Rarity, string> = { 'gewöhnlich': 'common', selten: 'rare', episch: 'epic', 'legendär': 'leg' };
@@ -68,6 +72,7 @@ const MOD_TEXT: [keyof EventMods, (v: number | boolean) => string | null][] = [
   ['marks', (v) => v !== 1 ? `Nebelmarken ×${v}` : null], ['xp', (v) => v !== 1 ? `EP ×${v}` : null], ['gold', (v) => v !== 1 ? `Gold ×${v}` : null],
   ['eliteAdd', (v) => v ? `+${Math.round((v as number) * 100)} % Elite` : null], ['ghosts', (v) => v ? 'Nebelfahrer auch am Tag' : null], ['storm', (v) => v ? 'Sturm' : null],
   ['kraken', (v) => v ? 'Weltboss' : null], ['raiderLoot', (v) => v !== 1 ? `Plünderer-Beute ×${v}` : null],
+  ['galleon', (v) => v ? 'Goldgaleone' : null], ['pvp', (v) => v !== 1 ? `Kopfgeld und Ruhm ×${v}` : null],
 ];
 
 const RES_ORDER: ResKey[] = ['schwefel', 'kalk', 'salz', 'schrott', 'algen', 'perlmutt', 'kupfer', 'salpeter'];
@@ -364,7 +369,7 @@ export class Menu {
       case 'useship': p.ship = k as ShipKey; if (p.crew.length > crewSlots(p)) p.crew.length = crewSlots(p); this.done(`Du segelst jetzt die ${SHIPS[k as ShipKey].name}`, 'level', 'spark'); return;
       case 'buysail': {
         const c = SAILS[k].cost;
-        if (SAILS[k].reward || p.sails.includes(k) || !this.can(c)) return;
+        if (SAILS[k].reward || SAILS[k].rank !== undefined || p.sails.includes(k) || !this.can(c)) return;
         this.spend(c); p.sails.push(k); p.sail = k;
         this.done(`Neue Segel: ${SAILS[k].name}`);
         return;
@@ -500,7 +505,7 @@ export class Menu {
     (this.root.querySelector('#mMe') as HTMLElement).innerHTML = `<div class="me-lv"><b>${p.level}</b><small>Stufe</small></div>
       <div class="me-t"><b>${SHIPS[p.ship].name}</b><span class="me-xp"><i style="width:${Math.min(100, (p.xp / need) * 100)}%"></i></span><small>${fmt(p.xp)} / ${fmt(need)} EP</small></div>`;
     const view = { kapitaen: () => this.vKapitaen(), auftraege: () => this.vAuftraege(), laderaum: () => this.vLaderaum(), werft: () => this.vWerft(), waffen: () => this.vWaffen(), labor: () => this.vLabor(),
-      crew: () => this.vCrew(), gilde: () => this.vGilde(), bestiarium: () => this.vBestiarium(), karte: () => this.vKarte(), sammlung: () => this.vSammlung(), events: () => this.vEvents() }[this.tab];
+      crew: () => this.vCrew(), gilde: () => this.vGilde(), bestiarium: () => this.vBestiarium(), karte: () => this.vKarte(), sammlung: () => this.vSammlung(), events: () => this.vEvents(), ruhm: () => this.vRuhm() }[this.tab];
     const harborBanner = !this.d.inHarbor() && ['werft', 'waffen', 'labor', 'crew'].includes(this.tab)
       ? `<div class="banner sea"><span>Du bist auf See. Ausbauen, Forschen, Herstellen und Anheuern geht nur ${zone().harbor ? 'im Hafen von Ankerstadt' : `am ${zone().port}`}.</span><button class="btn-brass" data-act="harbor">${zone().harbor ? 'Kurs auf Ankerstadt' : 'Kurs auf den Ankerplatz'}</button></div>` : '';
     this.body.innerHTML = `<div class="m-view">${harborBanner}${view()}</div>`;
@@ -734,11 +739,13 @@ export class Menu {
           <div class="ship-art" data-thumb="${k}">${shipProfile(k, SAILS[p.sail], own || active || !!s.event)}</div>
           <span class="ship-row"><b>${s.name}</b>${tag}</span><span class="role">${s.role}</span></button>`;
       }).join('')}</div>
-      ${this.head('Segel', 'Kosmetik für dein Schiff – reine Optik, bezahlt mit Glimmer. Die besonderen Segel gibt es nur für volle Album-Sets.')}
+      ${this.head('Segel', 'Kosmetik für dein Schiff – reine Optik, bezahlt mit Glimmer. Die besonderen Segel gibt es nur für volle Album-Sets und für PvP-Ränge.')}
       <div class="grid sails">${Object.entries(SAILS).map(([k, s]) => {
         const own = p.sails.includes(k), active = p.sail === k;
-        return `<div class="sail card ${active ? 'active' : ''} ${s.reward ? 'reward' : ''} ${s.reward && !own ? 'locked' : ''}"><div class="sail-sw" style="background:linear-gradient(180deg, ${s.top}, ${s.bottom})"><i style="background:${s.stripe}"></i></div>
+        const special = s.reward || s.rank !== undefined;
+        return `<div class="sail card ${active ? 'active' : ''} ${special ? 'reward' : ''} ${special && !own ? 'locked' : ''}"><div class="sail-sw" style="background:linear-gradient(180deg, ${s.top}, ${s.bottom})"><i style="background:${s.stripe}"></i></div>
           <h4>${s.name}</h4>${active ? '<span class="badge on">Gesetzt</span>' : own ? `<button class="btn-ghost" data-act="usesail" data-k="${k}">Setzen</button>`
+          : s.rank !== undefined ? `<button class="badge event" data-act="gotab" data-k="ruhm" title="Belohnung für einen PvP-Rang">Rang: ${RANKS[s.rank]?.name ?? ''}</button>`
           : s.reward ? `<span class="badge event" title="Belohnung für das vollständige Album">Album: ${s.reward}</span>`
           : `${this.costChips(s.cost)}<button class="btn-brass" data-act="buysail" data-k="${k}" ${this.can(s.cost) && this.d.inHarbor() ? '' : 'disabled'}>Kaufen</button>`}</div>`;
       }).join('')}</div>`;
@@ -1085,6 +1092,52 @@ export class Menu {
   }
 
   // --- Events ---------------------------------------------------------------------------
+  /** Ruhm: PvP-Rang, Statistik, Rangleiter mit Segeln, Rangliste der Fahrt, Regeln */
+  private vRuhm() {
+    const P = this.p.pvp, ri = rankOf(P.ruhm), rk = RANKS[ri], nx = RANKS[ri + 1];
+    const b = this.d.pvpBoard?.() ?? { online: false, room: 0, rows: [] };
+    const now = Date.now(), gf = upcomingEvents(now, 24).find((r) => r.def.id === 'goldflotte');
+    const gfOn = gf && gf.start <= now;
+    const pct = nx ? Math.min(100, ((P.ruhm - rk.ruhm) / (nx.ruhm - rk.ruhm)) * 100) : 100;
+    const stat = (n: number | string, l: string) => `<div class="rh-stat"><b>${typeof n === 'number' ? fmt(n) : n}</b><small>${l}</small></div>`;
+    const kd = P.deaths ? (P.kills / P.deaths).toFixed(2) : P.kills ? '∞' : '–';
+    return `${this.banner('ruhm', 'Ruhm & Kopfgeld', 'Seegefechte gegen andere Kapitäne. Ruhm sinkt nie – jeder Rang bringt ein eigenes Segel.',
+      `<div class="vban-chips"><span class="badge ${b.online ? 'on' : ''}">${b.online ? `Online · Raum ${b.room}` : 'Nur im Mehrspieler'}</span><span class="badge">PvP ab Stufe 3, nicht im Hafen</span></div>`)}
+      <section class="card rh-hero" style="--rc:${rk.color}">
+        <div class="rh-emb">${iconRank(ri, rk.color)}</div>
+        <div class="rh-main"><span class="kicker">Dein Rang</span><h3>${rk.name}</h3>
+          <div class="need-bar"><span><i style="width:${pct}%"></i></span><b>${fmt(P.ruhm)} Ruhm</b></div>
+          <p>${nx ? `Noch <b>${fmt(nx.ruhm - P.ruhm)} Ruhm</b> bis <b>${nx.name}</b>${nx.sail ? ` – Belohnung: Segel «${SAILS[nx.sail]?.name}»` : ''}.` : 'Höchster Rang erreicht. Die Meere kennen deinen Namen.'}</p></div>
+      </section>
+      <div class="rh-stats">${stat(P.kills, 'Versenkt')}${stat(P.deaths, 'Gesunken')}${stat(kd, 'Verhältnis')}${stat(P.best, 'Beste Serie')}${stat(P.bounty, 'Kopfgeld (Gold)')}${stat(P.heads, 'Gesuchte erlegt')}${stat(P.revenges, 'Rache genommen')}${stat(P.wrecks + P.chests, 'Wrackgut & Truhen')}</div>
+      ${this.head('Rangleiter', 'Ruhm gibt es für jede faire Versenkung: 10 Punkte, +3 für jede Stufe, die der Gegner über dir steht, mehr für Serien, Gesuchte und Rache.')}
+      <div class="rh-ladder">${RANKS.map((r, i) => {
+        const got = i <= ri, sail = r.sail ? SAILS[r.sail] : null;
+        return `<article class="rh-rank card ${got ? 'got' : 'locked'} ${i === ri ? 'cur' : ''}" style="--rc:${r.color}">
+          <div class="rh-ic">${iconRank(i, r.color, !got)}</div><h4>${r.name}</h4><small>${i ? `ab ${fmt(r.ruhm)} Ruhm` : 'Start'}</small>
+          ${sail ? `<div class="rh-sail"><span class="sail-sw" style="background:linear-gradient(180deg, ${sail.top}, ${sail.bottom})"><i style="background:${sail.stripe}"></i></span><span>Segel «${sail.name}»</span></div>` : '<div class="rh-sail"><span>–</span></div>'}
+          ${i === ri ? '<span class="badge on">Aktuell</span>' : got ? '<span class="badge">Erreicht</span>' : ''}</article>`;
+      }).join('')}</div>
+      ${b.online && b.rows.length ? `${this.head('Rangliste dieser Fahrt', `Raum ${b.room}. Im Spiel jederzeit mit P.`)}
+      <div class="card rh-board"><table><thead><tr><th>Kapitän</th><th>Stufe</th><th>Versenkt</th><th>Gesunken</th><th>Serie</th><th>Kopfgeld</th></tr></thead><tbody>
+        ${b.rows.map((r) => `<tr class="${r.mine ? 'me' : ''} ${r.head ? 'wanted' : ''}"><td><b>${r.name.replace(/[&<>"']/g, '')}</b> <small style="color:${RANKS[r.rank]?.color}">${RANKS[r.rank]?.name ?? ''}</small></td><td>${r.level}</td><td>${r.kills}</td><td>${r.deaths}</td><td>${r.streak || '–'}</td><td>${r.head ? `${fmt(r.head)} G` : '–'}</td></tr>`).join('')}
+      </tbody></table></div>` : ''}
+      <div class="rh-cols">
+        <section class="card rh-rules"><h4>So läuft ein Seegefecht</h4><ul>
+          <li><b>Kopfgeld:</b> Wer einen Kapitän versenkt, bekommt Gold, Erfahrung und Ruhm.</li>
+          <li><b>Gesucht:</b> Ab ${WANTED_AT} Versenkungen in Folge sehen dich alle auf der Karte – und auf deinem Kopf liegt Gold, das mit jeder weiteren Versenkung steigt. Wer dich erwischt, kassiert es.</li>
+          <li><b>Rache:</b> Wer dich versenkt hat, ist 5 Minuten lang markiert. Erwischst du ihn, gibt es 50 % mehr Kopfgeld.</li>
+          <li><b>Wrackgut:</b> Wer versenkt wird, verliert die Hälfte des versunkenen Goldes und 12 % der Ladung an eine treibende Kiste. Wer sie zuerst birgt, behält sie – auch der Verlierer, wenn er schnell ist.</li>
+          <li><b>Fairness:</b> Wer einen Kapitän versenkt, der ${GANK_GAP} oder mehr Stufen tiefer steht, bekommt nichts – und der Verlierer verliert kein Wrackgut.</li>
+        </ul></section>
+        <section class="card rh-gold" style="--ec:${EVENTS.goldflotte.color}">
+          <div class="ev-i">${iconEvent('goldflotte', EVENTS.goldflotte.color)}</div>
+          <div><span class="kicker">${gfOn ? '<i class="ev-live"></i>Läuft gerade' : gf ? `In ${fmtLeft(gf.start - now)}` : 'Event'}</span><h4>${EVENTS.goldflotte.name}</h4><p>${EVENTS.goldflotte.desc}</p>
+          <p class="hint-s">Die Goldgaleone gibt es auch allein – die umkämpfte Schatztruhe nur im Mehrspieler.</p></div>
+        </section>
+      </div>`;
+  }
+
   private vEvents() {
     const p = this.p, now = Date.now();
     const act = activeEvents(now), up = upcomingEvents(now, 13);

@@ -7,9 +7,10 @@ import { existsSync } from 'node:fs';
 import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
-import { PROTO, MAX_PLAYERS, SNAP_HZ, PlayerInfo, PlayerState, ClientMsg, ServerMsg, bounty } from '../src/shared/protocol';
+import { PROTO, MAX_PLAYERS, SNAP_HZ, PlayerInfo, PlayerState, ClientMsg, ServerMsg } from '../src/shared/protocol';
 import { ShipKind, SHIP_DIMS, CANNONS, inSafe, PVP_MIN_LEVEL, broadsideAim, hullHit, lead, toLocal, BALL_SPEED, HARPOON_SPEED, ARC_SIN } from '../src/shared/rules';
 import { World, Sailor } from './world';
+import { killReward, headPrice, cleanWreck, wreckEmpty, WreckContent, GALLEON_CHEST, REVENGE_MS, WRECK_MS, GRAB_R, RANKS } from '../src/shared/pvp';
 import { ZONES, ZoneDef, ZoneId } from '../src/world/zones';
 import { HALF } from '../src/config';
 
@@ -27,7 +28,13 @@ interface Player {
   chatAt: number; chatN: number;
   /** schon eine Position vom Spiel erhalten? (die erste wird direkt übernommen) */
   placed: boolean;
+  /** PvP in dieser Sitzung: versenkt, gesunken, laufende und beste Serie */
+  kills: number; deaths: number; streak: number; best: number;
+  /** wer hat mich wann versenkt (für Rache) */
+  sankMe: Map<number, number>;
+  sunkAt: number;
 }
+interface Crate { id: number; x: number; z: number; w: WreckContent; kind: 'wreck' | 'chest'; until: number; from?: string }
 interface Pending { at: number; fn: () => void }
 
 let nextId = 1;
@@ -46,7 +53,11 @@ class Room {
       shot: (from, kind, p0, p1, dur, delay, target) => this.broadcast({ t: 'shot', from, kind, ammo: 'iron', p0, p1, dur, delay, target }),
       hitPlayer: (from, to, dmg, ammo, x, z) => this.broadcast({ t: 'hit', from, to, dmg, ammo, x, z }),
       hitFoe: (id, from, dmg, crit, x, z, bomb) => this.broadcast({ t: 'ehit', id, from, dmg, crit, x: +x.toFixed(2), z: +z.toFixed(2), ...(bomb ? { bomb: true } : {}) }),
-      killFoe: (f, by, killer) => this.broadcast({ t: 'ekill', id: f.id, kind: f.kind, level: f.level, xp: f.xp, gold: f.gold, elite: f.elite, ghost: f.ghost, boss: f.boss, escort: f.escort, rank: f.rank, x: f.x, z: f.z, by, killer }),
+      killFoe: (f, by, killer) => {
+        this.broadcast({ t: 'ekill', id: f.id, kind: f.kind, level: f.level, xp: f.xp, gold: f.gold, elite: f.elite, ghost: f.ghost, boss: f.boss, escort: f.escort, rank: f.rank, ...(f.galleon ? { galleon: true } : {}), x: f.x, z: f.z, by, killer });
+        // Goldgaleone: die Schatztruhe gehört dem, der sie zuerst birgt
+        if (f.galleon) this.spawnCrate(f.x, f.z, GALLEON_CHEST, 'chest');
+      },
       say: (text) => { this.broadcast({ t: 'event', text }); this.broadcast({ t: 'sys', text }); },
     }, zn);
   }
@@ -71,9 +82,12 @@ class Room {
     const p: Player = {
       id: nextId++, ws, info, st: { x: -30, z: 26, h: Math.PI / 2, s: 0, hp: 1000, mhp: 1000, alive: true },
       vx: 0, vz: 0, lastSt: now(), reload: { 1: 0, [-1]: 0 }, harpoonAt: 0, hits: new Map(), chatAt: 0, chatN: 0, placed: false,
+      kills: 0, deaths: 0, streak: 0, best: 0, sankMe: new Map(), sunkAt: 0,
     };
     this.players.set(p.id, p);
     this.send(p, { t: 'welcome', id: p.id, room: this.no, time: now(), players: [...this.players.values()].filter((o) => o !== p).map((o) => ({ id: o.id, info: o.info, st: o.st })) });
+    for (const c of this.crates.values()) this.send(p, { t: 'crate', id: c.id, x: c.x, z: c.z, kind: c.kind, gold: c.w.gold, from: c.from });
+    this.sendBoard();
     this.broadcast({ t: 'join', id: p.id, info }, p.id);
     this.broadcast({ t: 'sys', text: `${info.name} ist in See gestochen` }, p.id);
     log(`+ ${info.name} (#${p.id}) Raum ${this.no}, jetzt ${this.players.size}`);
@@ -84,6 +98,8 @@ class Room {
     if (!this.players.delete(p.id)) return;
     this.broadcast({ t: 'leave', id: p.id });
     this.broadcast({ t: 'sys', text: `${p.info.name} hat angelegt` });
+    for (const o of this.players.values()) o.sankMe.delete(p.id);
+    this.sendBoard();
     log(`- ${p.info.name} (#${p.id}) Raum ${this.no}, jetzt ${this.players.size}`);
   }
 
@@ -134,16 +150,14 @@ class Room {
         this.world.bomb(p.id, kind, x, z, clampN(m.dmg, 1, 3000, 110), r, delay);
         return;
       }
-      case 'sunk': {
-        p.st.alive = false;
-        // Kopfgeld nur, wenn der Angreifer wirklich vor Kurzem getroffen hat
-        const by = typeof m.by === 'number' ? m.by : null;
-        const hitAt = by !== null ? p.hits.get(by) ?? 0 : 0;
-        const killer = by !== null && now() - hitAt < 20000 ? this.players.get(by) : undefined;
-        const b = killer ? bounty(p.info.level) : null;
-        this.broadcast({ t: 'sunk', id: p.id, by: killer ? killer.id : null, bounty: b });
-        if (killer) this.broadcast({ t: 'sys', text: `${killer.info.name} hat ${p.info.name} versenkt` });
-        p.hits.clear();
+      case 'sunk': return this.sunk(p, m);
+      case 'grab': {
+        const c = this.crates.get(m.id);
+        if (!c || !p.st.alive) return;
+        // grosszügig: Position kommt 12× pro Sekunde, das Schiff fährt bis 25 m/s
+        if (Math.hypot(p.st.x - c.x, p.st.z - c.z) > GRAB_R + 10) return;
+        this.crates.delete(c.id);
+        this.broadcast({ t: 'crategone', id: c.id, by: p.id, kind: c.kind, w: c.w });
         return;
       }
       case 'chat': {
@@ -157,6 +171,55 @@ class Room {
       }
       case 'ping': this.send(p, { t: 'pong', c: m.c, time: now() }); return;
     }
+  }
+
+  /** Untergang eines Spielers: Kopfgeld, Serien, Rache, Ruhm und Wrackgut */
+  private sunk(p: Player, m: Extract<ClientMsg, { t: 'sunk' }>) {
+    const t = now();
+    if (t - p.sunkAt < 4000) return; // doppelt gemeldet
+    p.st.alive = false; p.sunkAt = t;
+    // Kopfgeld nur, wenn der Angreifer wirklich vor Kurzem getroffen hat
+    const by = typeof m.by === 'number' ? m.by : null;
+    const hitAt = by !== null ? p.hits.get(by) ?? 0 : 0;
+    const killer = by !== null && by !== p.id && t - hitAt < 20000 ? this.players.get(by) : undefined;
+    p.hits.clear();
+    const ended = p.streak;
+    p.streak = 0;
+    if (!killer) {
+      this.broadcast({ t: 'sunk', id: p.id, by: null, bounty: null, ended });
+      if (ended) this.sendBoard();
+      return;
+    }
+    p.deaths++;
+    const revenge = (killer.sankMe.get(p.id) ?? 0) > t - REVENGE_MS;
+    const r = killReward({ killerLv: killer.info.level, victimLv: p.info.level, streak: killer.streak + 1, victimStreak: ended, revenge, mul: this.world.mods.pvp });
+    if (!r.gank) {
+      killer.kills++; killer.streak++; killer.best = Math.max(killer.best, killer.streak);
+      if (revenge) killer.sankMe.delete(p.id);
+      p.sankMe.set(killer.id, t);
+    }
+    // Wrackgut: was das Opfer verliert, treibt für alle im Wasser (nicht beim Abschlachten von Neulingen)
+    const w = cleanWreck(m.wreck);
+    const crate = !r.gank && !wreckEmpty(w) ? this.spawnCrate(p.st.x, p.st.z, w, 'wreck', p.info.name) : 0;
+    this.broadcast({ t: 'sunk', id: p.id, by: killer.id, bounty: r.gank ? null : { gold: r.gold, xp: r.xp }, ruhm: r.ruhm, streak: killer.streak, head: headPrice(killer.streak, killer.info.level),
+      revenge: r.revenge, gank: r.gank, ended, claimed: r.head, crate });
+    log(`PvP: ${killer.info.name} versenkt ${p.info.name}${r.gank ? ' (ohne Lohn)' : ` · Serie ${killer.streak}${r.revenge ? ' · Rache' : ''}${r.head ? ` · Kopfgeld ${r.head}` : ''}`}`);
+    this.sendBoard();
+  }
+
+  private crates = new Map<number, Crate>();
+  private crateN = 1;
+  spawnCrate(x: number, z: number, w: WreckContent, kind: 'wreck' | 'chest', from?: string) {
+    const c: Crate = { id: this.crateN++, x: +x.toFixed(2), z: +z.toFixed(2), w, kind, until: now() + (kind === 'chest' ? WRECK_MS * 2 : WRECK_MS), from };
+    this.crates.set(c.id, c);
+    this.broadcast({ t: 'crate', id: c.id, x: c.x, z: c.z, kind, gold: w.gold, from });
+    return c.id;
+  }
+
+  /** Rangliste an alle (nach jedem Untergang, Beitritt, Abschied) */
+  sendBoard() {
+    const rows = [...this.players.values()].map((o): [number, number, number, number, number, number] => [o.id, o.kills, o.deaths, o.streak, headPrice(o.streak, o.info.level), o.best]);
+    this.broadcast({ t: 'board', rows });
   }
 
   /** Breitseite auf einen Gegner der gemeinsamen Welt */
@@ -301,6 +364,7 @@ class Room {
     const due = this.pending.filter((q) => q.at <= t);
     this.pending = this.pending.filter((q) => q.at > t);
     for (const q of due) q.fn();
+    for (const c of this.crates.values()) if (c.until < t) { this.crates.delete(c.id); this.broadcast({ t: 'crategone', id: c.id, by: 0, kind: c.kind }); }
   }
 
   private snapN = 0;
@@ -312,7 +376,7 @@ class Room {
     const hour = +this.world.hour.toFixed(3), storm = +this.world.storm.toFixed(3);
     // Sichtweite: nahe Gegner mit voller Rate, ferne nur einmal pro Sekunde (die Welt ist 2 km gross)
     for (const pl of this.players.values()) {
-      const e = full ? rows : rows.filter((_, i) => { const f = foes[i]; return f.boss || f.ghost || (Math.abs(f.x - pl.st.x) < INTEREST && Math.abs(f.z - pl.st.z) < INTEREST); });
+      const e = full ? rows : rows.filter((_, i) => { const f = foes[i]; return f.boss || f.ghost || f.galleon || (Math.abs(f.x - pl.st.x) < INTEREST && Math.abs(f.z - pl.st.z) < INTEREST); });
       this.send(pl, { t: 'snap', time, p, e, hour, storm });
     }
   }
@@ -326,6 +390,7 @@ function sanitizeInfo(i: Partial<PlayerInfo> | undefined, fallbackName = 'Kapit�
     level: Math.round(clampN(i?.level, 1, 99, 1)),
     tag: cleanText(i?.tag, 4) || null,
     armor: clampN(i?.armor, 0, 0.55, 0),
+    rank: Math.round(clampN(i?.rank, 0, RANKS.length - 1, 0)),
   };
 }
 

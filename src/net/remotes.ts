@@ -8,6 +8,7 @@ import { Unit, newId } from '../combat/types';
 import { SAILS } from '../game/progress';
 import { inSafe, PVP_MIN_LEVEL } from '../shared/rules';
 import { Net, Remote } from './net';
+import { RANKS } from '../shared/pvp';
 
 /** Ein anderer Spieler als Kampfeinheit (zum Anvisieren) */
 export class RemoteUnit implements Unit {
@@ -48,6 +49,8 @@ export class Remotes {
   readonly units = new Map<number, RemoteUnit>();
   private layer: HTMLElement;
   private v = new THREE.Vector3();
+  /** PvP-Zustand eines Spielers für das Namensschild: Kopfgeld (gesucht), Rache offen */
+  pvpOf?: (netId: number) => { wanted: number; nemesis: boolean };
 
   constructor(private net: Net, private fx: { smoke: Particles; spray: Particles; sparks: Particles }) {
     this.layer = document.getElementById('plates')!;
@@ -99,11 +102,17 @@ export class Remotes {
   private plate(u: RemoteUnit, r: Remote, camera: THREE.Camera, myLevel: number, targeted: boolean) {
     const pl = u.plate;
     const prot = u.protected(myLevel);
-    const key = `${r.info.level}|${r.info.name}|${r.info.tag}|${prot}`;
+    const pv = this.pvpOf?.(u.netId) ?? { wanted: 0, nemesis: false };
+    const rank = r.info.rank ?? 0;
+    const key = `${r.info.level}|${r.info.name}|${r.info.tag}|${prot}|${rank}|${pv.wanted}|${pv.nemesis}`;
     if (pl.key !== key) {
       pl.key = key;
       const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
-      (pl.el.querySelector('.pl-n') as HTMLElement).innerHTML = `${prot ? '<i class="pl-shield" title="Geschützt (Hafen oder Neulingsschutz)">⛨</i>' : ''}<b>${r.info.level}</b> ${esc(r.info.name)}${r.info.tag ? ` <em>[${esc(r.info.tag)}]</em>` : ''}`;
+      const rk = RANKS[rank];
+      (pl.el.querySelector('.pl-n') as HTMLElement).innerHTML = `${prot ? '<i class="pl-shield" title="Geschützt (Hafen oder Neulingsschutz)">⛨</i>' : ''}<b>${r.info.level}</b> ${esc(r.info.name)}${r.info.tag ? ` <em>[${esc(r.info.tag)}]</em>` : ''}`
+        + `<span class="pl-sub">${rank > 0 && rk ? `<i class="pl-rank" style="color:${rk.color}">${rk.name}</i>` : ''}${pv.wanted ? `<i class="pl-wanted">GESUCHT · ${pv.wanted} G</i>` : ''}${pv.nemesis ? '<i class="pl-rev">⚔ Rache +50 %</i>' : ''}</span>`;
+      pl.el.classList.toggle('wanted', pv.wanted > 0);
+      pl.el.classList.toggle('nemesis', pv.nemesis);
     }
     if (!u.alive) { pl.el.hidden = true; return; }
     this.v.set(u.x, 12.5, u.z).project(camera);

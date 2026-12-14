@@ -13,6 +13,9 @@ export class MpUi {
   onConnect?: (name: string, url: string) => void;
   onDisconnect?: () => void;
   onChat?: (text: string) => void;
+  /** PvP-Zahlen je Spieler (versenkt, gesunken, Kopfgeld) und Rangliste öffnen */
+  statsOf?: (id: number) => { kills: number; deaths: number; head: number; rank: string; color: string } | null;
+  onBoard?: () => void;
   typing = false;
 
   constructor(private net: Net) {
@@ -40,6 +43,7 @@ export class MpUi {
         if (url) this.onConnect?.(name, url);
         this.render();
       } else if (a.dataset.mp === 'off') { this.onDisconnect?.(); this.render(); }
+      else if (a.dataset.mp === 'board') { this.dlg.hidden = true; this.onBoard?.(); }
       else if (a.dataset.mp === 'close') this.dlg.hidden = true;
     });
 
@@ -95,9 +99,15 @@ export class MpUi {
         <label>Dein Name<input id="mpName" maxlength="20" value="${esc(this.name)}" placeholder="z. B. Käpt’n Q"></label>
         <label>Server<input id="mpUrl" value="${esc(this.url)}" placeholder="wss://…/ws"></label>
         <button class="btn-log mp-go" data-mp="go">In See stechen</button>` : `
-        <ul class="mp-list"><li class="me"><b>Du</b></li>${players.map((p) => `<li><span class="lv">${p.info.level}</span>${esc(p.info.name)}${p.info.tag ? ` <em>[${esc(p.info.tag)}]</em>` : ''}<small>${p.alive ? '' : 'gesunken'}</small></li>`).join('')}</ul>
-        <p class="mp-hint">Enter: Chat · Klick auf ein Schiff: anvisieren. Im Hafen und unter Stufe 3 gibt es kein PvP.</p>
-        <button class="btn" data-mp="off">Trennen</button>`}`;
+        <ul class="mp-list"><li class="me"><b>Du</b>${this.statLine(this.net.myId)}</li>${players.map((p) => `<li><span class="lv">${p.info.level}</span>${esc(p.info.name)}${p.info.tag ? ` <em>[${esc(p.info.tag)}]</em>` : ''}${this.statLine(p.id)}<small>${p.alive ? '' : 'gesunken'}</small></li>`).join('')}</ul>
+        <p class="mp-hint">Enter: Chat · P: Rangliste · Klick auf ein Schiff: anvisieren. Im Hafen und unter Stufe 3 gibt es kein PvP. Wer versenkt wird, verliert Wrackgut – wer es zuerst birgt, behält es.</p>
+        <div class="mp-row"><button class="btn-log" data-mp="board">Rangliste</button><button class="btn" data-mp="off">Trennen</button></div>`}`;
+  }
+
+  private statLine(id: number) {
+    const s = this.statsOf?.(id);
+    if (!s) return '';
+    return `<span class="mp-pvp"><i style="color:${s.color}">${esc(s.rank)}</i> ⚔ ${s.kills} · ☠ ${s.deaths}${s.head ? ` · <b>GESUCHT ${s.head} G</b>` : ''}</span>`;
   }
 
   /** Zeile im Chat-Verlauf (verblasst nach einer Weile) */

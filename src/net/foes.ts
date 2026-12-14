@@ -13,6 +13,8 @@ export class NetFoes {
   /** hat sich die Liste geändert (neue oder entfernte Gegner)? */
   changed = false;
   private lastSnap = 0;
+  /** neuer Gegner aufgetaucht (z. B. Goldgaleone: Nebelhorn) */
+  onNew?: (e: Enemy) => void;
 
   constructor(private net: Net, private fx: { sparks: Particles }) {}
 
@@ -27,17 +29,18 @@ export class NetFoes {
       let en = this.map.get(id);
       if (!en) {
         const kind = FOE_KIND[kc] ?? 'jelly', design = DESIGN_LIST[dc] ?? 'kutter';
-        const variant = flags & FoeFlag.ghost ? 'ghost' : flags & FoeFlag.boss ? 'boss' : 'normal';
+        const variant = flags & FoeFlag.ghost ? 'ghost' : flags & FoeFlag.galleon ? 'gold' : flags & FoeFlag.boss ? 'boss' : 'normal';
         const e = kind === 'kraken' ? new Kraken(x, z) : kind === 'jelly' ? new Jelly(x, z) : kind === 'serpent' || kind === 'worm' ? new Serpent(x, z, kind === 'worm') : kind === 'crab' ? new Crab(x, z) : new Raider(x, z, design, variant);
         e.puppet = true; e.foeId = id; e.heading = h; e.x = x; e.z = z;
         if (e instanceof Raider) { e.ship.fire = this.fx.sparks; e.ship.x = x; e.ship.z = z; e.ship.heading = h; }
         if (e instanceof Serpent) e.netRevive(x, z, h);
         const zn = zone();
         if (flags & FoeFlag.boss && zn.boss && kind !== 'kraken') e.name = zn.boss.name;
-        if (flags & FoeFlag.escort) { e.name = zn.id === 'bucht' ? 'Rostzahns Maat' : 'Leibwache'; e.noRespawn = true; }
+        if (flags & FoeFlag.escort) { e.name = this.escortName(); e.noRespawn = true; }
         en = { e, buf: [], seen: time, flags: -1 };
         this.map.set(id, en);
         this.changed = true;
+        if (flags & FoeFlag.alive) this.onNew?.(e);
       }
       const e = en.e;
       en.seen = time;
@@ -45,11 +48,11 @@ export class NetFoes {
       if (en.buf.length > 30) en.buf.splice(0, en.buf.length - 30);
       // Status-Flags
       const RK = FoeFlag.elite | FoeFlag.shiny | FoeFlag.legend;
-      if ((en.flags === -1 || (flags & RK) !== (en.flags & RK)) && e.kind !== 'kraken' && !(flags & (FoeFlag.ghost | FoeFlag.boss))) {
+      if ((en.flags === -1 || (flags & RK) !== (en.flags & RK)) && e.kind !== 'kraken' && !(flags & (FoeFlag.ghost | FoeFlag.boss | FoeFlag.galleon))) {
         const rank: Rank = flags & FoeFlag.legend ? 'legend' : flags & FoeFlag.shiny ? 'shiny' : flags & FoeFlag.elite ? 'elite' : 'normal';
         e.setRank(rank);
       }
-      if (flags & FoeFlag.escort) e.name = zone().id === 'bucht' ? 'Rostzahns Maat' : 'Leibwache';
+      if (flags & FoeFlag.escort && en.flags === -1) e.name = this.escortName();
       e.maxHp = mhp; e.hp = hp; e.level = level;
       e.warn = flags & FoeFlag.warn ? 1 : 0;
       e.netLunge = !!(flags & FoeFlag.lunge);
@@ -65,6 +68,12 @@ export class NetFoes {
     for (const [id, en] of this.map) {
       if (en.seen < time - 3500 && (!en.e.alive ? en.e.deathT > 4 : true)) { this.map.delete(id); this.changed = true; }
     }
+  }
+
+  /** Begleitschiffe: der Goldgaleone oder des Zonen-Bosses */
+  private escortName() {
+    if ([...this.map.values()].some((x) => x.e.galleon && x.e.alive)) return 'Geleitschiff';
+    return zone().id === 'bucht' ? 'Rostzahns Maat' : 'Leibwache';
   }
 
   /** Positionen zum Darstellungszeitpunkt setzen */

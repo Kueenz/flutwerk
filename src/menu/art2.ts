@@ -81,9 +81,24 @@ export function iconEvent(id0: string, color: string) {
     kaperfahrt: `<path d="M14 40 H50 L44 50 H20 Z" fill="${color}" opacity=".85"/><path d="M32 40 V8 M32 10 L50 22 L32 30" ${s}/><path d="M22 16 l4 4 m0 -4 l-4 4" ${s}/>`,
     sturmfront: `<path d="M14 30 Q14 18 26 18 Q30 8 42 12 Q54 12 52 26 Q58 30 52 36 H16 Q10 34 14 30 Z" ${s}/><path d="M34 38 L28 48 H36 L30 58" ${s}/>`,
     kalmar: `<path d="M32 8 Q48 12 46 32 Q44 40 32 40 Q20 40 18 32 Q16 12 32 8 Z" fill="${color}" opacity=".85"/>${[0, 1, 2, 3, 4].map((i) => `<path d="M${22 + i * 5} 40 q${i % 2 ? 4 : -4} 8 ${i % 2 ? -2 : 2} 16" ${s}/>`).join('')}<circle cx="27" cy="26" r="3" fill="#fff"/><circle cx="37" cy="26" r="3" fill="#fff"/>`,
+    goldflotte: `<path d="M12 40 H52 L46 52 H18 Z" fill="${color}" opacity=".9"/><path d="M24 40 V12 M40 40 V16 M24 14 Q34 20 24 30 M40 18 Q50 24 40 34" ${s}/><circle cx="32" cy="46" r="3" fill="#2a1a04"/>${sparkle(52, 12, 5, '#fff6c0')}`,
     flutfest: `${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => { const a = (i / 8) * Math.PI * 2; return `<path d="M${32 + Math.cos(a) * 8} ${28 + Math.sin(a) * 8} L${32 + Math.cos(a) * 20} ${28 + Math.sin(a) * 20}" ${s}/>`; }).join('')}<circle cx="32" cy="28" r="4" fill="${color}"/><path d="M32 40 V58" ${s} opacity=".5"/>`,
   };
   return svg('0 0 64 64', body[id0] ?? body.glimmerflut, 'ev-ic');
+}
+
+/** PvP-Rang als Abzeichen: Schild mit Winkeln (Stufe), Totenkopf ab «Schrecken», Krone für den Admiral */
+export function iconRank(i: number, color: string, locked = false) {
+  const g = id('rk');
+  const chev = Math.min(i, 3);
+  const body = `<defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${locked ? '#3a4650' : '#20303e'}"/><stop offset="1" stop-color="#0c1620"/></linearGradient></defs>
+    <path d="M32 4 L56 12 V30 Q56 50 32 60 Q8 50 8 30 V12 Z" fill="url(#${g})" stroke="${locked ? '#5a6a74' : color}" stroke-width="2.6"/>
+    ${Array.from({ length: chev }, (_, k) => `<path d="M18 ${40 - k * 8} L32 ${32 - k * 8} L46 ${40 - k * 8}" stroke="${locked ? '#5a6a74' : color}" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`).join('')}
+    ${i === 0 ? `<circle cx="32" cy="30" r="7" fill="none" stroke="${locked ? '#5a6a74' : color}" stroke-width="3"/><path d="M32 23 V42 M25 37 Q32 44 39 37" stroke="${locked ? '#5a6a74' : color}" stroke-width="2.6" fill="none"/>` : ''}
+    ${i >= 4 ? `<g transform="translate(32 17)" fill="${locked ? '#5a6a74' : color}"><circle r="6.5"/><rect x="-4" y="4" width="8" height="4" rx="1"/><circle cx="-2.4" cy="-0.5" r="1.7" fill="#0c1620"/><circle cx="2.4" cy="-0.5" r="1.7" fill="#0c1620"/></g>` : ''}
+    ${i >= 5 ? `<path d="M20 8 L24 2 L28 7 L32 0 L36 7 L40 2 L44 8 Z" fill="${locked ? '#5a6a74' : '#ffd66e'}"/>` : ''}
+    ${!locked && i >= 3 ? sparkle(52, 10, 4, '#fff') : ''}`;
+  return svg('0 0 64 64', body, `rank-ic${locked ? ' locked' : ''}`);
 }
 
 /** Kopfbilder für die neuen Reiter */
@@ -98,6 +113,17 @@ export function bannerArt2(kind: string) {
       ${card(222, 78, 4, '#3a1a4a', `<path d="M0 -24 L8 -10 L0 4 L-8 -10 Z" fill="#ffd24a"/>`)}
       ${card(292, 88, 16, '#2a4a2a', `<path d="M-12 -2 Q0 -28 12 -2 Z" fill="#ff9cf2"/>`)}
       ${sparkle(190, 30, 8, '#fff6c0')}${sparkle(330, 40, 6, '#e0ffff')}${sparkle(120, 34, 5, '#ffe0ff')}`);
+  }
+  if (kind === 'ruhm') {
+    // zwei Schiffe im Gefecht, Pulverdampf, Kopfgeld-Plakat
+    const ship = (x: number, flip: number, sail: string) => `<g transform="translate(${x} 104) scale(${flip} 1)"><path d="M-34 0 H34 L26 14 H-26 Z" fill="#3a2414"/><path d="M-6 0 V-56 M14 0 V-44" stroke="#2a1a0e" stroke-width="3"/><path d="M-6 -54 Q12 -40 -6 -16 Z M14 -42 Q28 -32 14 -12 Z" fill="${sail}"/>${[-22, -10, 2, 14].map((gx) => `<circle cx="${gx}" cy="6" r="2.2" fill="#120a04"/>`).join('')}</g>`;
+    return svg(vb, `<defs><radialGradient id="${g}" cx="50%" cy="60%" r="60%"><stop offset="0" stop-color="#ff7a4a" stop-opacity=".35"/><stop offset="1" stop-color="#ff7a4a" stop-opacity="0"/></radialGradient></defs>
+      <rect width="360" height="150" fill="url(#${g})"/>
+      ${ship(140, 1, '#e9dcc0')}${ship(300, -1, '#2a2a2e')}
+      ${[0, 1, 2, 3].map((k) => `<circle cx="${186 + k * 18}" cy="${100 - (k % 2) * 6}" r="${9 + k * 2}" fill="#d8d0c0" opacity="${0.55 - k * 0.1}"/>`).join('')}
+      <path d="M176 104 L240 98" stroke="#ffd66e" stroke-width="2" stroke-dasharray="3 5"/><circle cx="244" cy="98" r="4" fill="#ff9a4a"/>
+      <g transform="translate(46 30) rotate(-6)"><rect width="56" height="72" rx="3" fill="#efe2c4" stroke="#8a6a2a" stroke-width="2"/><text x="28" y="16" font-family="Barlow Condensed, sans-serif" font-weight="800" font-size="11" text-anchor="middle" fill="#8a1a10">GESUCHT</text><circle cx="28" cy="36" r="11" fill="#c8b088"/><path d="M17 60 H39" stroke="#8a6a2a" stroke-width="2"/><text x="28" y="56" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="9" text-anchor="middle" fill="#3a2414">850 G</text></g>
+      <path d="M0 132 Q40 124 80 132 T160 132 T240 132 T360 132 V150 H0 Z" fill="#0e3a52"/>${sparkle(330, 30, 5, '#ffd66e')}`);
   }
   if (kind === 'events') {
     return svg(vb, `<defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1448"/><stop offset="1" stop-color="#0a1a2c" stop-opacity="0"/></linearGradient></defs>

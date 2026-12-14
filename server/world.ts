@@ -6,7 +6,7 @@ import { HALF } from '../src/config';
 import { ShipKind, SHIP_DIMS, CANNONS, inSafe, hullHit, lead, toLocal, broadsideAim, BALL_SPEED, besidePoint } from '../src/shared/rules';
 import { FoeKind, FOE_CODE, FoeFlag } from '../src/shared/protocol';
 import { Rank, RANK_MOD, rollRank, rankName } from '../src/shared/collect';
-import { EventMods, NO_MODS, eventMods, krakenSpotFor, SLOT, EVENTS, EventId } from '../src/shared/events';
+import { EventMods, NO_MODS, eventMods, krakenSpotFor, galleonRoute, SLOT, EVENTS, EventId } from '../src/shared/events';
 import { cellOf } from '../src/world/grid';
 import { ringOf } from '../src/world/zones';
 
@@ -45,6 +45,8 @@ export interface Foe {
   target?: { x: number; z: number } | null;
   /** Stärke an der Heimatstelle (weiter draussen stärker) */
   tier: { lvl: number; hp: number; dmg: number; reward: number };
+  /** Goldgaleone (Event Goldflotte): fährt ihren Kurs ab, Begleitschiffe folgen ihr */
+  galleon: boolean; route: { x: number; z: number }[] | null; routeI: number; stuck: number; follow: number;
 }
 
 const BASE: Record<FoeKind, { hp: number; xp: number; gold: [number, number]; level: number; r: number }> = {
@@ -110,6 +112,7 @@ export class World {
       burn: 0, burnBy: 0, burnTick: 0, corroded: 0, chilled: 0, hooked: 0, warn: 0, lunge: 0, dash: 0, dashCd: 2, windup: 0, windSide: 1,
       shotCd: 1 + R() * 2, biteCd: 0, reload: { 1: 0, [-1]: 0 }, reloadTime: 3.8, range: 36, wander: R() * 6, calledHelp: false,
       pts: Array.from({ length: 14 }, (_, i) => ({ x, z: z - i * 1.15 })), dmgBy: new Map(), tier: T,
+      galleon: false, route: null, routeI: 0, stuck: 0, follow: 0,
     };
     // Stärke des Seegebiets
     Object.assign(f, { hp: Math.round(b.hp * T.hp), maxHp: Math.round(b.hp * T.hp), level: b.level + T.lvl, xp: Math.round(b.xp * T.reward), gold: [b.gold[0] * T.reward, b.gold[1] * T.reward], dmgMul: T.dmg });
@@ -121,7 +124,7 @@ export class World {
   }
 
   private rollElite(f: Foe) {
-    if (f.ghost || f.boss || f.escort || f.kind === 'kraken') return;
+    if (f.ghost || f.boss || f.escort || f.galleon || f.kind === 'kraken') return;
     const M = this.mods;
     const r = rollRank(R, { kind: f.kind, zone: this.zn.id, ring: ringOf(f.spawnX, f.spawnZ), night: this.night, storm: this.storm,
       legendAlive: this.foes.some((x) => x !== f && x.rank === 'legend' && x.alive), shinyMul: M.shiny, legendMul: M.legend,
@@ -140,6 +143,7 @@ export class World {
 
   name(f: Foe) {
     if (f.boss) return this.zn.boss?.name ?? 'Boss';
+    if (f.galleon) return 'Goldgaleone';
     if (f.ghost) return 'Nebelfahrer';
     if (f.escort) return this.zn.id === 'bucht' ? 'Rostzahns Maat' : 'Leibwache';
     return rankName(f.kind, f.rank, this.zn.id);
@@ -202,6 +206,7 @@ export class World {
     f.dmgBy.clear();
     this.ev.killFoe(f, by, killer);
     if (f.boss) this.ev.say(`${this.name(f)} ist versenkt!`);
+    if (f.galleon) { this.galleonNext = this.clock + 300; this.ev.say(`Die Goldgaleone sinkt! Ihre Schatztruhe treibt in Feld ${cellOf(f.x, f.z)} – wer holt sie sich?`); }
     if (f.ghost) this.ev.say('Der Nebelfahrer zerfällt zu Nebel …');
   }
 
@@ -221,6 +226,7 @@ export class World {
       const forced = process.env.FW_EVENT as EventId | undefined;
       if (forced && EVENTS[forced]) Object.assign(this.mods, EVENTS[forced].mods);
       this.krakenTick();
+      this.galleonTick();
     }
     const goal = this.stormLeft > 0 || this.mods.storm ? 1 : 0;
     this.storm += Math.sign(goal - this.storm) * Math.min(Math.abs(goal - this.storm), dt / 14);
@@ -247,8 +253,8 @@ export class World {
     for (const f of [...this.foes]) {
       if (!f.alive) {
         f.deathT += dt;
-        if ((f.ghost || f.escort || f.kind === 'kraken') && f.deathT > 8) { this.foes.splice(this.foes.indexOf(f), 1); continue; }
-        if (f.ghost || f.escort || f.kind === 'kraken') continue;
+        if ((f.ghost || f.escort || f.galleon || f.kind === 'kraken') && f.deathT > 8) { this.foes.splice(this.foes.indexOf(f), 1); continue; }
+        if (f.ghost || f.escort || f.galleon || f.kind === 'kraken') continue;
         f.respawnT -= dt;
         if (f.respawnT <= 0 && !players.some((p) => Math.hypot(p.x - f.spawnX, p.z - f.spawnZ) < 60)) {
           Object.assign(f, { alive: true, x: f.spawnX, z: f.spawnZ, deathT: 0, warn: 0, windup: 0, dash: 0, calledHelp: false, corroded: 0, chilled: 0, hooked: 0, speed: 0 });
@@ -266,20 +272,36 @@ export class World {
       }
       // Nebelfahrer verschwindet bei Tag
       if (f.ghost && this.night < 0.15 && !f.aggro && !this.mods.ghosts) { this.foes.splice(this.foes.indexOf(f), 1); this.ev.say('Der Morgen vertreibt den Nebelfahrer'); continue; }
+      // Begleitschiffe kreisen um die Goldgaleone
+      if (f.follow) {
+        const g = this.foes.find((x) => x.id === f.follow && x.alive);
+        if (g) {
+          f.spawnX = g.x; f.spawnZ = g.z;
+          // an einer Insel hängen geblieben oder weit zurück: unbeobachtet hinter der Galeone wieder einreihen
+          const far = Math.hypot(g.x - f.x, g.z - f.z) > 160;
+          if ((f.speed < 1 || far) && !f.aggro) f.stuck += dt; else f.stuck = 0;
+          if (f.stuck > 4 && !players.some((p) => Math.hypot(p.x - f.x, p.z - f.z) < 180 || Math.hypot(p.x - g.x, p.z - g.z) < 180)) {
+            const pos = this.deepNear(g.x - Math.sin(g.h) * 34, g.z - Math.cos(g.h) * 34);
+            Object.assign(f, { x: pos.x, z: pos.z, h: g.h, speed: 0, stuck: 0 });
+          }
+        } else f.follow = 0;
+      }
       const p = this.sense(f, players);
-      if (f.kind === 'kraken') this.kraken(f, dt, p, players);
+      if (f.galleon) { if (this.galleonAI(f, dt, p)) continue; }
+      else if (f.kind === 'kraken') this.kraken(f, dt, p, players);
       else if (f.kind === 'jelly') this.jelly(f, dt, p);
       else if (f.kind === 'serpent') this.serpent(f, dt, p);
       else if (f.kind === 'worm') this.worm(f, dt, p);
       else if (f.kind === 'crab') this.crab(f, dt, p);
       else this.raider(f, dt, p);
       // Boss ruft bei halbem Rumpf Verstärkung
-      if (f.boss && !f.calledHelp && f.hp < f.maxHp * 0.5) {
+      if ((f.boss || f.galleon) && !f.calledHelp && f.hp < f.maxHp * 0.5) {
         f.calledHelp = true;
         for (const sgn of [-1, 1]) {
           const pos = this.deepNear(f.x + sgn * 30, f.z - sgn * 20);
-          const h = this.make('raider', pos.x, pos.z, 'kutter', 'escort');
+          const h = this.make('raider', pos.x, pos.z, f.galleon ? 'schoner' : 'kutter', 'escort');
           h.aggro = true; h.tgt = f.tgt;
+          if (f.galleon) h.follow = f.id;
         }
         this.ev.say(`${this.name(f)} ruft Verstärkung – zwei Schiffe eilen zu Hilfe!`);
       }
@@ -293,7 +315,7 @@ export class World {
     let cur = f.tgt !== null ? players.find((p) => p.id === f.tgt) ?? null : null;
     if (f.aggro && cur) {
       const d = Math.hypot(cur.x - f.x, cur.z - f.z);
-      if (!cur.alive || this.safe(cur.x, cur.z) || d > range * 2.2 || (home > leash && !f.ghost && !f.escort)) { f.aggro = false; f.tgt = null; cur = null; }
+      if (!cur.alive || this.safe(cur.x, cur.z) || d > range * 2.2 || (home > leash && !f.ghost && !f.escort && !f.galleon)) { f.aggro = false; f.tgt = null; cur = null; }
     } else { f.aggro = false; cur = null; }
     if (!f.aggro) {
       let best: Sailor | null = null, bd = range;
@@ -380,6 +402,67 @@ export class World {
       this.foes.splice(this.foes.indexOf(k), 1);
       this.ev.say('Der Tiefenkalmar taucht ab in die Tiefe …');
     }
+  }
+
+  /** Event Goldflotte: Goldgaleone mit Geleitschutz auf Rundkurs schicken bzw. abziehen */
+  private galleonN = 0;
+  private galleonNext = 0;
+  private galleonTick() {
+    const g = this.foes.find((f) => f.galleon && f.alive);
+    if (this.mods.galleon && !g && this.clock >= this.galleonNext) {
+      const route = galleonRoute((x, z) => this.hm.heightAt(x, z), Math.floor(Date.now() / 60000) + this.galleonN++);
+      if (route.length < 8) { this.galleonNext = this.clock + 60; return; }
+      const s0 = route[0];
+      const f = this.make('raider', s0.x, s0.z, 'flutbrecher', 'boss');
+      const T = f.tier;
+      Object.assign(f, { boss: false, galleon: true, route, routeI: 1, h: Math.atan2(route[1].x - s0.x, route[1].z - s0.z),
+        level: 10 + T.lvl, hp: Math.round(9000 * T.hp), maxHp: Math.round(9000 * T.hp), xp: Math.round(1200 * T.reward), gold: [600 * T.reward, 900 * T.reward],
+        dmgMul: 1.4 * T.dmg, reloadTime: 3.2, range: 44, maxSpeed: 7.5, calledHelp: false });
+      for (const sgn of [-1, 1]) {
+        const pos = this.deepNear(f.x + sgn * 26, f.z - sgn * 18);
+        const h = this.make('raider', pos.x, pos.z, 'schoner', 'escort');
+        h.follow = f.id;
+      }
+      this.ev.say(`Die Goldgaleone ist in Feld ${cellOf(f.x, f.z)} aufgetaucht – schwer bewacht und voller Gold. Wer sie versenkt, kämpft um die Schatztruhe!`);
+    } else if (!this.mods.galleon && g) {
+      this.dismissGalleon(g);
+      this.ev.say('Die Goldgaleone verschwindet am Horizont …');
+    }
+  }
+  private dismissGalleon(g: Foe) {
+    this.foes = this.foes.filter((f) => f !== g && f.follow !== g.id);
+  }
+  /** Goldgaleone: fährt stur ihren Kurs und feuert Breitseiten auf alle, die ihr zu nahe kommen. true = weg */
+  private galleonAI(f: Foe, dt: number, p: Sailor | null) {
+    const route = f.route ?? [];
+    const w = route[f.routeI];
+    if (!w) {
+      this.dismissGalleon(f);
+      this.galleonNext = this.clock + 240;
+      this.ev.say('Die Goldgaleone ist entkommen – mit all ihrem Gold.');
+      return true;
+    }
+    if (Math.hypot(w.x - f.x, w.z - f.z) < 20) f.routeI++;
+    f.target = { x: w.x, z: w.z };
+    f.reload[1] = Math.max(0, f.reload[1] - dt); f.reload[-1] = Math.max(0, f.reload[-1] - dt);
+    if (p) {
+      if (f.windup > 0) {
+        f.windup -= dt;
+        if (f.windup <= 0) {
+          const again = broadsideAim(f.x, f.z, f.h, p.x, p.z, f.range);
+          if (p.alive && again.side === f.windSide && again.inArc && again.inRange) this.volley(f, p, f.windSide);
+          f.reload[f.windSide] = f.reloadTime;
+        }
+      } else {
+        const aim = broadsideAim(f.x, f.z, f.h, p.x, p.z, f.range);
+        if (p.alive && aim.inArc && aim.inRange && f.reload[aim.side] <= 0) { f.windup = 0.8; f.windSide = aim.side; }
+      }
+      f.warn = f.windup > 0 ? 1 : 0;
+    } else { f.warn = 0; f.windup = 0; }
+    this.sail(f, dt, false);
+    // festgefahren? Weiter zum nächsten Wegpunkt
+    if (f.speed < 1) { if ((f.stuck += dt) > 5) { f.stuck = 0; f.routeI++; f.h += Math.PI / 2; } } else f.stuck = 0;
+    return false;
   }
 
   /** Bombe eines Spielers: Flächenschaden nach dem Flug */
@@ -548,8 +631,8 @@ export class World {
     const L = SHIP_DIMS[f.design].hl * 2 * f.size;
     const look = L / 2 + 0.8 + f.speed * 0.25;
     if ((this.hm.heightAt(f.x + fx * look, f.z + fz * look) > -0.9 || this.hm.heightAt(f.x + fx * 3, f.z + fz * 3) > -0.9) && f.speed > 0) f.speed = Math.max(0, f.speed - 30 * dt);
-    f.x = clamp(f.x + fx * f.speed * dt, -305, 305);
-    f.z = clamp(f.z + fz * f.speed * dt, -305, 305);
+    f.x = clamp(f.x + fx * f.speed * dt, -HALF + 10, HALF - 10);
+    f.z = clamp(f.z + fz * f.speed * dt, -HALF + 10, HALF - 10);
   }
 
   private volley(f: Foe, p: Sailor, side: number) {
@@ -588,7 +671,7 @@ export class World {
   snap(): number[][] {
     return this.foes.map((f) => {
       const flags = (f.alive ? FoeFlag.alive : 0) | (f.elite ? FoeFlag.elite : 0) | (f.ghost ? FoeFlag.ghost : 0) | (f.boss ? FoeFlag.boss : 0) | (f.rank === 'shiny' ? FoeFlag.shiny : 0) | (f.rank === 'legend' ? FoeFlag.legend : 0)
-        | (f.warn > 0 ? FoeFlag.warn : 0) | (f.lunge > 0 ? FoeFlag.lunge : 0) | (f.burn > 0 ? FoeFlag.burn : 0) | (f.escort ? FoeFlag.escort : 0) | (f.windSide < 0 ? FoeFlag.starboard : 0);
+        | (f.warn > 0 ? FoeFlag.warn : 0) | (f.lunge > 0 ? FoeFlag.lunge : 0) | (f.burn > 0 ? FoeFlag.burn : 0) | (f.escort ? FoeFlag.escort : 0) | (f.windSide < 0 ? FoeFlag.starboard : 0) | (f.galleon ? FoeFlag.galleon : 0);
       return [f.id, FOE_CODE[f.kind], +f.x.toFixed(2), +f.z.toFixed(2), +f.h.toFixed(3), +f.speed.toFixed(2), Math.max(0, Math.round(f.hp)), f.maxHp, flags, f.level, DESIGN_CODE[f.design]];
     });
   }

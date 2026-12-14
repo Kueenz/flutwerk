@@ -183,6 +183,10 @@ export class Sound {
       case 'open': this.burst(t, 0.35, 'bandpass', 900, 2600, 0.14 * v); this.burst(t + 0.12, 0.25, 'bandpass', 1800, 700, 0.1 * v); break;
       case 'close': this.burst(t, 0.22, 'lowpass', 1400, 300, 0.16 * v); this.tone(t + 0.02, 0.12, 160, 90, 0.12 * v, 'triangle'); break;
       case 'deny': this.tone(t, 0.16, 220, 180, 0.08 * v, 'square'); this.tone(t + 0.12, 0.2, 180, 140, 0.08 * v, 'square'); break;
+      // PvP: Glocke für «Gesucht», Fanfare für Rache, Nebelhorn der Goldgaleone
+      case 'wanted': [0, 0.55, 1.1].forEach((d) => { this.tone(t + d, 1.6, 196, 194, 0.12 * v, 'triangle'); this.tone(t + d, 1.2, 588, 584, 0.04 * v, 'sine'); this.tone(t + d, 0.9, 1176, 1170, 0.015 * v, 'sine'); }); break;
+      case 'revenge': [[392, 0], [392, 0.12], [523.3, 0.24], [784, 0.42]].forEach(([f, d]) => { this.tone(t + d, 0.5, f, f, 0.11 * v, 'sawtooth'); this.tone(t + d, 0.5, f * 1.5, f * 1.5, 0.04 * v, 'triangle'); }); break;
+      case 'horn': this.tone(t, 2.4, 110, 104, 0.16 * v, 'sawtooth'); this.tone(t, 2.4, 165, 158, 0.08 * v, 'sawtooth'); this.burst(t, 2.4, 'lowpass', 400, 200, 0.08 * v); break;
       case 'craft': this.burst(t, 0.5, 'bandpass', 500, 3200, 0.12 * v); [880, 1318.5].forEach((f, i) => this.tone(t + 0.25 + i * 0.1, 0.5, f, f, 0.07 * v, 'sine')); break;
     }
   }

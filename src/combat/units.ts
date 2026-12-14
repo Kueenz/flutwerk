@@ -101,6 +101,8 @@ export abstract class Enemy implements Unit {
   ghost = false;
   /** Zwischenboss */
   boss = false;
+  /** Goldgaleone (Event Goldflotte) */
+  galleon = false;
   calledHelp = false;
   noRespawn = false;
   dmgMul = 1;
@@ -598,8 +600,14 @@ export class Raider extends Enemy {
   private windup = 0;
   private windSide = 1;
   private fuseT = 0;
+  /** Goldgaleone: Kurs (Wegpunkte) */
+  route: { x: number; z: number }[] | null = null;
+  routeI = 1;
+  private stuck = 0;
+  /** Begleitschiff: kreist um dieses Schiff statt um den eigenen Startpunkt */
+  follow: Enemy | null = null;
 
-  constructor(x: number, z: number, design: ShipKey = 'kutter', variant: 'normal' | 'ghost' | 'boss' = 'normal') {
+  constructor(x: number, z: number, design: ShipKey = 'kutter', variant: 'normal' | 'ghost' | 'boss' | 'gold' = 'normal') {
     const ghost = variant === 'ghost';
     super(x, z);
     this.ship = new Ship(x, z, Math.random() * 6, RAIDER_LOOK, design);
@@ -636,11 +644,69 @@ export class Raider extends Enemy {
       this.broadside.range = 42;
       this.ship.maxSpeed = 13;
     }
+    if (variant === 'gold') {
+      // Goldgaleone: schwer, langsam, voller Gold – fährt einmal rund ums Seegebiet
+      this.galleon = true; this.noRespawn = true; this.calledHelp = false;
+      this.name = 'Goldgaleone';
+      this.level = 10;
+      this.hp = this.maxHp = 9000;
+      this.xp = 1200;
+      this.gold = [600, 900];
+      this.dmgMul = 1.4;
+      this.broadside.reloadTime = 3.2;
+      this.broadside.range = 44;
+      this.ship.maxSpeed = 7.5;
+      this.ship.setSails({ top: '#fff0b8', bottom: '#e6b43c', stripe: 'rgba(120,60,10,0.85)', patch: ['#ffe490', '#f0c860'] });
+    }
     this.object3d.add(this.ship.group);
     this.ship.onSunk = () => { this.sunk = true; };
     this.remember();
   }
   protected applySize(k: number) { this.ship.group.scale.setScalar(k); }
+
+  /** Wahrnehmung ohne Heimatleine (Goldgaleone, Begleitschiffe) */
+  private senseFree(ctx: EnemyCtx, range: number, drop: number) {
+    const p = ctx.player, d = Math.hypot(p.x - this.x, p.z - this.z);
+    if (!this.aggro) { if (p.alive && d < range && !ctx.safe(p.x, p.z)) this.aggro = true; }
+    else if (!p.alive || ctx.safe(p.x, p.z) || d > drop) this.aggro = false;
+    return d;
+  }
+
+  /** Goldgaleone: fährt stur ihren Kurs und feuert Breitseiten auf alle, die ihr zu nahe kommen */
+  private cruise(dt: number, ctx: EnemyCtx) {
+    const s = this.ship, p = ctx.player, route = this.route!;
+    const w = route[this.routeI];
+    s.holding = false;
+    if (w) {
+      if (Math.hypot(w.x - s.x, w.z - s.z) < 20) this.routeI++;
+      s.setTarget(w.x, w.z);
+    }
+    this.senseFree(ctx, 46, 90);
+    if (this.aggro) {
+      if (this.windup > 0) {
+        this.windup -= dt;
+        if ((this.fuseT += dt) > 0.05) {
+          this.fuseT = 0;
+          for (const m of s.muzzles(this.windSide)) ctx.sparks.emit({ x: m.x, y: m.y + 0.2, z: m.z, vy: 1.5, vx: (Math.random() - 0.5), vz: (Math.random() - 0.5), max: 0.35, s0: 0.9, s1: 0.2, r: 3, g: 1.2, b: 0.3, a: 1, fadeIn: 0.02 });
+        }
+        if (this.windup <= 0) {
+          const again = this.broadside.aim(s, p.x, p.z);
+          if (p.alive && again.side === this.windSide && again.inArc && again.inRange) ctx.broadside(this, this.windSide);
+          this.broadside.fired(this.windSide);
+        }
+      } else {
+        const aim = this.broadside.aim(s, p.x, p.z);
+        if (p.alive && aim.inArc && aim.inRange && this.broadside.ready(aim.side)) { this.windup = 0.8; this.windSide = aim.side; }
+      }
+    } else this.windup = 0;
+    this.warn = this.windup > 0 ? 1 : 0;
+    if (this.hooked > 0) s.speed = Math.min(s.speed, s.maxSpeed * 0.45);
+    if (this.chilled > 0) s.speed = Math.min(s.speed, s.maxSpeed * 0.5);
+    // festgefahren? Weiter zum nächsten Wegpunkt
+    if (s.speed < 1) { if ((this.stuck += dt) > 5) { this.stuck = 0; this.routeI++; } } else this.stuck = 0;
+  }
+  /** Kurs zu Ende gefahren: die Galeone entkommt */
+  get escaped() { return !!this.route && this.routeI >= this.route.length; }
 
   hitTest(x: number, z: number, pad: number) { return this.ship.hitTest(x, z, pad); }
   hitFlash() { this.ship.hitFlash(); }
@@ -668,8 +734,15 @@ export class Raider extends Enemy {
         this.fuseT = 0;
         for (const m of s.muzzles(this.netSide)) ctx.sparks.emit({ x: m.x, y: m.y + 0.2, z: m.z, vy: 1.5, vx: (Math.random() - 0.5), vz: (Math.random() - 0.5), max: 0.35, s0: 0.9, s1: 0.2, r: 3, g: 1.2, b: 0.3, a: 1, fadeIn: 0.02 });
       }
+    } else if (this.alive && this.route) {
+      this.cruise(dt, ctx);
     } else if (this.alive) {
-      const d = this.sense(ctx, 46, 110);
+      // Begleitschiff weit zurück (Insel im Weg) und ausser Sicht: hinter der Galeone wieder einreihen
+      const g = this.follow;
+      if (g?.alive && !this.aggro && Math.hypot(g.x - s.x, g.z - s.z) > 160 && Math.hypot(ctx.player.x - s.x, ctx.player.z - s.z) > 180 && Math.hypot(ctx.player.x - g.x, ctx.player.z - g.z) > 180) {
+        s.respawn(g.x - Math.sin(g.heading) * 34, g.z - Math.cos(g.heading) * 34, g.heading);
+      }
+      const d = this.follow ? this.senseFree(ctx, 46, 100) : this.sense(ctx, 46, 110);
       const p = ctx.player;
       s.holding = true;
       if (this.aggro) {
@@ -706,8 +779,9 @@ export class Raider extends Enemy {
         this.warn = this.windup > 0 ? 1 : 0;
       } else {
         this.warn = 0; this.windup = 0;
-        this.patrol += dt * 0.05;
-        s.setTarget(this.spawnX + Math.cos(this.patrol) * 40, this.spawnZ + Math.sin(this.patrol) * 40);
+        this.patrol += dt * (this.follow ? 0.25 : 0.05);
+        const f = this.follow?.alive ? this.follow : null;
+        s.setTarget((f ? f.x : this.spawnX) + Math.cos(this.patrol) * (f ? 24 : 40), (f ? f.z : this.spawnZ) + Math.sin(this.patrol) * (f ? 24 : 40));
         s.holding = false;
         if (this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + dt * 20);
       }

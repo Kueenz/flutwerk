@@ -119,7 +119,9 @@ export const SHIP_ORDER: ShipKey[] = ['floss', 'kutter', 'schoner', 'fregatte', 
 
 export interface SailDef { name: string; top: string; bottom: string; stripe: string; patch: string[]; cost: Cost;
   /** nur als Belohnung (Album-Set) */
-  reward?: string }
+  reward?: string;
+  /** nur als Belohnung für einen PvP-Rang (shared/pvp.ts RANKS) */
+  rank?: number }
 export const SAILS: Record<string, SailDef> = {
   klassisch: { name: 'Klassisch', top: '#f4ead2', bottom: '#e3d4b2', stripe: 'rgba(42,138,135,0.75)', patch: ['#d8c39a', '#cdb7a0'], cost: {} },
   lagune: { name: 'Lagune', top: '#e8fbf6', bottom: '#9fe3d8', stripe: 'rgba(20,110,120,0.8)', patch: ['#c8f0ea', '#b0e6de'], cost: { glimmer: 12 } },
@@ -131,6 +133,11 @@ export const SAILS: Record<string, SailDef> = {
   regenbogen: { name: 'Regenbogen', top: '#ffd6f4', bottom: '#9cd8ff', stripe: 'rgba(255,190,60,0.85)', patch: ['#c8ffd8', '#fff2a0'], cost: {}, reward: 'Schillernde Wesen' },
   perlmutt: { name: 'Perlmutt', top: '#fffaf4', bottom: '#e8dcf0', stripe: 'rgba(160,120,200,0.7)', patch: ['#f4ecff', '#ffeef6'], cost: {}, reward: 'Legenden der Tiefe' },
   seekarte: { name: 'Seekarte', top: '#f4e6c4', bottom: '#d8c090', stripe: 'rgba(60,90,120,0.8)', patch: ['#ead8a8', '#e0cc98'], cost: {}, reward: 'Relikte der Alten Welt' },
+  kaperbrief: { name: 'Kaperbrief', top: '#efe4cc', bottom: '#b89a6a', stripe: 'rgba(150,40,30,0.85)', patch: ['#e2d2b0', '#c8b088'], cost: {}, rank: 1 },
+  freibeuter: { name: 'Freibeuter', top: '#2a2a2e', bottom: '#121216', stripe: 'rgba(240,230,210,0.9)', patch: ['#3a3a40', '#26262c'], cost: {}, rank: 2 },
+  seewolf: { name: 'Seewolf', top: '#9aa8b8', bottom: '#4a5868', stripe: 'rgba(255,154,74,0.9)', patch: ['#8a98a8', '#6a7888'], cost: {}, rank: 3 },
+  blutmond: { name: 'Blutmond', top: '#7a1a18', bottom: '#2a0808', stripe: 'rgba(255,200,90,0.9)', patch: ['#8a2a22', '#5a1210'], cost: {}, rank: 4 },
+  admiral: { name: 'Admiral der Tiefe', top: '#2a1a4a', bottom: '#0e0820', stripe: 'rgba(255,214,110,0.95)', patch: ['#3a2a62', '#1e1238'], cost: {}, rank: 5 },
 };
 
 export type CrewRole = 'Kanonierin' | 'Harpunier' | 'Navigatorin' | 'Zimmermann' | 'Chemikerin' | 'Ausguck' | 'Steuerfrau' | 'Smutje'
@@ -227,7 +234,11 @@ export interface Progress {
   bomb: BombKey;
   /** Event-Statistik: besiegte Weltbosse, gesehene Legenden */
   seen: string[];
+  /** PvP (Mehrspieler): Ruhm (sinkt nie), Zähler und Bestwerte */
+  pvp: PvpStats;
 }
+export interface PvpStats { ruhm: number; kills: number; deaths: number; best: number; bounty: number; heads: number; revenges: number; wrecks: number; chests: number }
+export const newPvp = (): PvpStats => ({ ruhm: 0, kills: 0, deaths: 0, best: 0, bounty: 0, heads: 0, revenges: 0, wrecks: 0, chests: 0 });
 
 export function newProgress(): Progress {
   return {
@@ -250,7 +261,7 @@ export function newProgress(): Progress {
     collected: {}, albumClaimed: [],
     bombs: { splitter: 3, thermit: 0, natrium: 0, phosphor: 0 },
     bombResearch: { splitter: true, thermit: false, natrium: false, phosphor: false },
-    bomb: 'splitter', seen: [],
+    bomb: 'splitter', seen: [], pvp: newPvp(),
   };
 }
 
@@ -265,6 +276,7 @@ export function loadProgress(): Progress {
         res: { ...p.res, ...s.res }, ammo: { ...p.ammo, ...s.ammo, iron: Infinity }, research: { ...p.research, ...s.research },
         up: { ...p.up, ...s.up }, kills: { ...p.kills, ...s.kills }, stats: { ...p.stats, ...s.stats }, explore: { ...p.explore, ...s.explore },
         bombs: { ...p.bombs, ...s.bombs }, bombResearch: { ...p.bombResearch, ...s.bombResearch }, collected: { ...p.collected, ...s.collected },
+        pvp: { ...p.pvp, ...s.pvp },
       });
       // ältere Spielstände: bisherige Trophäen zählen als gesammelt
       for (const [k, n] of Object.entries(p.trophies)) p.collected[k] = Math.max(p.collected[k] ?? 0, n as number);

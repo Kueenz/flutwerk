@@ -66,8 +66,9 @@ export class Minimap {
   }
 
   draw(shipX: number, shipZ: number, heading: number, yaw: number, glims: { x: number; z: number; kind: number; alive: boolean }[], target: { x: number; y: number } | null, t: number,
-    enemies: { x: number; z: number; hostile: boolean; raider: boolean; target: boolean; elite?: boolean; ghost?: boolean; boss?: boolean }[] = [],
-    swarm: { x: number; z: number } | null = null, players: { x: number; z: number; target: boolean }[] = []) {
+    enemies: { x: number; z: number; hostile: boolean; raider: boolean; target: boolean; elite?: boolean; ghost?: boolean; boss?: boolean; gold?: boolean }[] = [],
+    swarm: { x: number; z: number } | null = null, players: { x: number; z: number; target: boolean; wanted?: boolean; nemesis?: boolean }[] = [],
+    crates: { x: number; z: number; chest: boolean }[] = []) {
     this.cx = shipX; this.cz = shipZ; this.yaw = yaw;
     const S = this.size, c = this.ctx;
     const scale = S / VIEW;
@@ -127,26 +128,39 @@ export class Minimap {
       const tw = 0.7 + 0.3 * Math.sin(t * 4 + g.x);
       dot(g.x, g.z, g.kind ? 2.6 : 2.0, g.kind ? `rgba(120,240,255,${tw})` : `rgba(255,205,90,${tw})`);
     }
+    // Wrackgut und Schatztruhe
+    for (const k of crates) {
+      const x = (k.x - shipX) * scale, z = (k.z - shipZ) * scale, pulse = (t * 1.5) % 1;
+      c.strokeStyle = k.chest ? `rgba(255,194,58,${1 - pulse})` : `rgba(255,90,60,${1 - pulse})`; c.lineWidth = 2;
+      c.beginPath(); c.arc(x, z, 4 + pulse * 8, 0, Math.PI * 2); c.stroke();
+      c.fillStyle = 'rgba(20,10,6,0.8)'; c.fillRect(x - 4, z - 4, 8, 8);
+      c.fillStyle = k.chest ? '#ffc23a' : '#ff8a5a'; c.fillRect(x - 3, z - 3, 6, 6);
+    }
     // Gegner
     for (const e of enemies) {
       const r = e.raider ? 3.6 : 2.6;
       dot(e.x, e.z, r + 1.2, 'rgba(20,10,8,0.6)');
-      if (e.elite || e.ghost || e.boss) {
+      if (e.elite || e.ghost || e.boss || e.gold) {
         // pulsierender Ring: hier lohnt sich die Jagd
         const k = (t * 1.2) % 1;
-        c.strokeStyle = e.ghost ? `rgba(111,255,224,${1 - k})` : e.boss ? `rgba(255,122,74,${1 - k})` : `rgba(255,210,74,${1 - k})`;
+        c.strokeStyle = e.gold ? `rgba(255,194,58,${1 - k})` : e.ghost ? `rgba(111,255,224,${1 - k})` : e.boss ? `rgba(255,122,74,${1 - k})` : `rgba(255,210,74,${1 - k})`;
         c.lineWidth = 2;
         c.beginPath(); c.arc((e.x - shipX) * scale, (e.z - shipZ) * scale, r + 2 + k * 9, 0, Math.PI * 2); c.stroke();
       }
-      dot(e.x, e.z, e.boss ? r + 1.5 : r, e.boss ? '#ff7a4a' : e.ghost ? '#6fffe0' : e.elite ? '#ffd24a' : e.hostile ? '#ff5a3c' : e.raider ? '#c96a4a' : '#d9a090');
+      dot(e.x, e.z, e.boss || e.gold ? r + 1.5 : r, e.gold ? '#ffc23a' : e.boss ? '#ff7a4a' : e.ghost ? '#6fffe0' : e.elite ? '#ffd24a' : e.hostile ? '#ff5a3c' : e.raider ? '#c96a4a' : '#d9a090');
       if (e.target) { c.strokeStyle = '#ffd0c0'; c.lineWidth = 1.5; c.beginPath(); c.arc((e.x - shipX) * scale, (e.z - shipZ) * scale, r + 3, 0, Math.PI * 2); c.stroke(); }
     }
-    // andere Spieler: blaue Rauten
+    // andere Spieler: blaue Rauten, Gesuchte rot mit Puls, Rache-Ziel violett
     for (const pl of players) {
       const px = (pl.x - shipX) * scale, pz = (pl.z - shipZ) * scale;
+      if (pl.wanted) {
+        const k = (t * 1.4) % 1;
+        c.strokeStyle = `rgba(255,70,50,${1 - k})`; c.lineWidth = 2.2;
+        c.beginPath(); c.arc(px, pz, 6 + k * 12, 0, Math.PI * 2); c.stroke();
+      }
       c.save(); c.translate(px, pz); c.rotate(Math.PI / 4);
       c.fillStyle = 'rgba(10,20,40,0.7)'; c.fillRect(-4.6, -4.6, 9.2, 9.2);
-      c.fillStyle = '#7fc8ff'; c.fillRect(-3.4, -3.4, 6.8, 6.8);
+      c.fillStyle = pl.wanted ? '#ff5a4a' : pl.nemesis ? '#c48aff' : '#7fc8ff'; c.fillRect(-3.4, -3.4, 6.8, 6.8);
       c.restore();
       if (pl.target) { c.strokeStyle = '#ffd0c0'; c.lineWidth = 1.5; c.beginPath(); c.arc(px, pz, 7, 0, Math.PI * 2); c.stroke(); }
     }
@@ -162,6 +176,20 @@ export class Minimap {
       for (let i = 0; i < 8; i++) { const r = i % 2 ? 2.4 : 7, a = (i / 8) * Math.PI * 2; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
       c.closePath(); c.fill(); c.restore();
     }
+    // Gesuchte und Goldgaleone ausserhalb der Sicht: Pfeil am Rand
+    const rim = S / 2 - 9;
+    const edge = (x: number, z: number, col: string) => {
+      const dx = (x - shipX) * scale, dz = (z - shipZ) * scale, d = Math.hypot(dx, dz);
+      if (d <= rim) return;
+      const ux = dx / d, uz = dz / d;
+      c.save(); c.translate(ux * rim, uz * rim); c.rotate(Math.atan2(uz, ux));
+      c.fillStyle = col; c.strokeStyle = 'rgba(10,8,6,0.85)'; c.lineWidth = 2;
+      c.beginPath(); c.moveTo(7, 0); c.lineTo(-5, -5.5); c.lineTo(-2, 0); c.lineTo(-5, 5.5); c.closePath(); c.stroke(); c.fill();
+      c.restore();
+    };
+    for (const pl of players) if (pl.wanted) edge(pl.x, pl.z, '#ff5a4a');
+    for (const e of enemies) if (e.gold) edge(e.x, e.z, '#ffc23a');
+    for (const k of crates) if (k.chest) edge(k.x, k.z, '#ffe08a');
     // Kursziel
     if (target) {
       c.strokeStyle = 'rgba(255,240,200,0.9)';

@@ -9,7 +9,8 @@ import { Loot, LootContent } from './loot';
 import { PlayerUnit, Enemy, Serpent, Jelly, Raider, Crab, Kraken, EnemyCtx } from './units';
 import { Bombs } from './bombs';
 import { rollRank, LEGENDS, SHINY_TROPHY } from '../shared/collect';
-import { EventMods, NO_MODS, eventMods, SLOT } from '../shared/events';
+import { EventMods, NO_MODS, eventMods, SLOT, galleonRoute } from '../shared/events';
+import { GALLEON_CHEST } from '../shared/pvp';
 import { cellOf } from '../world/grid';
 import { ringOf } from '../world/zones';
 import { zone, tierAt } from '../world/zones';
@@ -24,7 +25,7 @@ import { rng } from '../noise';
 export interface CombatEvents {
   number: (x: number, y: number, z: number, text: string, kind: 'dmg' | 'hurt' | 'gold' | 'xp' | 'heal' | 'info' | 'crit') => void;
   shake: (amount: number) => void;
-  sound: (name: 'cannon' | 'splash' | 'hit' | 'harpoon' | 'bite' | 'spit' | 'kill' | 'level' | 'repair' | 'sink' | 'crit' | 'ghost' | 'elite', vol?: number) => void;
+  sound: (name: 'cannon' | 'splash' | 'hit' | 'harpoon' | 'bite' | 'spit' | 'kill' | 'level' | 'repair' | 'sink' | 'crit' | 'ghost' | 'elite' | 'horn', vol?: number) => void;
   toast: (text: string) => void;
   died: () => void;
   respawned: () => void;
@@ -303,6 +304,45 @@ export class Combat {
       const k = this.spawnKraken(this.krakenSpot.x, this.krakenSpot.z);
       if (k) this.ev.toast(`Der Tiefenkalmar ist aufgetaucht – Feld ${cellOf(k.x, k.z)}! (Seekarte: M)`);
     } else if (!this.mods.kraken && alive) this.dismissKraken();
+  }
+
+  /** Einzelspiel: Goldgaleone zum Event Goldflotte (im Mehrspieler kommt sie vom Server) */
+  private galleonN = 0;
+  private galleonNext = 0;
+  private galleonTick() {
+    if (this.netMode) return;
+    const g = this.enemies.find((e) => e.galleon && e.alive) as Raider | undefined;
+    if (this.mods.galleon && !g && this.time >= this.galleonNext) this.spawnGalleon();
+    else if (!this.mods.galleon && g) { this.dismissGalleon(g); this.ev.toast('Die Goldgaleone verschwindet am Horizont …'); }
+  }
+  spawnGalleon() {
+    const route = galleonRoute((x, z) => this.hm.heightAt(x, z), Math.floor(Date.now() / 60000) + this.galleonN++);
+    if (route.length < 8) { this.galleonNext = this.time + 60; return null; }
+    const s0 = route[0];
+    const g = new Raider(s0.x, s0.z, 'flutbrecher', 'gold');
+    const T = tierAt(zone(), s0.x, s0.z);
+    g.tier = T;
+    g.maxHp = g.hp = Math.round(g.maxHp * T.hp); g.level += T.lvl; g.xp = Math.round(g.xp * T.reward);
+    g.gold = [g.gold[0] * T.reward, g.gold[1] * T.reward]; g.dmgMul *= T.dmg;
+    g.route = route; g.routeI = 1;
+    g.ship.heading = Math.atan2(route[1].x - s0.x, route[1].z - s0.z);
+    g.ship.fire = this.fx.sparks;
+    this.enemies.push(g);
+    this.group.add(g.object3d, g.wake.mesh);
+    for (const sgn of [-1, 1]) {
+      const pos = this.deepNear(g.x + sgn * 26, g.z - sgn * 18);
+      const h = new Raider(pos.x, pos.z, 'schoner');
+      h.tier = T; h.setRank('normal'); h.name = 'Geleitschiff';
+      h.noRespawn = true; h.follow = g; h.ship.fire = this.fx.sparks;
+      this.enemies.push(h);
+      this.group.add(h.object3d, h.wake.mesh);
+    }
+    this.ev.toast(`Die Goldgaleone ist in Feld ${cellOf(g.x, g.z)} aufgetaucht – schwer bewacht und voller Gold! (Seekarte: M)`);
+    this.ev.sound('horn');
+    return g;
+  }
+  private dismissGalleon(g: Raider) {
+    for (const e of [...this.enemies]) if (e === g || (e instanceof Raider && e.follow === g)) this.removeEnemy(e);
   }
 
   /** Nebelfahrer: taucht nachts selten auf, verschwindet bei Tagesanbruch */
@@ -689,7 +729,7 @@ export class Combat {
       this.splash(e.x, e.z, 1.4);
       return;
     }
-    const special = e.elite || e.ghost || e.boss || e.shiny || e.legend;
+    const special = e.elite || e.ghost || e.boss || e.shiny || e.legend || e.galleon;
     const M = this.mods, zid = zone().id, kraken = e.kind === 'kraken';
     // Beute
     const gold = Math.round((e.gold[0] + this.R() * (e.gold[1] - e.gold[0])) * M.gold * (e.kind === 'raider' ? M.raiderLoot : 1));
@@ -709,12 +749,23 @@ export class Combat {
       trophy: kraken ? 'kalmartinte' : e.legend ? LEGENDS[zid]?.trophy : e.shiny ? SHINY_TROPHY[e.kind] : e.boss ? (e.name === 'Kapitän Rostzahn' ? 'rostzahnsaebel' : 'bosskrone') : e.ghost ? 'nebelmarke'
         : this.R() < (e.elite ? 1 : 0.35) ? ({ jelly: 'quallenkern', serpent: 'aalzahn', raider: 'plundererflagge', crab: 'krebsschere', worm: 'saeuredruese' } as Record<string, string>)[e.kind] : undefined,
       trophyN: kraken ? 1 + (this.R() < 0.5 ? 1 : 0) : e.ghost ? Math.round((1 + (this.R() < 0.4 ? 1 : 0)) * M.marks) + (this.prog.crew.includes('wendelin') ? 1 : 0) : 1,
-      tier: e.boss || e.legend ? 'boss' : e.ghost ? 'ghost' : e.elite || e.shiny ? 'elite' : undefined,
+      tier: e.galleon ? 'gold' : e.boss || e.legend ? 'boss' : e.ghost ? 'ghost' : e.elite || e.shiny ? 'elite' : undefined,
     };
+    if (e.galleon) content.trophy = undefined;
     this.prog.kills[e.kind]++;
     this.onKill?.(e.kind, e);
     this.loot.spawn(e.x, e.z, content, e.kind === 'raider' || special);
     if (e.boss) { this.prog.stats.bosses = (this.prog.stats.bosses ?? 0) + 1; this.ev.toast(`${e.name} ist versenkt! Die Beutekiste treibt im Wasser.`); this.ev.shake(0.8); }
+    if (e.galleon) {
+      this.ev.shake(0.8);
+      // Einzelspiel: die Schatztruhe gehört dir (im Mehrspieler legt sie der Server – umkämpft)
+      if (!this.netMode) {
+        const c = GALLEON_CHEST;
+        this.loot.spawn(e.x + 3, e.z + 2, { gold: c.gold, fire: 0, glimmer: c.glimmer, res: { ...c.res } as Partial<Record<ResKey, number>>, tier: 'gold' }, true);
+        this.ev.toast('Die Goldgaleone sinkt! Ihre Schatztruhe treibt im Wasser.');
+        this.galleonNext = this.time + 300;
+      } else this.ev.toast('Die Goldgaleone sinkt! Schnell zur Schatztruhe – nur einer bekommt sie!');
+    }
     if (e.ghost) this.prog.stats.ghosts++;
     else if (e.elite) this.prog.stats.elites++;
     if (kraken) { this.krakenDone = Math.floor(Date.now() / SLOT); this.ev.toast('Der Tiefenkalmar ist besiegt! Seine Tinte färbt das Meer schwarz.'); this.ev.shake(0.9); }
@@ -795,6 +846,8 @@ export class Combat {
     this.ev.sound('level', 0.35);
   }
 
+  /** Gold, das beim letzten Untergang versunken ist (ein Teil wird im Mehrspieler zum Wrackgut) */
+  lastLoss = 0;
   private playerDied() {
     this.target = null;
     this.ev.died();
@@ -802,6 +855,7 @@ export class Combat {
     for (const e of this.enemies) e.aggro = false;
     const lost = Math.floor(this.prog.gold * 0.25);
     this.prog.gold -= lost;
+    this.lastLoss = lost;
     this.prog.stats.sunk++;
     this.player.ship.onSunk = () => {
       const sp = zone().spawn;
@@ -817,7 +871,7 @@ export class Combat {
     this.night = night;
     // Welt-Events aus der Uhrzeit
     this.modsT -= dt;
-    if (this.modsT <= 0) { this.modsT = 1; this.mods = eventMods(Date.now()); this.krakenTick(); }
+    if (this.modsT <= 0) { this.modsT = 1; this.mods = eventMods(Date.now()); this.krakenTick(); this.galleonTick(); }
     this.bombCdT = Math.max(0, this.bombCdT - dt);
     this.bombs.update(dt);
     // Nebelfahrer: nachts gelegentlich (in der Nebelnacht auch bei Tag und öfter), bei Tag verschwindet er
@@ -910,7 +964,7 @@ export class Combat {
     };
     for (const e of [...this.enemies]) {
       // ferne, ruhige Gegner schlafen (die Welt ist gross) – erst in Sichtweite rechnen und zeichnen
-      const far = !e.puppet && e.alive && !e.aggro && !e.boss && (Math.abs(e.x - p.x) > 380 || Math.abs(e.z - p.z) > 380);
+      const far = !e.puppet && e.alive && !e.aggro && !e.boss && !e.galleon && !(e instanceof Raider && e.follow) && (Math.abs(e.x - p.x) > 380 || Math.abs(e.z - p.z) > 380);
       if (far !== !!e.asleep) {
         e.asleep = far;
         e.object3d.visible = !far;
@@ -928,18 +982,21 @@ export class Combat {
         this.updateRings(e, t); continue;
       }
       if (e.noRespawn && !e.alive && e.deathT > 7) { this.removeEnemy(e); continue; }
+      // Goldgaleone hat ihren Kurs zu Ende gefahren: entkommen
+      if (e instanceof Raider && e.alive && e.escaped) { this.dismissGalleon(e); this.ev.toast('Die Goldgaleone ist entkommen – mit all ihrem Gold.'); this.galleonNext = this.time + 240; continue; }
       // Boss ruft bei halbem Rumpf Verstärkung
-      if (e.boss && e.alive && !e.calledHelp && e.hp < e.maxHp * 0.5) {
+      if ((e.boss || e.galleon) && e.alive && !e.calledHelp && e.hp < e.maxHp * 0.5) {
         e.calledHelp = true;
         for (const sgn of [-1, 1]) {
           const pos = this.deepNear(e.x + sgn * 30, e.z - sgn * 20);
-          const h = new Raider(pos.x, pos.z, 'kutter');
-          h.noRespawn = true; h.aggro = true; h.name = 'Rostzahns Maat';
+          const h = new Raider(pos.x, pos.z, e.galleon ? 'schoner' : 'kutter');
+          h.noRespawn = true; h.aggro = true; h.name = e.galleon ? 'Geleitschiff' : 'Rostzahns Maat';
+          if (e.galleon) { h.follow = e; h.tier = e.tier; h.setRank('normal'); h.name = 'Geleitschiff'; h.aggro = true; }
           h.ship.fire = this.fx.sparks;
           this.enemies.push(h);
           this.group.add(h.object3d, h.wake.mesh);
         }
-        this.ev.toast('Rostzahn hisst die Signalflagge – zwei Maate eilen zu Hilfe!');
+        this.ev.toast(e.galleon ? 'Die Goldgaleone feuert Leuchtkugeln – zwei Geleitschiffe drehen bei!' : 'Rostzahn hisst die Signalflagge – zwei Maate eilen zu Hilfe!');
         this.ev.sound('elite');
       }
       if (e.ghost) {
@@ -1060,12 +1117,13 @@ export class Combat {
       r.warn.scale.setScalar(base * (1.25 - k * 0.3));
       (r.warn.material as THREE.MeshBasicMaterial).opacity = 0.45 + 0.5 * (1 - k);
     }
-    r.aura.visible = e.alive && (e.elite || e.ghost || e.boss || e.shiny || e.legend);
+    r.aura.visible = e.alive && (e.elite || e.ghost || e.boss || e.shiny || e.legend || e.galleon);
     if (r.aura.visible) {
       const am = r.aura.material as THREE.MeshBasicMaterial;
       if (e.shiny) am.color.setHSL((t * 0.3) % 1, 1, 0.6);
       else if (e.legend) am.color.set(LEGENDS[zone().id]?.glow ?? '#ffffff');
       else if (e.kind === 'kraken') am.color.set('#c48aff');
+      else if (e.galleon) am.color.set('#ffc23a');
       r.aura.position.set(e.x, 0.36, e.z);
       r.aura.scale.setScalar(base * 1.1);
       r.aura.rotation.z = t * 0.6;

@@ -30,6 +30,9 @@ import { Net } from './net/net';
 import { Remotes } from './net/remotes';
 import { MpUi } from './net/mpui';
 import { NetFoes } from './net/foes';
+import { PvpUi } from './net/pvpui';
+import { RANKS, rankOf, wreckOf, WANTED_AT, GANK_GAP, REVENGE_MS, streakTitle, WreckContent } from './shared/pvp';
+import { RES } from './game/progress';
 import type { Enemy } from './combat/units';
 import type { PlayerInfo } from './shared/protocol';
 import { inSafe, PVP_MIN_LEVEL } from './shared/rules';
@@ -237,6 +240,7 @@ async function start(saved: Saved = {}) {
       Object.assign(prog.bombResearch, { splitter: true, thermit: true });
       Object.assign(prog.res, { kupfer: 6, salpeter: 3, perlmutt: 5 });
       prog.stats.ghosts = 7;
+      Object.assign(prog.pvp, { ruhm: 460, kills: 38, deaths: 21, best: 6, bounty: 14200, heads: 4, revenges: 7, wrecks: 9, chests: 2 });
     }
   }
   if (params.has('ship')) {
@@ -348,6 +352,7 @@ async function start(saved: Saved = {}) {
     grant: (r) => grant(r),
     krakenCell: () => (combat.krakenSpot ? cellOf(combat.krakenSpot.x, combat.krakenSpot.z) : null),
     goKraken: () => { const k = combat.krakenSpot; if (k) navigate(k.x, k.z, `Tiefenkalmar ${cellOf(k.x, k.z)}`); },
+    pvpBoard: () => ({ online: net.online, room: net.room, rows: net.online ? pvp.rows() : [] }),
     sound: (n) => soundRef?.sfx(n, 0.5),
     toast: (t) => toast(t),
     onOpenChange: (open) => {
@@ -408,7 +413,35 @@ async function start(saved: Saved = {}) {
   // Uhr und Wetter der gemeinsamen Welt (vom Server)
   const world = { hour: -1, storm: 0, at: 0 };
   let netName = '';
-  const myInfo = (): PlayerInfo => ({ name: netName || mp.name || 'Kapitän', ship: prog.ship === 'floss' ? 'kutter' : prog.ship, sail: prog.sail, level: prog.level, tag: guildTag() ?? null, armor: combat.stats.armor });
+  const myInfo = (): PlayerInfo => ({ name: netName || mp.name || 'Kapitän', ship: prog.ship === 'floss' ? 'kutter' : prog.ship, sail: prog.sail, level: prog.level, tag: guildTag() ?? null, armor: combat.stats.armor, rank: rankOf(prog.pvp.ruhm) });
+  // PvP: Banner, Rangliste, Namensschilder, Wrackgut
+  for (let i = 0; i <= rankOf(prog.pvp.ruhm); i++) { const sl = RANKS[i].sail; if (sl && !prog.sails.includes(sl)) prog.sails.push(sl); }
+  const pvp = new PvpUi(net, () => ({ name: netName || mp.name || 'Kapitän', level: prog.level, rank: rankOf(prog.pvp.ruhm) }));
+  remotes.pvpOf = (id) => ({ wanted: pvp.wanted(id), nemesis: pvp.isNemesis(id) });
+  combat.loot.onNetTouch = (id) => net.send({ t: 'grab', id });
+  foes.onNew = (e) => { if (e.galleon) soundRef?.sfx('horn'); };
+  mp.statsOf = (id) => {
+    const r = pvp.rows().find((x) => x.id === id);
+    if (!r) return null;
+    const rk = RANKS[r.rank] ?? RANKS[0];
+    return { kills: r.kills, deaths: r.deaths, head: r.head, rank: rk.name, color: rk.color };
+  };
+  mp.onBoard = () => pvp.showBoard(true);
+  /** Wrackgut, das ich beim letzten Untergang gemeldet habe (wird abgezogen, wenn der Server es ins Wasser legt) */
+  let pendingWreck: WreckContent | null = null;
+  const fmtW = (w: WreckContent) => [w.gold ? `${w.gold} Gold` : '', w.glimmer ? `${w.glimmer} Glimmer` : '', ...Object.entries(w.res).map(([k, n]) => `${n} ${RES[k as keyof typeof RES]?.name ?? k}`)].filter(Boolean).join(' · ');
+  /** Ruhm gutschreiben; neuer Rang: Meldung und Rang-Segel */
+  const addRuhm = (n: number) => {
+    const before = rankOf(prog.pvp.ruhm);
+    prog.pvp.ruhm += n;
+    const now = rankOf(prog.pvp.ruhm);
+    if (now > before) {
+      const rk = RANKS[now];
+      if (rk.sail && !prog.sails.includes(rk.sail)) prog.sails.push(rk.sail);
+      pvp.show(`Neuer Rang: ${rk.name}`, rk.sail ? `Belohnung: Segel «${SAILS[rk.sail]?.name ?? rk.sail}» (Werft)` : '', 'gold');
+      soundRef?.sfx('level');
+    }
+  };
   let infoKey = '';
   mp.onConnect = (name, url) => { netName = name; net.connect(url, myInfo()); infoKey = JSON.stringify(myInfo()); };
   mp.onDisconnect = () => { net.disconnect(); remotes.clear(); };
@@ -416,7 +449,7 @@ async function start(saved: Saved = {}) {
   net.onStatus = (st, why) => {
     mp.status(st, why);
     if (st === 'online') toast(`Mehrspieler: online in Raum ${net.room} – ${net.remotes.size + 1} Kapitäne auf See`);
-    if (st !== 'online') { remotes.clear(); foes.clear(); combat.setNetFoes(null); if (world.hour >= 0) { world.hour = -1; dayNight.running = true; stormNext = 240 + Math.random() * 240; } }
+    if (st !== 'online') { remotes.clear(); foes.clear(); combat.setNetFoes(null); pvp.clear(); combat.loot.clearNet(); if (world.hour >= 0) { world.hour = -1; dayNight.running = true; stormNext = 240 + Math.random() * 240; } }
   };
   combat.extraTargets = () => remotes.list();
   combat.netBlock = (u) => {
@@ -473,17 +506,63 @@ async function start(saved: Saved = {}) {
         break;
       }
       case 'sunk': {
-        const who = m.id === net.myId ? 'Du' : net.remotes.get(m.id)?.info.name ?? '?';
-        const by = m.by === net.myId ? 'dir' : m.by ? net.remotes.get(m.by)?.info.name : null;
-        if (m.by === net.myId && m.bounty) {
-          prog.gold += m.bounty.gold; prog.stats.goldEarned += m.bounty.gold;
-          combat.grantXp(m.bounty.xp);
-          toast(`${who} versenkt! Kopfgeld: +${m.bounty.gold} Gold, +${m.bounty.xp} EP`);
-          soundRef?.sfx('elite');
+        const nameOf = (id: number) => (id === net.myId ? 'Du' : net.remotes.get(id)?.info.name ?? '?');
+        const victim = nameOf(m.id), killer = m.by ? nameOf(m.by) : null;
+        const mine = m.by === net.myId, me = m.id === net.myId, st = m.streak ?? 0;
+        if (mine) {
+          if (m.gank) { pvp.show(`${victim} versenkt`, `Kein Kopfgeld, kein Ruhm: ${GANK_GAP} oder mehr Stufen unter dir`, 'teal'); soundRef?.sfx('deny'); }
+          else {
+            const P = prog.pvp, b = m.bounty ?? { gold: 0, xp: 0 };
+            prog.gold += b.gold; prog.stats.goldEarned += b.gold; P.bounty += b.gold;
+            if (b.xp) combat.grantXp(b.xp);
+            P.kills++; P.best = Math.max(P.best, st);
+            if (m.revenge) P.revenges++;
+            if (m.claimed) P.heads++;
+            const sub = `+${b.gold} Gold · +${b.xp} EP · +${m.ruhm ?? 0} Ruhm${m.crate ? ' · Wrackgut treibt im Wasser!' : ''}`;
+            if (m.revenge) { pvp.show('RACHE!', `${victim} versenkt · ${sub}`, 'violet'); soundRef?.sfx('revenge'); }
+            else if (m.claimed) { pvp.show('KOPFGELD KASSIERT', `${victim} war gesucht · ${sub}`, 'gold'); soundRef?.sfx('coin'); }
+            else { pvp.show(`${victim} versenkt!`, sub, 'teal'); soundRef?.sfx('elite'); }
+            if (st === WANTED_AT) { pvp.show('DU BIST GESUCHT', `Alle sehen dich auf der Karte · ${m.head} Gold auf deinen Kopf`, 'red'); soundRef?.sfx('wanted'); }
+            else if (st > WANTED_AT) pvp.show(`${streakTitle(st)} · Serie ${st}`, `Kopfgeld auf dich: ${m.head} Gold`, 'red');
+            else if (st === 2) pvp.show('Doppelschlag', `Noch eine Versenkung bis «gesucht»`, 'gold');
+            addRuhm(m.ruhm ?? 0);
+          }
+          saveProgress(prog);
         }
-        if (by) mp.say(`${who} wurde von ${by} versenkt`, 'kill');
+        if (me && m.by) {
+          prog.pvp.deaths++;
+          pvp.nemesis.set(m.by, Date.now() + REVENGE_MS);
+          // Wrackgut: Ladung abziehen, die jetzt im Wasser treibt (Gold ist schon mit dem Schiff versunken)
+          if (m.crate && pendingWreck) {
+            for (const [k, n] of Object.entries(pendingWreck.res)) prog.res[k as keyof typeof prog.res] = Math.max(0, prog.res[k as keyof typeof prog.res] - n);
+            glimmer.count = Math.max(0, glimmer.count - pendingWreck.glimmer); lootN.textContent = String(glimmer.count);
+          }
+          pvp.show(`Versenkt von ${killer}`, m.gank ? '' : `Rache bringt 5 Minuten lang +50 % Kopfgeld${m.crate ? ' · dein Wrackgut treibt im Wasser' : ''}`, 'red');
+          saveProgress(prog);
+        }
+        if (me) pendingWreck = null;
+        if (me && (m.ended ?? 0) >= WANTED_AT) toast(m.by ? 'Deine Serie ist vorbei – das Kopfgeld auf dich ist kassiert' : 'Deine Serie ist vorbei – das Kopfgeld ist mit dir untergegangen');
+        if (!mine && !me && m.by && !m.gank && st === WANTED_AT) { pvp.show(`${killer} ist GESUCHT`, `${m.head} Gold auf den Kopf – Position auf der Karte`, 'red'); soundRef?.sfx('wanted', 0.7); }
+        if (killer) mp.say(`${killer} ${mine ? 'hast' : 'hat'} ${me ? 'dich' : victim} versenkt${m.revenge ? ' – Rache!' : ''}${m.claimed ? ` · ${m.claimed} Gold Kopfgeld` : ''}${st >= 2 && !m.gank ? ` · Serie ${st}` : ''}`, 'kill');
+        else if (!me && (m.ended ?? 0) >= WANTED_AT) mp.say(`${victim} ist gesunken – das Kopfgeld ist mit untergegangen`, 'sys');
         break;
       }
+      case 'crate':
+        combat.loot.spawnNet(m.id, m.x, m.z, m.kind);
+        if (m.kind === 'chest') soundRef?.sfx('elite', 0.6);
+        break;
+      case 'crategone': {
+        combat.loot.removeNet(m.id, m.by !== 0, sparks);
+        if (m.by === net.myId && m.w) {
+          const w = m.w;
+          grant({ gold: w.gold, xp: 0, glimmer: w.glimmer, res: w.res as QuestReward['res'] });
+          if (m.kind === 'chest') { prog.pvp.chests++; pvp.show('SCHATZTRUHE GEBORGEN', fmtW(w), 'gold'); soundRef?.sfx('elite'); }
+          else { prog.pvp.wrecks++; pvp.show('Wrackgut geborgen', fmtW(w), 'gold'); soundRef?.sfx('coin'); }
+          saveProgress(prog);
+        } else if (m.by) mp.say(`${net.remotes.get(m.by)?.info.name ?? '?'} hat ${m.kind === 'chest' ? 'die Schatztruhe der Goldgaleone' : 'Wrackgut'} geborgen`, 'kill');
+        break;
+      }
+      case 'board': pvp.setBoard(m.rows); mp.status(net.status); break;
       case 'chat': mp.say(m.text, 'chat', m.name); soundRef?.sfx('tab', 0.4); break;
       case 'join': case 'leave': case 'welcome': mp.status(net.status); break;
       case 'sys': mp.say(m.text, 'sys'); break;
@@ -570,8 +649,14 @@ async function start(saved: Saved = {}) {
   const chart = new SeaChart(minimap.base, $('app'));
   chart.state = () => {
     const boss = combat.enemies.find((e) => e.boss && e.alive);
+    // PvP und Goldflotte: Gesuchte, Goldgaleone, Wrackgut
+    const extra: ChartMarker[] = [
+      ...remotes.list().filter((u) => pvp.wanted(u.netId) > 0).map((u) => ({ x: u.x, z: u.z, label: `GESUCHT: ${u.name} · ${pvp.wanted(u.netId)} G`, color: '#ff5a4a', cell: cellOf(u.x, u.z) })),
+      ...combat.enemies.filter((e) => e.galleon && e.alive).map((e) => ({ x: e.x, z: e.z, r: 30, label: 'Goldgaleone', color: '#ffc23a', cell: cellOf(e.x, e.z) })),
+      ...combat.loot.netCrates().map((k) => ({ x: k.x, z: k.z, label: k.chest ? 'Schatztruhe' : 'Wrackgut', color: k.chest ? '#ffe08a' : '#ff8a5a', cell: cellOf(k.x, k.z) })),
+    ];
     return { ship: { x: ship.x, z: ship.z, heading: ship.heading }, route, players: remotes.list().map((u) => ({ x: u.x, z: u.z, name: u.name })),
-      markers: chartMarkers(), boss: boss ? { x: boss.x, z: boss.z, name: boss.name } : null, swarm: glimmer.swarm };
+      markers: [...chartMarkers(), ...extra], boss: boss ? { x: boss.x, z: boss.z, name: boss.name } : null, swarm: glimmer.swarm };
   };
   chart.onCourse = (x, z, name) => { if (navigate(x, z, name)) chart.close(); };
   $('gridpos').addEventListener('click', () => chart.toggle());
@@ -835,6 +920,7 @@ async function start(saved: Saved = {}) {
     else if (k === ' ') { e.preventDefault(); combat.harpoon(); }
     else if (k === 'r') combat.repair();
     else if (k === 'tab') { e.preventDefault(); combat.cycleTarget(); }
+    else if (k === 'p') { if (net.online) pvp.showBoard(!pvp.boardOpen); else toast('Rangliste: nur im Mehrspieler'); }
     else if (k === 'escape') combat.lock(null);
   });
 
@@ -843,7 +929,7 @@ async function start(saved: Saved = {}) {
     gold: combat.gold, level: combat.player.level, xp: combat.xp, fire: combat.fireAmmo }));
 
   // Hilfen für automatische Tests und Screenshots
-  window.__fw = { zone: zn.id, barks, net, ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), navigate: (x: number, z: number) => navigate(x, z, 'Test'), pois: zn.pois, route: () => route, __routeTick: routeTick, chart, explore, riddleDlg, prog, ready: false };
+  window.__fw = { zone: zn.id, barks, net, ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), navigate: (x: number, z: number) => navigate(x, z, 'Test'), pois: zn.pois, route: () => route, __routeTick: routeTick, chart, explore, riddleDlg, prog, pvp, ready: false };
 
   await step(100, 'Leinen los!');
   let t = Number(params.get('t') ?? 0);
@@ -969,7 +1055,10 @@ async function start(saved: Saved = {}) {
     if (net.online) {
       if (wasAliveNet && !ship.alive) {
         const lp = combat.lastPvp;
-        net.send({ t: 'sunk', by: lp && combat.pvpRecent() ? lp.id : null });
+        const by = lp && combat.pvpRecent() ? lp.id : null;
+        // von einem Spieler versenkt: ein Teil der Ladung treibt als Wrackgut im Wasser
+        pendingWreck = by ? wreckOf(combat.lastLoss, prog.res, glimmer.count) : null;
+        net.send({ t: 'sunk', by, ...(pendingWreck ? { wreck: pendingWreck } : {}) });
       }
       net.update(dt, myState());
     }
@@ -1051,7 +1140,8 @@ async function start(saved: Saved = {}) {
     // Seekarte (jedes zweite Bild reicht) und Ton
     if ((mapTick = (mapTick + 1) % 2) === 0) {
       minimap.draw(ship.x, ship.z, ship.heading, rig.yaw, (glimmer as any).items.map((g: any) => ({ x: g.x, z: g.z, kind: g.kind, alive: g.state === 'alive' })), ship.target, t,
-        combat.enemies.filter((en) => en.alive).map((en) => ({ x: en.x, z: en.z, hostile: en.aggro, raider: en.kind === 'raider', target: en === combat.target, elite: en.elite, ghost: en.ghost, boss: en.boss })), glimmer.swarm, remotes.list().map((u) => ({ x: u.x, z: u.z, target: u === combat.target })));
+        combat.enemies.filter((en) => en.alive).map((en) => ({ x: en.x, z: en.z, hostile: en.aggro, raider: en.kind === 'raider', target: en === combat.target, elite: en.elite, ghost: en.ghost, boss: en.boss, gold: en.galleon })), glimmer.swarm,
+        remotes.list().map((u) => ({ x: u.x, z: u.z, target: u === combat.target, wanted: pvp.wanted(u.netId) > 0, nemesis: pvp.isNemesis(u.netId) })), combat.loot.netCrates());
     }
     sound.update(ship.speed / ship.maxSpeed, mood.night, combat.target || combat.enemies.some((en) => en.alive && en.aggro) ? 1 : 0);
 

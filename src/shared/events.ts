@@ -1,7 +1,7 @@
 // Welt-Events nach festem Zeitplan (UTC). Spiel und Server rechnen dasselbe aus der Uhrzeit – es braucht keine Nachricht.
 // Alle zwei Stunden beginnt ein Event und dauert eine Stunde; am Wochenende läuft zusätzlich das Flutfest.
 
-export type EventId = 'glimmerflut' | 'nebelnacht' | 'schillerzeit' | 'legendenjagd' | 'kaperfahrt' | 'sturmfront' | 'kalmar' | 'flutfest';
+export type EventId = 'glimmerflut' | 'nebelnacht' | 'schillerzeit' | 'legendenjagd' | 'kaperfahrt' | 'sturmfront' | 'goldflotte' | 'kalmar' | 'flutfest';
 
 export interface EventMods {
   glimmer: number; shiny: number; legend: number; marks: number; xp: number; gold: number; eliteAdd: number;
@@ -13,8 +13,12 @@ export interface EventMods {
   kraken: boolean;
   /** Plünderer: Beute-Faktor */
   raiderLoot: number;
+  /** PvP: Faktor für Kopfgeld und Ruhm */
+  pvp: number;
+  /** Goldgaleone kreuzt durch das Seegebiet */
+  galleon: boolean;
 }
-export const NO_MODS: EventMods = { glimmer: 1, shiny: 1, legend: 1, marks: 1, xp: 1, gold: 1, eliteAdd: 0, ghosts: false, storm: false, kraken: false, raiderLoot: 1 };
+export const NO_MODS: EventMods = { glimmer: 1, shiny: 1, legend: 1, marks: 1, xp: 1, gold: 1, eliteAdd: 0, ghosts: false, storm: false, kraken: false, raiderLoot: 1, pvp: 1, galleon: false };
 
 export interface EventDef { id: EventId; name: string; short: string; desc: string; science: string; color: string; mods: Partial<EventMods> }
 
@@ -43,6 +47,10 @@ export const EVENTS: Record<EventId, EventDef> = {
     desc: 'Eine Front zieht über alle Seegebiete. Hohe Wellen, Blitze, viele Elite-Gegner – und anderthalbfache Goldbeute.',
     science: 'Blitze entstehen durch Ladungstrennung in Gewitterwolken: Eiskristalle und Graupel reiben aneinander.',
     mods: { storm: true, gold: 1.5, eliteAdd: 0.1 } },
+  goldflotte: { id: 'goldflotte', name: 'Goldflotte', short: 'Goldgaleone · PvP: Kopfgeld und Ruhm ×2', color: '#ffc23a',
+    desc: 'Eine schwer bewachte Goldgaleone umrundet das Seegebiet. Wer mitkämpft, bekommt Beute – die Schatztruhe aber nur, wer sie zuerst birgt. Kopfgeld und Ruhm zählen doppelt.',
+    science: 'Gold ist gelb, weil seine Elektronen so schnell um den schweren Kern rasen, dass Einsteins Relativität wirkt: Das 6s-Orbital schrumpft, die Lücke zu den 5d-Elektronen wird klein genug, dass Blau verschluckt und Gelb zurückgeworfen wird.',
+    mods: { pvp: 2, galleon: true } },
   kalmar: { id: 'kalmar', name: 'Der Tiefenkalmar', short: 'Weltboss', color: '#c48aff',
     desc: 'Aus der Tiefe steigt der Tiefenkalmar. Sein Feld wird gemeldet – alle Kapitäne, die mitkämpfen, bekommen Beute und Kalmartinte.',
     science: 'Tintenfischtinte ist Melanin – derselbe Farbstoff wie in unserer Haut, ein Polymer aus Indol-Bausteinen.',
@@ -56,7 +64,7 @@ export const EVENTS: Record<EventId, EventDef> = {
 const H = 3600_000;
 export const SLOT = 2 * H;
 export const LEN = 1 * H;
-const ROT: EventId[] = ['glimmerflut', 'nebelnacht', 'schillerzeit', 'kaperfahrt', 'legendenjagd', 'sturmfront'];
+const ROT: EventId[] = ['glimmerflut', 'nebelnacht', 'schillerzeit', 'kaperfahrt', 'legendenjagd', 'sturmfront', 'goldflotte'];
 
 export interface EventRun { def: EventDef; start: number; end: number }
 
@@ -117,6 +125,34 @@ export function krakenSpotFor(heightAt: (x: number, z: number) => number, slot: 
   }
   if (!spots.length) return { x: 500, z: 500 };
   return spots[(slot * 7 + 3) % spots.length];
+}
+
+/**
+ * Kurs der Goldgaleone: einmal rund um das Seegebiet (Abstand 520–760 m vom Hafen), nur über tiefes Wasser.
+ * Spiel und Server rechnen denselben Kurs aus der Karte und der Nummer der Fahrt.
+ */
+export function galleonRoute(heightAt: (x: number, z: number) => number, n: number) {
+  const N = 28, a0 = ((n * 137) % 360) * (Math.PI / 180), dir = n % 2 ? -1 : 1;
+  const radii = [640, 600, 680, 560, 720, 520, 760];
+  const deep = (x: number, z: number) => heightAt(x, z) < -6;
+  const clear = (x0: number, z0: number, x1: number, z1: number) => {
+    const d = Math.hypot(x1 - x0, z1 - z0), k = Math.max(1, Math.ceil(d / 8));
+    for (let i = 0; i <= k; i++) if (!deep(x0 + ((x1 - x0) * i) / k, z0 + ((z1 - z0) * i) / k)) return false;
+    return true;
+  };
+  const pts: { x: number; z: number }[] = [];
+  for (let i = 0; i <= N; i++) {
+    const a = a0 + (dir * i * Math.PI * 2) / N, prev = pts[pts.length - 1];
+    let best: { x: number; z: number } | null = null;
+    for (const r of radii) {
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      if (!deep(x, z)) continue;
+      if (!prev || clear(prev.x, prev.z, x, z)) { best = { x, z }; break; }
+      if (!best) best = { x, z };
+    }
+    if (best) pts.push(best);
+  }
+  return pts;
 }
 
 /** Restzeit als Text */
