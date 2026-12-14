@@ -236,6 +236,8 @@ export interface Progress {
   seen: string[];
   /** PvP (Mehrspieler): Ruhm (sinkt nie), Zähler und Bestwerte */
   pvp: PvpStats;
+  /** wann sich der Spielstand zuletzt geändert hat (ms) – entscheidet beim Abgleich mit dem Konto */
+  savedAt: number;
 }
 export interface PvpStats { ruhm: number; kills: number; deaths: number; best: number; bounty: number; heads: number; revenges: number; wrecks: number; chests: number }
 export const newPvp = (): PvpStats => ({ ruhm: 0, kills: 0, deaths: 0, best: 0, bounty: 0, heads: 0, revenges: 0, wrecks: 0, chests: 0 });
@@ -261,11 +263,21 @@ export function newProgress(): Progress {
     collected: {}, albumClaimed: [],
     bombs: { splitter: 3, thermit: 0, natrium: 0, phosphor: 0 },
     bombResearch: { splitter: true, thermit: false, natrium: false, phosphor: false },
-    bomb: 'splitter', seen: [], pvp: newPvp(),
+    bomb: 'splitter', seen: [], pvp: newPvp(), savedAt: 0,
   };
 }
 
-const KEY = 'flutwerk-save-v1';
+export const SAVE_KEY = 'flutwerk-save-v1';
+const KEY = SAVE_KEY;
+/** zuletzt gespeicherter Inhalt (ohne Zeitstempel): savedAt ändert sich nur, wenn sich wirklich etwas geändert hat */
+let lastBody = '';
+const bodyOf = (p: Progress) => JSON.stringify({ ...p, savedAt: 0, ammo: { ...p.ammo, iron: 0 } });
+export const readSave = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
+export const writeSave = (s: string) => { try { localStorage.setItem(KEY, s); } catch { /* egal */ } };
+/** Kurzinfo eines Spielstands (für die Auswahl beim Anmelden) */
+export function saveSummary(raw: string | null) {
+  try { const s = JSON.parse(raw ?? 'null'); return s ? { level: Number(s.level) || 1, gold: Number(s.gold) || 0, ship: String(s.ship ?? 'kutter'), savedAt: Number(s.savedAt) || 0, earned: Number(s.stats?.goldEarned) || 0 } : null; } catch { return null; }
+}
 export function loadProgress(): Progress {
   const p = newProgress();
   try {
@@ -282,9 +294,12 @@ export function loadProgress(): Progress {
       for (const [k, n] of Object.entries(p.trophies)) p.collected[k] = Math.max(p.collected[k] ?? 0, n as number);
     }
   } catch { /* kein Speicher verfügbar – neues Spiel */ }
+  lastBody = bodyOf(p);
   return p;
 }
 export function saveProgress(p: Progress) {
+  const b = bodyOf(p);
+  if (b !== lastBody) { lastBody = b; p.savedAt = Date.now(); }
   try { localStorage.setItem(KEY, JSON.stringify({ ...p, ammo: { ...p.ammo, iron: 0 } })); } catch { /* egal */ }
 }
 

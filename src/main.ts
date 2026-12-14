@@ -26,7 +26,7 @@ import { loadProgress, saveProgress, SAILS, AMMO_ORDER, GUILDS, talentPoints, En
 import { ensureQuests, questEvent, Quest, QuestKind } from './game/quests';
 import { Barks } from './ui/barks';
 import { checkAchievements } from './game/achievements';
-import { Net } from './net/net';
+import { Net, defaultServer } from './net/net';
 import { Remotes } from './net/remotes';
 import { MpUi } from './net/mpui';
 import { NetFoes } from './net/foes';
@@ -54,6 +54,8 @@ import { ringOf } from './world/zones';
 import { BOMB_ORDER, BombKey } from './game/progress';
 import { rollRelic } from './game/album';
 import { activeEvents, krakenSpotFor, SLOT, fmtLeft, EventRun } from './shared/events';
+import { Account, preSync, apiBase } from './net/account';
+import { writeSave } from './game/progress';
 
 declare global {
   interface Window { claude?: any; __fw?: any }
@@ -63,6 +65,10 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const params = new URLSearchParams(location.search);
 const num = (k: string) => (params.has(k) ? Number(params.get(k)) : undefined);
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
+/** Konto (Cloud-Spielstand) – wird vor dem Spielstart abgeglichen */
+const account = new Account();
+let accSync: 'geladen' | 'gleich' | 'aus' = 'aus';
 
 interface Saved { hour?: number; glimmer?: number; x?: number; z?: number; heading?: number; gold?: number; level?: number; xp?: number; fire?: number }
 
@@ -352,6 +358,13 @@ async function start(saved: Saved = {}) {
     grant: (r) => grant(r),
     krakenCell: () => (combat.krakenSpot ? cellOf(combat.krakenSpot.x, combat.krakenSpot.z) : null),
     goKraken: () => { const k = combat.krakenSpot; if (k) navigate(k.x, k.z, `Tiefenkalmar ${cellOf(k.x, k.z)}`); },
+    topList: account.on || defaultServer() ? async () => {
+      const base = account.st?.base || apiBase(mp.url);
+      if (!base) return null;
+      const r = await fetch(`${base}/api/top`, { signal: AbortSignal.timeout(5000) }).then((x) => x.json()).catch(() => null);
+      if (!r?.top) return null;
+      return (r.top as { name: string; meta: { level: number; ruhm: number; ship: string; kills: number } }[]).map((t) => ({ name: t.name, ...t.meta, me: t.name === account.name }));
+    } : undefined,
     pvpBoard: () => ({ online: net.online, room: net.room, rows: net.online ? pvp.rows() : [] }),
     sound: (n) => soundRef?.sfx(n, 0.5),
     toast: (t) => toast(t),
@@ -408,7 +421,8 @@ async function start(saved: Saved = {}) {
   net.zone = zn.id;
   const remotes = new Remotes(net, { smoke, spray, sparks });
   scene.add(remotes.group);
-  const mp = new MpUi(net);
+  const mp = new MpUi(net, account);
+  net.token = account.st?.token ?? '';
   const foes = new NetFoes(net, { sparks });
   // Uhr und Wetter der gemeinsamen Welt (vom Server)
   const world = { hour: -1, storm: 0, at: 0 };
@@ -443,7 +457,20 @@ async function start(saved: Saved = {}) {
     }
   };
   let infoKey = '';
-  mp.onConnect = (name, url) => { netName = name; net.connect(url, myInfo()); infoKey = JSON.stringify(myInfo()); };
+  mp.onConnect = (name, url) => { netName = name; net.token = account.st?.token ?? ''; net.connect(url, myInfo()); infoKey = JSON.stringify(myInfo()); };
+  // Konto: Stand aus der Cloud übernehmen (neu laden) bzw. An-/Abmeldung (neu verbinden, damit der Name stimmt)
+  mp.beforePush = () => save();
+  mp.onApply = (raw, at) => { resetting = true; writeSave(raw); account.mark(at); location.reload(); };
+  mp.onAccount = () => {
+    net.token = account.st?.token ?? '';
+    if (account.on) netName = account.name;
+    if (net.online) { const url = net.url; net.disconnect(); remotes.clear(); net.connect(url, myInfo()); infoKey = JSON.stringify(myInfo()); }
+  };
+  // regelmässig in die Cloud sichern (nur wenn sich etwas geändert hat)
+  setInterval(() => { if (account.on) { save(); void account.push(); } }, 15000);
+  addEventListener('pagehide', () => account.flush());
+  if (accSync === 'geladen') setTimeout(() => toast(`☁ Spielstand aus dem Konto «${account.name}» geladen`), 1800);
+  if (account.status === 'konflikt') setTimeout(() => toast('☁ Konto und dieses Gerät haben verschiedene Spielstände – wähle im Mehrspieler-Menü (Personen-Symbol)'), 2200);
   mp.onDisconnect = () => { net.disconnect(); remotes.clear(); };
   mp.onChat = (text) => net.send({ t: 'chat', text });
   net.onStatus = (st, why) => {
@@ -564,7 +591,11 @@ async function start(saved: Saved = {}) {
       }
       case 'board': pvp.setBoard(m.rows); mp.status(net.status); break;
       case 'chat': mp.say(m.text, 'chat', m.name); soundRef?.sfx('tab', 0.4); break;
-      case 'join': case 'leave': case 'welcome': mp.status(net.status); break;
+      case 'welcome':
+        mp.status(net.status);
+        if (net.myName.endsWith('(Gast)')) toast('Dieser Name gehört einem Konto – du segelst als Gast. Anmelden: Mehrspieler-Menü');
+        break;
+      case 'join': case 'leave': mp.status(net.status); break;
       case 'sys': mp.say(m.text, 'sys'); break;
       case 'deny': toast(m.reason); break;
       case 'full': toast('Der Server ist voll – bitte später nochmal'); break;
@@ -929,7 +960,7 @@ async function start(saved: Saved = {}) {
     gold: combat.gold, level: combat.player.level, xp: combat.xp, fire: combat.fireAmmo }));
 
   // Hilfen für automatische Tests und Screenshots
-  window.__fw = { zone: zn.id, barks, net, ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), navigate: (x: number, z: number) => navigate(x, z, 'Test'), pois: zn.pois, route: () => route, __routeTick: routeTick, chart, explore, riddleDlg, prog, pvp, ready: false };
+  window.__fw = { zone: zn.id, barks, net, ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), navigate: (x: number, z: number) => navigate(x, z, 'Test'), pois: zn.pois, route: () => route, __routeTick: routeTick, chart, explore, riddleDlg, prog, pvp, account, ready: false };
 
   await step(100, 'Leinen los!');
   let t = Number(params.get('t') ?? 0);
@@ -1187,5 +1218,10 @@ const boot = (data?: Saved) => start(data ?? {}).catch((err) => {
   const sub = document.getElementById('loaderSub');
   if (sub) sub.textContent = 'Fehler beim Laden: WebGL 2 wird benötigt.';
 });
-if (window.claude?.hot?.ready) window.claude.hot.ready(boot);
-else boot(window.claude?.hot?.data ?? {});
+const go = () => {
+  if (window.claude?.hot?.ready) window.claude.hot.ready(boot);
+  else boot(window.claude?.hot?.data ?? {});
+};
+// mit Konto: erst den Cloud-Stand prüfen (höchstens ~3,5 s), dann starten
+if (account.on && !params.has('shot') && !params.has('demo')) preSync(account).then((r) => { accSync = r; }).catch(() => { /* offline */ }).finally(go);
+else go();

@@ -45,6 +45,8 @@ export interface MenuDeps {
   krakenCell?(): string | null;
   goKraken?(): void;
   /** PvP: verbunden? Raum und Rangliste dieser Fahrt */
+  /** Bestenliste aller Konten auf dem Server (null: kein Server) */
+  topList?(): Promise<{ name: string; level: number; ruhm: number; ship: string; kills: number; me: boolean }[] | null>;
   pvpBoard?(): { online: boolean; room: number; rows: { name: string; level: number; rank: number; kills: number; deaths: number; streak: number; head: number; mine: boolean }[] };
 }
 
@@ -509,8 +511,24 @@ export class Menu {
     const harborBanner = !this.d.inHarbor() && ['werft', 'waffen', 'labor', 'crew'].includes(this.tab)
       ? `<div class="banner sea"><span>Du bist auf See. Ausbauen, Forschen, Herstellen und Anheuern geht nur ${zone().harbor ? 'im Hafen von Ankerstadt' : `am ${zone().port}`}.</span><button class="btn-brass" data-act="harbor">${zone().harbor ? 'Kurs auf Ankerstadt' : 'Kurs auf den Ankerplatz'}</button></div>` : '';
     this.body.innerHTML = `<div class="m-view">${harborBanner}${view()}</div>`;
+    if (this.tab === 'ruhm') this.fillTop();
     this.mountPreview();
     this.fillThumbs();
+  }
+
+  private topCache: { at: number; rows: Awaited<ReturnType<NonNullable<MenuDeps['topList']>>> } | null = null;
+  private async fillTop() {
+    if (!this.d.topList) return;
+    if (!this.topCache || Date.now() - this.topCache.at > 30000) this.topCache = { at: Date.now(), rows: await this.d.topList().catch(() => null) };
+    const el = this.body.querySelector('[data-top]') as HTMLElement | null;
+    if (!el) return;
+    const rows = this.topCache.rows;
+    if (!rows) { el.innerHTML = '<p class="hint-s">Bestenliste nicht erreichbar – sie gibt es nur über den Flutwerk-Server.</p>'; this.topCache = null; return; }
+    if (!rows.length) { el.innerHTML = '<p class="hint-s">Noch keine Konten. Erstelle eins im Mehrspieler-Menü (Personen-Symbol).</p>'; return; }
+    const esc = (t: string) => t.replace(/[&<>"']/g, '');
+    el.innerHTML = `<table><thead><tr><th>#</th><th>Kapitän</th><th>Stufe</th><th>Schiff</th><th>Ruhm</th><th>Siege</th></tr></thead><tbody>
+      ${rows.map((r, i) => { const rk = RANKS[rankOf(r.ruhm)]; return `<tr class="${r.me ? 'me' : ''}"><td>${i + 1}</td><td><b>${esc(r.name)}</b> <small style="color:${rk.color}">${rk.name}</small></td><td>${r.level}</td><td>${SHIPS[r.ship as ShipKey]?.name ?? esc(r.ship)}</td><td>${fmt(r.ruhm)}</td><td>${fmt(r.kills)}</td></tr>`; }).join('')}
+    </tbody></table>`;
   }
 
   /** SVG-Platzhalter der Flotte nach und nach durch echte 3D-Standbilder ersetzen */
@@ -1118,6 +1136,7 @@ export class Menu {
           ${sail ? `<div class="rh-sail"><span class="sail-sw" style="background:linear-gradient(180deg, ${sail.top}, ${sail.bottom})"><i style="background:${sail.stripe}"></i></span><span>Segel «${sail.name}»</span></div>` : '<div class="rh-sail"><span>–</span></div>'}
           ${i === ri ? '<span class="badge on">Aktuell</span>' : got ? '<span class="badge">Erreicht</span>' : ''}</article>`;
       }).join('')}</div>
+      ${this.d.topList ? `${this.head('Bestenliste aller Kapitäne', 'Alle Konten auf diesem Server – nach Stufe, dann Ruhm.')}<div class="card rh-board rh-top" data-top><p class="hint-s">Lade Bestenliste …</p></div>` : ''}
       ${b.online && b.rows.length ? `${this.head('Rangliste dieser Fahrt', `Raum ${b.room}. Im Spiel jederzeit mit P.`)}
       <div class="card rh-board"><table><thead><tr><th>Kapitän</th><th>Stufe</th><th>Versenkt</th><th>Gesunken</th><th>Serie</th><th>Kopfgeld</th></tr></thead><tbody>
         ${b.rows.map((r) => `<tr class="${r.mine ? 'me' : ''} ${r.head ? 'wanted' : ''}"><td><b>${r.name.replace(/[&<>"']/g, '')}</b> <small style="color:${RANKS[r.rank]?.color}">${RANKS[r.rank]?.name ?? ''}</small></td><td>${r.level}</td><td>${r.kills}</td><td>${r.deaths}</td><td>${r.streak || '–'}</td><td>${r.head ? `${fmt(r.head)} G` : '–'}</td></tr>`).join('')}

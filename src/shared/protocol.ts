@@ -2,7 +2,7 @@
 import type { ShipKind, ShotAmmo } from './rules';
 import type { WreckContent } from './pvp';
 
-export const PROTO = 6;
+export const PROTO = 7;
 export const MAX_PLAYERS = 20;
 export const SNAP_HZ = 12;
 export const STATE_HZ = 12;
@@ -25,7 +25,7 @@ export interface PlayerState { x: number; z: number; h: number; s: number; hp: n
 
 // --- Spiel → Server ---------------------------------------------------------
 export type ClientMsg =
-  | { t: 'hello'; v: number; info: PlayerInfo; zone?: string }
+  | { t: 'hello'; v: number; info: PlayerInfo; zone?: string; token?: string }
   | { t: 'info'; info: PlayerInfo }
   | ({ t: 'st' } & PlayerState)
   /** target = Spieler-ID, foe = Gegner-ID (eins von beiden) */
@@ -43,7 +43,7 @@ export type ClientMsg =
 // --- Server → Spiel ---------------------------------------------------------
 export interface Snap { id: number; x: number; z: number; h: number; s: number; hp: number; mhp: number; alive: boolean }
 export type ServerMsg =
-  | { t: 'welcome'; id: number; room: number; time: number; players: { id: number; info: PlayerInfo; st: PlayerState }[] }
+  | { t: 'welcome'; id: number; room: number; time: number; name?: string; acct?: boolean; players: { id: number; info: PlayerInfo; st: PlayerState }[] }
   | { t: 'full' }
   | { t: 'join'; id: number; info: PlayerInfo }
   | { t: 'leave'; id: number }

@@ -13,6 +13,7 @@ import { World, Sailor } from './world';
 import { killReward, headPrice, cleanWreck, wreckEmpty, WreckContent, GALLEON_CHEST, REVENGE_MS, WRECK_MS, GRAB_R, RANKS } from '../src/shared/pvp';
 import { ZONES, ZoneDef, ZoneId } from '../src/world/zones';
 import { HALF } from '../src/config';
+import { Accounts, keyOf } from './accounts';
 
 const PORT = Number(process.env.PORT || 2567);
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -78,14 +79,14 @@ class Room {
     for (const p of this.players.values()) if (p.id !== except && p.ws.readyState === WebSocket.OPEN) p.ws.send(s);
   }
 
-  join(ws: WebSocket, info: PlayerInfo) {
+  join(ws: WebSocket, info: PlayerInfo, acct = false) {
     const p: Player = {
       id: nextId++, ws, info, st: { x: -30, z: 26, h: Math.PI / 2, s: 0, hp: 1000, mhp: 1000, alive: true },
       vx: 0, vz: 0, lastSt: now(), reload: { 1: 0, [-1]: 0 }, harpoonAt: 0, hits: new Map(), chatAt: 0, chatN: 0, placed: false,
       kills: 0, deaths: 0, streak: 0, best: 0, sankMe: new Map(), sunkAt: 0,
     };
     this.players.set(p.id, p);
-    this.send(p, { t: 'welcome', id: p.id, room: this.no, time: now(), players: [...this.players.values()].filter((o) => o !== p).map((o) => ({ id: o.id, info: o.info, st: o.st })) });
+    this.send(p, { t: 'welcome', id: p.id, room: this.no, time: now(), name: info.name, acct, players: [...this.players.values()].filter((o) => o !== p).map((o) => ({ id: o.id, info: o.info, st: o.st })) });
     for (const c of this.crates.values()) this.send(p, { t: 'crate', id: c.id, x: c.x, z: c.z, kind: c.kind, gold: c.w.gold, from: c.from });
     this.sendBoard();
     this.broadcast({ t: 'join', id: p.id, info }, p.id);
@@ -114,7 +115,7 @@ class Room {
 
   onMsg(p: Player, m: ClientMsg) {
     switch (m.t) {
-      case 'info': p.info = sanitizeInfo(m.info, p.info.name); this.broadcast({ t: 'info', id: p.id, info: p.info }, p.id); return;
+      case 'info': p.info = { ...sanitizeInfo(m.info, p.info.name), name: p.info.name }; this.broadcast({ t: 'info', id: p.id, info: p.info }, p.id); return;
       case 'st': {
         const t = now(), since = Math.max(0.05, (t - p.lastSt) / 1000);
         const x = clampN(m.x, -HALF, HALF, p.st.x), z = clampN(m.z, -HALF, HALF, p.st.z);
@@ -406,6 +407,7 @@ const log = (s: string) => console.log(new Date().toISOString().slice(11, 19), s
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
 async function serve(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://x');
+  if (url.pathname.startsWith('/api/')) { await accounts.http(req, res, url.pathname.slice(5)); return; }
   if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, rooms: rooms.map((r) => ({ zone: r.zn.id, players: r.players.size })) })); return; }
   const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
   const file = join(ROOT, rel);
@@ -420,21 +422,35 @@ const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 8 * 102
 wss.on('connection', (ws) => {
   let me: Player | null = null;
   let room: Room | null = null;
+  let joining = false, closed = false;
   const hello = setTimeout(() => { if (!me) ws.close(); }, 10000);
   ws.on('message', (raw) => {
     let m: ClientMsg;
     try { m = JSON.parse(String(raw)); } catch { return; }
     if (!m || typeof m !== 'object' || typeof (m as { t?: unknown }).t !== 'string') return;
     if (!me) {
+      if (joining) return;
       if (m.t !== 'hello' || m.v !== PROTO) { ws.send(JSON.stringify({ t: 'deny', reason: 'Bitte die Seite neu laden (neue Version).' })); ws.close(); return; }
       clearTimeout(hello);
-      room = roomFor(m.zone);
-      me = room.join(ws, sanitizeInfo(m.info));
+      joining = true;
+      const hi = m;
+      // Mit Konto: der Name gehört dem Konto. Gäste dürfen keinen Kontonamen tragen.
+      (async () => {
+        const info = sanitizeInfo(hi.info);
+        const acc = hi.token ? await accounts.check(hi.token).catch(() => null) : null;
+        if (acc) {
+          info.name = acc.name;
+          for (const r of rooms) for (const p of r.players.values()) if (keyOf(p.info.name) === acc.key && p.ws !== ws) p.ws.close(4001, 'anderswo angemeldet');
+        } else if (await accounts.taken(info.name).catch(() => false)) info.name = `${info.name.slice(0, 14)} (Gast)`;
+        if (closed) return;
+        room = roomFor(hi.zone);
+        me = room.join(ws, info, !!acc);
+      })().catch(() => ws.close());
       return;
     }
     room!.onMsg(me, m);
   });
-  ws.on('close', () => { clearTimeout(hello); if (me && room) room.leave(me); });
+  ws.on('close', () => { closed = true; clearTimeout(hello); if (me && room) room.leave(me); });
   ws.on('error', () => ws.close());
 });
 
@@ -447,4 +463,8 @@ setInterval(() => {
 }, 50);
 setInterval(() => { for (const r of rooms) r.snapshot(); }, 1000 / SNAP_HZ);
 
-http.listen(PORT, () => log(`Flutwerk-Server läuft auf Port ${PORT} (Spiel: http://localhost:${PORT}/, WebSocket: /ws)`));
+const accounts = new Accounts();
+accounts.init().then((kind) => {
+  log(`Konten: ${kind}${kind === 'Datei' ? ' (ohne DATABASE_URL – auf Render ohne Festplatte gehen Konten bei Neustarts verloren)' : ''}`);
+  http.listen(PORT, () => log(`Flutwerk-Server läuft auf Port ${PORT} (Spiel: http://localhost:${PORT}/, WebSocket: /ws)`));
+});

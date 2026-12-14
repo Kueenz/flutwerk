@@ -1,6 +1,11 @@
 // Mehrspieler-Oberfläche: Knopf mit Status, Beitreten-Dialog (Name, Server), Spielerliste, Chat.
 import { Net, NetStatus, defaultServer } from './net';
+import { Account, apiBase, Summary } from './account';
+import { readSave, saveSummary, SHIPS, ShipKey } from '../game/progress';
 
+const fmtG = (n: number) => n >= 1e6 ? `${(n / 1e6).toFixed(1)} Mio` : n >= 1e4 ? `${Math.round(n / 1000)}k` : String(Math.round(n));
+const when = (t: number) => new Date(t).toLocaleString('de-CH', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const ago = (t: number) => { const s = Math.max(0, (Date.now() - t) / 1000); return s < 60 ? `vor ${Math.round(s)} s` : s < 3600 ? `vor ${Math.round(s / 60)} min` : `um ${when(t)}`; };
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 export class MpUi {
@@ -16,9 +21,18 @@ export class MpUi {
   /** PvP-Zahlen je Spieler (versenkt, gesunken, Kopfgeld) und Rangliste öffnen */
   statsOf?: (id: number) => { kills: number; deaths: number; head: number; rank: string; color: string } | null;
   onBoard?: () => void;
+  /** Konto: Spielstand aus dem Konto übernehmen (Seite lädt neu) bzw. Anmeldung hat sich geändert */
+  onApply?: (save: string, savedAt: number) => void;
+  onAccount?: () => void;
+  /** vor dem Hochladen: aktuellen Stand in den Browser-Speicher schreiben */
+  beforePush?: () => void;
   typing = false;
+  private accMode: 'login' | 'register' = 'login';
+  private accErr = '';
+  private accBusy = false;
+  private choice: { server: Summary; local: Summary | null; save: string; savedAt: number } | null = null;
 
-  constructor(private net: Net) {
+  constructor(private net: Net, readonly acc: Account) {
     const hud = document.getElementById('hud')!;
     // Knopf neben dem Logbuch
     this.btn = document.createElement('button');
@@ -33,13 +47,20 @@ export class MpUi {
     this.dlg.hidden = true;
     this.dlg.setAttribute('aria-label', 'Mehrspieler');
     hud.appendChild(this.dlg);
+    this.dlg.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter' && (e.target as HTMLElement).closest('.mp-acc')) void this.accAction('acc-go');
+    });
+    this.acc.onChange = () => { if (!this.dlg.hidden) this.render(); this.btn.classList.toggle('acc-warn', this.acc.status === 'konflikt' || this.acc.status === 'fehler'); };
     this.dlg.addEventListener('click', (e) => {
       const a = (e.target as HTMLElement).closest('[data-mp]') as HTMLElement | null;
       if (!a) return;
-      if (a.dataset.mp === 'go') {
-        const name = (this.dlg.querySelector('#mpName') as HTMLInputElement).value.trim().slice(0, 20) || 'Kapitän';
+      const act = a.dataset.mp!;
+      if (act.startsWith('acc')) { void this.accAction(act); return; }
+      if (act === 'go') {
+        const name = this.acc.on ? this.acc.name : (this.dlg.querySelector('#mpName') as HTMLInputElement).value.trim().slice(0, 20) || 'Kapitän';
         const url = (this.dlg.querySelector('#mpUrl') as HTMLInputElement).value.trim();
-        try { localStorage.setItem('flutwerk-name', name); localStorage.setItem('flutwerk-server', url); } catch { /* egal */ }
+        try { if (!this.acc.on) localStorage.setItem('flutwerk-name', name); localStorage.setItem('flutwerk-server', url); } catch { /* egal */ }
         if (url) this.onConnect?.(name, url);
         this.render();
       } else if (a.dataset.mp === 'off') { this.onDisconnect?.(); this.render(); }
@@ -65,7 +86,7 @@ export class MpUi {
     this.input.addEventListener('blur', () => this.closeChat());
   }
 
-  get name() { try { return localStorage.getItem('flutwerk-name') || ''; } catch { return ''; } }
+  get name() { if (this.acc.on) return this.acc.name; try { return localStorage.getItem('flutwerk-name') || ''; } catch { return ''; } }
   get url() { try { return localStorage.getItem('flutwerk-server') || defaultServer(); } catch { return defaultServer(); } }
 
   toggle() { this.dlg.hidden = !this.dlg.hidden; if (!this.dlg.hidden) this.render(); }
@@ -95,13 +116,80 @@ export class MpUi {
     this.dlg.innerHTML = `<header><b>Mehrspieler</b><button class="btn icon" data-mp="close" aria-label="Schliessen">✕</button></header>
       <p class="mp-st st-${s}"><i></i>${label}</p>
       ${artifact ? '<p class="mp-note">Hier im Claude-Artefakt ist kein Mehrspieler möglich. Öffne das Spiel über den Flutwerk-Server (siehe README) oder trage unten eine Server-Adresse ein.</p>' : ''}
+      ${artifact ? '' : this.accHtml()}
       ${s === 'aus' || s === 'getrennt' ? `
-        <label>Dein Name<input id="mpName" maxlength="20" value="${esc(this.name)}" placeholder="z. B. Käpt’n Q"></label>
+        ${this.acc.on ? '' : `<label>Dein Name<input id="mpName" maxlength="20" value="${esc(this.name)}" placeholder="z. B. Käpt’n Q"></label>`}
         <label>Server<input id="mpUrl" value="${esc(this.url)}" placeholder="wss://…/ws"></label>
         <button class="btn-log mp-go" data-mp="go">In See stechen</button>` : `
         <ul class="mp-list"><li class="me"><b>Du</b>${this.statLine(this.net.myId)}</li>${players.map((p) => `<li><span class="lv">${p.info.level}</span>${esc(p.info.name)}${p.info.tag ? ` <em>[${esc(p.info.tag)}]</em>` : ''}${this.statLine(p.id)}<small>${p.alive ? '' : 'gesunken'}</small></li>`).join('')}</ul>
         <p class="mp-hint">Enter: Chat · P: Rangliste · Klick auf ein Schiff: anvisieren. Im Hafen und unter Stufe 3 gibt es kein PvP. Wer versenkt wird, verliert Wrackgut – wer es zuerst birgt, behält es.</p>
         <div class="mp-row"><button class="btn-log" data-mp="board">Rangliste</button><button class="btn" data-mp="off">Trennen</button></div>`}`;
+  }
+
+  // --- Konto ---
+  private accHtml() {
+    const a = this.acc;
+    const sum = (x: Summary | null) => x ? `Stufe ${x.level} · ${SHIPS[x.ship as ShipKey]?.name ?? x.ship} · ${fmtG(x.gold)} Gold${x.savedAt ? ` · ${when(x.savedAt)}` : ''}` : 'leer';
+    if (this.choice) {
+      const c = this.choice;
+      return `<div class="mp-acc"><b class="acc-h">Welchen Spielstand willst du?</b>
+        <button class="acc-pick" data-mp="acc-server"><b>Aus dem Konto</b><span>${sum(c.server)}</span></button>
+        <button class="acc-pick" data-mp="acc-local"><b>Von diesem Gerät</b><span>${sum(c.local)}</span><small>überschreibt den Stand im Konto</small></button></div>`;
+    }
+    if (a.on) {
+      const st = a.status === 'konflikt' ? `<span class="acc-bad">${esc(a.why)}</span>`
+        : a.status === 'fehler' ? `<span class="acc-bad">⚠ ${esc(a.why)}</span>`
+        : `<span>☁ ${a.lastSync ? `gesichert ${ago(a.lastSync)}` : 'wird gesichert …'}</span>`;
+      return `<div class="mp-acc on"><p class="acc-me"><b>⚓ ${esc(a.name)}</b>${st}</p>
+        ${a.status === 'konflikt' ? `<div class="mp-row"><button class="btn-log" data-mp="acc-pullc">Konto-Stand laden</button><button class="btn" data-mp="acc-force">Diesen behalten</button></div>` : ''}
+        <div class="mp-row"><button class="btn" data-mp="acc-save">Jetzt sichern</button><button class="btn" data-mp="acc-out">Abmelden</button></div></div>`;
+    }
+    const reg = this.accMode === 'register';
+    return `<div class="mp-acc"><div class="acc-tabs"><button class="${reg ? '' : 'on'}" data-mp="acc-mlogin">Anmelden</button><button class="${reg ? 'on' : ''}" data-mp="acc-mreg">Konto erstellen</button></div>
+      <label>Kapitänsname<input id="accName" maxlength="20" autocomplete="username" value="${esc(this.name)}"></label>
+      <label>Passwort<input id="accPass" type="password" maxlength="100" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="${reg ? 'mindestens 6 Zeichen' : ''}"></label>
+      ${this.accErr ? `<p class="acc-bad">${esc(this.accErr)}</p>` : ''}
+      <button class="btn-log mp-go" data-mp="acc-go" ${this.accBusy ? 'disabled' : ''}>${this.accBusy ? '…' : reg ? 'Konto erstellen' : 'Anmelden'}</button>
+      <p class="mp-hint">${reg ? 'Dein jetziger Spielstand wird der erste Stand im Konto. Der Name gehört dann nur dir.' : 'Mit Konto spielst du auf jedem Gerät weiter – der Spielstand wird automatisch gesichert.'}</p></div>`;
+  }
+
+  private async accAction(act: string) {
+    const a = this.acc;
+    if (act === 'acc-mlogin' || act === 'acc-mreg') { this.accMode = act === 'acc-mreg' ? 'register' : 'login'; this.accErr = ''; this.render(); return; }
+    if (act === 'acc-out') { a.logout(); this.onAccount?.(); this.render(); return; }
+    if (act === 'acc-save') { this.beforePush?.(); await a.push(); this.render(); return; }
+    if (act === 'acc-force') { this.beforePush?.(); a.conflict = null; await a.push(true); this.render(); return; }
+    if (act === 'acc-pullc') { const r = await a.pull(); if (r?.save) this.onApply?.(r.save, r.savedAt); return; }
+    if (act === 'acc-server' && this.choice) { const c = this.choice; this.choice = null; this.onApply?.(c.save, c.savedAt); return; }
+    if (act === 'acc-local' && this.choice) { this.choice = null; this.beforePush?.(); await a.push(true); this.onAccount?.(); this.render(); return; }
+    if (act !== 'acc-go' || this.accBusy) return;
+    const name = (this.dlg.querySelector('#accName') as HTMLInputElement | null)?.value.trim() ?? '';
+    const pass = (this.dlg.querySelector('#accPass') as HTMLInputElement | null)?.value ?? '';
+    const url = (this.dlg.querySelector('#mpUrl') as HTMLInputElement | null)?.value.trim() || this.url;
+    const base = apiBase(url);
+    if (!base) { this.accErr = 'Keine Server-Adresse'; this.render(); return; }
+    if (name.length < 3) { this.accErr = 'Name: mindestens 3 Zeichen'; this.render(); return; }
+    this.accBusy = true; this.accErr = ''; this.render();
+    this.beforePush?.();
+    if (this.accMode === 'register') {
+      this.accErr = await a.register(base, name, pass);
+      this.accBusy = false;
+      if (!this.accErr) { try { localStorage.setItem('flutwerk-name', a.name); } catch { /* egal */ } this.onAccount?.(); }
+      this.render();
+      return;
+    }
+    const r = await a.login(base, name, pass);
+    this.accBusy = false;
+    if (r.err) { this.accErr = r.err; this.render(); return; }
+    try { localStorage.setItem('flutwerk-name', a.name); } catch { /* egal */ }
+    const local = saveSummary(readSave()), server = saveSummary(r.save ?? null);
+    if (!r.save || !server) { await a.push(true); this.onAccount?.(); this.render(); return; }
+    // frisches Spiel auf diesem Gerät (oder schon derselbe Stand): Konto-Stand nehmen
+    if (!local || local.savedAt === server.savedAt) { a.mark(r.savedAt ?? 0); this.onAccount?.(); this.render(); return; }
+    if (local.level <= 1 && local.earned < 300) { this.onApply?.(r.save, r.savedAt ?? 0); return; }
+    this.choice = { server, local, save: r.save, savedAt: r.savedAt ?? 0 };
+    this.onAccount?.();
+    this.render();
   }
 
   private statLine(id: number) {

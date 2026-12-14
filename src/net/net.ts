@@ -36,6 +36,9 @@ export class Net {
   private retryT = 0;
   private wanted = false;
   url = '';
+  /** Konto-Schlüssel (der Server setzt dann den Kontonamen) und der Name, den der Server vergeben hat */
+  token = '';
+  myName = '';
   /** Seegebiet: jedes hat eigene Räume auf dem Server */
   zone = 'bucht';
   info: PlayerInfo | null = null;
@@ -63,16 +66,18 @@ export class Net {
     let ws: WebSocket;
     try { ws = new WebSocket(this.url); } catch { this.setStatus('getrennt', 'Adresse ungültig'); return; }
     this.ws = ws;
-    ws.onopen = () => { this.retry = 0; this.send({ t: 'hello', v: PROTO, info: this.info!, zone: this.zone }); };
+    ws.onopen = () => { this.retry = 0; this.send({ t: 'hello', v: PROTO, info: this.info!, zone: this.zone, ...(this.token ? { token: this.token } : {}) }); };
     ws.onmessage = (e) => {
       let m: ServerMsg;
       try { m = JSON.parse(String(e.data)); } catch { return; }
       this.handle(m);
     };
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       if (this.ws !== ws) return;
       this.ws = null;
       this.remotes.clear();
+      // dasselbe Konto hat sich anderswo angemeldet: nicht zurückdrängeln
+      if (ev.code === 4001) { this.wanted = false; this.setStatus('aus', 'Mit diesem Konto ist jetzt ein anderes Gerät auf See'); return; }
       if (!this.wanted) return;
       this.setStatus('getrennt');
       // erneut versuchen, mit wachsender Pause
@@ -91,7 +96,7 @@ export class Net {
   private handle(m: ServerMsg) {
     switch (m.t) {
       case 'welcome':
-        this.myId = m.id; this.room = m.room;
+        this.myId = m.id; this.room = m.room; this.myName = m.name ?? this.info?.name ?? '';
         this.syncClock(m.time);
         this.remotes.clear();
         for (const p of m.players) this.remotes.set(p.id, { id: p.id, info: p.info, buf: [{ t: m.time, x: p.st.x, z: p.st.z, h: p.st.h, s: p.st.s }], hp: p.st.hp, mhp: p.st.mhp, alive: p.st.alive });
