@@ -4,9 +4,11 @@ import { Island, Sandbar, ISLANDS, SANDBARS, HARBOR, SHIP_SPAWN, RUIN_CRANE } fr
 import type { ShipKind } from '../shared/rules';
 import { expandZone, ringOf } from './worldgen';
 
-export type ZoneId = 'bucht' | 'leucht' | 'rost' | 'schwefel';
+export type ZoneId = 'bucht' | 'leucht' | 'rost' | 'schwefel' | 'eis' | 'abgrund' | 'mahlstrom';
 export type FoeType = 'jelly' | 'serpent' | 'raider' | 'crab' | 'worm';
-export type PoiKind = 'hafen' | 'leuchtturm' | 'ruinen' | 'wrack' | 'turm' | 'riff' | 'schlot' | 'kristall' | 'plattform' | 'insel';
+export type PoiKind = 'hafen' | 'leuchtturm' | 'ruinen' | 'wrack' | 'turm' | 'riff' | 'schlot' | 'kristall' | 'plattform' | 'insel' | 'eisberg' | 'posten';
+/** Aussenposten: kleiner sicherer Liegeplatz draussen auf See (Werft, Labor, Kneipe) */
+export interface Outpost { x: number; z: number; r: number; name: string }
 /** benannter Ort auf der Seekarte (Ziel für Aufträge, Rätsel, Erkundung) */
 export interface Poi { id: string; name: string; kind: PoiKind; x: number; z: number }
 
@@ -16,20 +18,24 @@ export interface ZoneDef {
   harbor: { x: number; z: number; r: number; depth: number } | null;
   /** sicherer Bereich: Hafen von Ankerstadt bzw. Ankerplatz */
   safe: { x: number; z: number; r: number };
+  /** weitere sichere Liegeplätze draussen auf See (vom Weltgenerator ergänzt) */
+  outposts: Outpost[];
+  /** Mindest-Sturm (Mahlstrom: immer Unwetter) */
+  stormMin?: number;
   spawn: { x: number; z: number; heading: number };
   foes: { kind: FoeType; x: number; z: number; design?: ShipKind }[];
   boss: { name: string; design: ShipKind; x: number; z: number; level: number; hp: number; dmgMul: number; xp: number; gold: [number, number] } | null;
   /** Stärke der Gegner: Stufen-Aufschlag und Faktoren */
   tier: { lvl: number; hp: number; dmg: number; reward: number };
   /** Farben: Wasser (tief, mittel, flach), Dunst, Boden */
-  palette: { water?: [string, string, string]; fog?: string; mix: number; sand?: string[]; grass?: string[]; rock?: string[]; glow?: number };
-  veg: 'palmen' | 'karg' | 'leucht';
+  palette: { water?: [string, string, string]; fog?: string; mix: number; sand?: string[]; grass?: string[]; rock?: string[]; glow?: number; crystal?: [string, string] };
+  veg: 'palmen' | 'karg' | 'leucht' | 'eis';
   /** Glimmer: Anzahl und Anteil blauer */
   glimmer: { n: number; blue: number };
   /** Treibgut-Stellen */
   debris: { x: number; z: number; r: number; n: number }[];
   /** Sehenswertes (Wracks, Schlote, Korallen) */
-  marks: { kind: 'wreck' | 'tower' | 'vent' | 'coral' | 'crystal' | 'platform'; x: number; z: number; s: number; r?: number }[];
+  marks: { kind: 'wreck' | 'tower' | 'vent' | 'coral' | 'crystal' | 'platform' | 'ice' | 'vortex'; x: number; z: number; s: number; r?: number }[];
   /** benannte Orte (vom Weltgenerator ergänzt) */
   pois: Poi[];
   /** Ankerplatz-Bojen (nicht in Ankerstadt) */
@@ -45,6 +51,7 @@ const bucht: ZoneDef = {
   // Kopien: der Weltgenerator hängt Inseln an, die Kernkarte bleibt unverändert
   islands: [...ISLANDS], sandbars: [...SANDBARS], harbor: HARBOR,
   safe: { x: HARBOR.x - 8, z: HARBOR.z, r: 58 },
+  outposts: [],
   spawn: SHIP_SPAWN,
   foes: [
     { kind: 'jelly', x: 20, z: -20 }, { kind: 'jelly', x: 60, z: 40 }, { kind: 'jelly', x: -20, z: -105 }, { kind: 'jelly', x: 120, z: 20 },
@@ -80,6 +87,7 @@ const leucht: ZoneDef = {
   ],
   harbor: null,
   safe: { x: -150, z: 70, r: 40 },
+  outposts: [],
   spawn: { x: -140, z: 80, heading: Math.PI * 0.55 },
   foes: [
     { kind: 'jelly', x: -60, z: 40 }, { kind: 'jelly', x: 0, z: -80 }, { kind: 'jelly', x: 80, z: 20 }, { kind: 'jelly', x: 100, z: 120 },
@@ -113,6 +121,7 @@ const rost: ZoneDef = {
   sandbars: [{ x1: -120, z1: 60, x2: -60, z2: 90, w: 8, top: -1.0 }, { x1: 140, z1: 10, x2: 190, z2: -20, w: 7, top: -0.8 }],
   harbor: null,
   safe: { x: -150, z: -80, r: 40 },
+  outposts: [],
   spawn: { x: -140, z: -70, heading: Math.PI * 0.4 },
   foes: [
     { kind: 'crab', x: -40, z: 40 }, { kind: 'crab', x: 60, z: 60 }, { kind: 'crab', x: 100, z: -150 }, { kind: 'crab', x: -100, z: 110 },
@@ -147,6 +156,7 @@ const schwefel: ZoneDef = {
   sandbars: [{ x1: -90, z1: 30, x2: -40, z2: 60, w: 6, top: -1.2 }],
   harbor: null,
   safe: { x: -160, z: 0, r: 40 },
+  outposts: [],
   spawn: { x: -150, z: 10, heading: Math.PI * 0.5 },
   foes: [
     { kind: 'worm', x: -40, z: 10 }, { kind: 'worm', x: 60, z: -40 }, { kind: 'worm', x: 80, z: 160 }, { kind: 'worm', x: 210, z: -40 },
@@ -170,11 +180,120 @@ const schwefel: ZoneDef = {
   loc: 'im Schwefelgraben',
 };
 
-// Kern bleibt, ringsum entsteht das weite Meer (src/world/worldgen.ts)
-for (const z of [bucht, leucht, rost, schwefel]) expandZone(z);
+// Eismeer: kaltes, klares Wasser, verschneite Inseln, treibendes Packeis – Frostquallen, Eisaale, Eispiraten
+const eis: ZoneDef = {
+  id: 'eis', name: 'Eismeer', level: 16,
+  islands: [
+    { x: -210, z: 60, r: 32, peak: 14, seed: 61 }, { x: -40, z: -170, r: 30, peak: 18, seed: 62 }, { x: 110, z: 90, r: 26, peak: 12, seed: 63 },
+    { x: 230, z: -120, r: 28, peak: 16, seed: 64 }, { x: -150, z: 220, r: 22, peak: 9, seed: 65 }, { x: 60, z: 240, r: 24, peak: 11, seed: 66 },
+    { x: 260, z: 190, r: 20, peak: 8, seed: 67 }, { x: -250, z: -200, r: 26, peak: 13, seed: 68 },
+  ],
+  sandbars: [{ x1: -100, z1: -30, x2: -50, z2: -60, w: 7, top: -1.1 }, { x1: 150, z1: -10, x2: 200, z2: 20, w: 6, top: -0.9 }],
+  harbor: null,
+  safe: { x: -170, z: -40, r: 40 },
+  outposts: [],
+  spawn: { x: -160, z: -30, heading: Math.PI * 0.45 },
+  foes: [
+    { kind: 'jelly', x: -60, z: 30 }, { kind: 'jelly', x: 40, z: -60 }, { kind: 'jelly', x: 160, z: 30 }, { kind: 'serpent', x: 20, z: 140 },
+    { kind: 'crab', x: -80, z: 120 }, { kind: 'crab', x: 140, z: -200 }, { kind: 'crab', x: 200, z: 100 },
+    { kind: 'raider', x: 60, z: 10, design: 'fregatte' }, { kind: 'raider', x: -60, z: -230, design: 'panzerbarke' }, { kind: 'raider', x: 250, z: 20, design: 'flutbrecher' },
+    { kind: 'jelly', x: -10, z: 230 }, { kind: 'serpent', x: 230, z: -230 },
+  ],
+  boss: { name: 'Der Eiskaiser', design: 'dampffregatte', x: 240, z: 250, level: 26, hp: 90000, dmgMul: 14, xp: 14000, gold: [5500, 7500] },
+  tier: { lvl: 15, hp: 9, dmg: 11, reward: 12 },
+  palette: { water: ['#0c2a3c', '#347c96', '#b4f0f8'], fog: '#b6cee0', mix: 0.85, sand: ['#e8f0f6', '#dce8f0', '#f4f8fb'], grass: ['#f2f6fa', '#e4edf4', '#ffffff', '#d6e2ec'], rock: ['#6e7e8e', '#5e6e7e', '#8494a4'], crystal: ['#bfefff', '#f0fcff'] },
+  veg: 'eis',
+  glimmer: { n: 34, blue: 0.5 },
+  debris: [],
+  marks: [
+    { kind: 'ice', x: -20, z: 60, s: 1.3 }, { kind: 'ice', x: 80, z: -110, s: 1.1 }, { kind: 'ice', x: -110, z: -110, s: 1 },
+    { kind: 'ice', x: 170, z: 160, s: 1.4 }, { kind: 'ice', x: -30, z: 190, s: 0.9 }, { kind: 'crystal', x: 30, z: -10, s: 1.1 },
+    { kind: 'crystal', x: 180, z: -40, s: 1 }, { kind: 'wreck', x: -90, z: 30, s: 1.1, r: 1.2 },
+  ],
+  pois: [],
+  anchorage: true,
+  port: 'Ankerplatz im Eismeer',
+  loc: 'im Eismeer',
+};
 
-export const ZONES: Record<ZoneId, ZoneDef> = { bucht, leucht, rost, schwefel };
-export const ZONE_ORDER: ZoneId[] = ['bucht', 'leucht', 'rost', 'schwefel'];
+// Der Abgrund: schwarzes Tiefenwasser über einem Graben, Basaltinseln, leuchtende Tiefseewesen und Schwarze Raucher
+const abgrund: ZoneDef = {
+  id: 'abgrund', name: 'Der Abgrund', level: 24,
+  islands: [
+    { x: -200, z: -60, r: 28, peak: 20, seed: 71 }, { x: -20, z: 170, r: 26, peak: 16, seed: 72 }, { x: 140, z: -130, r: 32, peak: 24, seed: 73 },
+    { x: 230, z: 120, r: 22, peak: 14, seed: 74 }, { x: -230, z: 200, r: 20, peak: 12, seed: 75 }, { x: 40, z: -250, r: 22, peak: 15, seed: 76 },
+    { x: -120, z: -230, r: 18, peak: 10, seed: 77 },
+  ],
+  sandbars: [{ x1: 60, z1: 30, x2: 110, z2: 60, w: 6, top: -1.3 }],
+  harbor: null,
+  safe: { x: -180, z: 40, r: 40 },
+  outposts: [],
+  spawn: { x: -170, z: 50, heading: Math.PI * 0.55 },
+  foes: [
+    { kind: 'jelly', x: -60, z: 60 }, { kind: 'jelly', x: 40, z: -40 }, { kind: 'jelly', x: 100, z: 100 }, { kind: 'jelly', x: -40, z: -140 },
+    { kind: 'worm', x: 20, z: 60 }, { kind: 'worm', x: 160, z: 20 }, { kind: 'worm', x: -110, z: 130 }, { kind: 'crab', x: 70, z: -170 },
+    { kind: 'crab', x: 230, z: -40 }, { kind: 'serpent', x: 110, z: 220 },
+    { kind: 'raider', x: -40, z: 240, design: 'flutbrecher' }, { kind: 'raider', x: 220, z: -220, design: 'panzerbarke' },
+  ],
+  boss: { name: 'Die Tiefenmutter', design: 'panzerkreuzer', x: 230, z: 240, level: 34, hp: 450000, dmgMul: 130, xp: 50000, gold: [20000, 26000] },
+  tier: { lvl: 23, hp: 50, dmg: 100, reward: 45 },
+  palette: { water: ['#010106', '#0c0e30', '#3a2a80'], fog: '#1c1236', mix: 0.92, sand: ['#2c2834', '#24202c', '#34303c'], grass: ['#3c2c50', '#342646', '#46345c', '#2c2040'], rock: ['#1e1c24', '#18161e', '#26242c'], glow: 1, crystal: ['#b070ff', '#6af0ff'] },
+  veg: 'leucht',
+  glimmer: { n: 40, blue: 0.6 },
+  debris: [{ x: -60, z: -40, r: 18, n: 8 }],
+  marks: [
+    { kind: 'coral', x: -60, z: 140, s: 1.3 }, { kind: 'coral', x: 160, z: 70, s: 1.1 }, { kind: 'coral', x: -110, z: -150, s: 1.2 },
+    { kind: 'crystal', x: 10, z: -60, s: 1.3 }, { kind: 'crystal', x: 110, z: -40, s: 1 }, { kind: 'crystal', x: -50, z: 40, s: 1.1 },
+    { kind: 'vent', x: 140, z: -130, s: 1.5 }, { kind: 'vent', x: -200, z: -60, s: 1.1 }, { kind: 'wreck', x: -60, z: -40, s: 1.5, r: 2.1 },
+  ],
+  pois: [],
+  anchorage: true,
+  port: 'Ankerplatz am Abgrund',
+  loc: 'im Abgrund',
+};
+
+// Der Mahlstrom: ewiger Sturm über der versunkenen Megastadt, in der Mitte ein riesiger Strudel – nur für die grössten Schiffe
+const mahlstrom: ZoneDef = {
+  id: 'mahlstrom', name: 'Der Mahlstrom', level: 32,
+  islands: [
+    { x: -220, z: 40, r: 30, peak: 18, seed: 81 }, { x: -90, z: -200, r: 26, peak: 16, seed: 82 }, { x: 180, z: -170, r: 30, peak: 20, seed: 83 },
+    { x: 230, z: 150, r: 26, peak: 15, seed: 84 }, { x: -140, z: 230, r: 24, peak: 13, seed: 85 }, { x: 70, z: 250, r: 20, peak: 11, seed: 86 },
+  ],
+  sandbars: [{ x1: -160, z1: -60, x2: -110, z2: -100, w: 7, top: -1.0 }],
+  harbor: null,
+  safe: { x: -200, z: -70, r: 40 },
+  outposts: [],
+  stormMin: 0.62,
+  spawn: { x: -190, z: -60, heading: Math.PI * 0.4 },
+  foes: [
+    { kind: 'jelly', x: -90, z: 60 }, { kind: 'jelly', x: 120, z: 60 }, { kind: 'crab', x: -40, z: -110 }, { kind: 'crab', x: 140, z: -60 },
+    { kind: 'worm', x: -60, z: 160 }, { kind: 'worm', x: 150, z: 220 }, { kind: 'serpent', x: 40, z: -150 },
+    { kind: 'raider', x: -110, z: 120, design: 'panzerkreuzer' }, { kind: 'raider', x: 220, z: -60, design: 'dampffregatte' }, { kind: 'raider', x: 20, z: 170, design: 'panzerbarke' },
+    { kind: 'raider', x: -30, z: -250, design: 'glimmerklipper' },
+  ],
+  boss: { name: 'Admiral Mahlstrom', design: 'leviathan', x: 250, z: -250, level: 44, hp: 2000000, dmgMul: 700, xp: 150000, gold: [60000, 80000] },
+  tier: { lvl: 31, hp: 210, dmg: 560, reward: 140 },
+  palette: { water: ['#06090e', '#233240', '#5a7686'], fog: '#46505c', mix: 0.9, sand: ['#5a5a5e', '#4e4e54', '#66666a'], grass: ['#3e4a44', '#36403a', '#46524a', '#2e3832'], rock: ['#3a3c42', '#2e3036', '#46484e'], crystal: ['#ff5a7a', '#ffd06a'] },
+  veg: 'karg',
+  glimmer: { n: 30, blue: 0.5 },
+  debris: [{ x: 60, z: -20, r: 22, n: 10 }, { x: -40, z: 80, r: 18, n: 8 }],
+  marks: [
+    { kind: 'vortex', x: 30, z: 30, s: 1 },
+    { kind: 'tower', x: 120, z: -110, s: 1.4 }, { kind: 'tower', x: 90, z: 140, s: 1.2 }, { kind: 'tower', x: -100, z: -60, s: 1.1 },
+    { kind: 'tower', x: 160, z: 20, s: 1.6 }, { kind: 'wreck', x: -40, z: 80, s: 1.4, r: 0.8 }, { kind: 'wreck', x: 60, z: -120, s: 1.2, r: 3.1 },
+    { kind: 'platform', x: -20, z: -170, s: 1.1, r: 0.6 }, { kind: 'crystal', x: 200, z: 40, s: 1.2 },
+  ],
+  pois: [],
+  anchorage: true,
+  port: 'Ankerplatz am Mahlstrom',
+  loc: 'im Mahlstrom',
+};
+
+// Kern bleibt, ringsum entsteht das weite Meer (src/world/worldgen.ts)
+for (const z of [bucht, leucht, rost, schwefel, eis, abgrund, mahlstrom]) expandZone(z);
+
+export const ZONES: Record<ZoneId, ZoneDef> = { bucht, leucht, rost, schwefel, eis, abgrund, mahlstrom };
+export const ZONE_ORDER: ZoneId[] = ['bucht', 'leucht', 'rost', 'schwefel', 'eis', 'abgrund', 'mahlstrom'];
 
 /** aktives Seegebiet im Spiel (der Server übergibt die Zone direkt) */
 let active: ZoneDef = bucht;
@@ -182,6 +301,21 @@ export const zone = () => active;
 export function setZone(id: string | null | undefined) { active = ZONES[(id ?? 'bucht') as ZoneId] ?? bucht; return active; }
 
 export { ringOf };
+/** alle sicheren Liegeplätze: Hafen bzw. Ankerplatz und die Aussenposten */
+export function safeSpots(zn: ZoneDef): { x: number; z: number; r: number; name: string }[] {
+  return [{ ...zn.safe, name: zn.port }, ...zn.outposts];
+}
+/** nächster sicherer Liegeplatz */
+export function nearestSafe(zn: ZoneDef, x: number, z: number) {
+  let best = safeSpots(zn)[0], bd = Infinity;
+  for (const s of safeSpots(zn)) { const d = Math.hypot(s.x - x, s.z - z); if (d < bd) { bd = d; best = s; } }
+  return best;
+}
+/** in welchem sicheren Liegeplatz liegt die Stelle? */
+export function safeAt(zn: ZoneDef, x: number, z: number) {
+  for (const s of safeSpots(zn)) if (Math.hypot(x - s.x, z - s.z) < s.r) return s;
+  return null;
+}
 /** Stärke der Gegner an einer Stelle: je weiter draussen, desto stärker – und lohnender */
 export function tierAt(zn: ZoneDef, x: number, z: number) {
   const r = ringOf(x, z), T = zn.tier;

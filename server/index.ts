@@ -107,7 +107,7 @@ class Room {
   /** Darf a auf b schiessen? Gibt einen Grund zurück, wenn nicht */
   pvpBlock(a: Player, b: Player): string | null {
     if (!a.st.alive || !b.st.alive) return 'Ziel ist nicht mehr da';
-    if (inSafe(a.st.x, a.st.z, this.zn) || inSafe(b.st.x, b.st.z, this.zn)) return this.zn.harbor ? 'Im Hafen von Ankerstadt wird nicht geschossen' : 'Am Ankerplatz wird nicht geschossen';
+    if (inSafe(a.st.x, a.st.z, this.zn) || inSafe(b.st.x, b.st.z, this.zn)) return this.zn.harbor ? 'Im Hafen von Ankerstadt wird nicht geschossen' : 'Am Ankerplatz und an Aussenposten wird nicht geschossen';
     if (a.info.level < PVP_MIN_LEVEL) return `Neulingsschutz: Kämpfe gegen Spieler ab Stufe ${PVP_MIN_LEVEL}`;
     if (b.info.level < PVP_MIN_LEVEL) return `${b.info.name} steht unter Neulingsschutz`;
     return null;
@@ -127,10 +127,10 @@ class Room {
         if (respawn || !p.placed || d <= allowed) { p.st.x = x; p.st.z = z; p.placed = true; }
         else { p.st.x += (dx / d) * allowed; p.st.z += (dz / d) * allowed; }
         p.st.h = clampN(m.h, -1e4, 1e4, p.st.h);
-        p.st.s = clampN(m.s, 0, 45, 0);
+        p.st.s = clampN(m.s, 0, 75, 0);
         // Fahrt für das Vorhalten aus Kurs und Geschwindigkeit (ruhiger als Positionsdifferenzen)
         p.vx = Math.sin(p.st.h) * p.st.s; p.vz = Math.cos(p.st.h) * p.st.s;
-        p.st.mhp = clampN(m.mhp, 1, 150000, p.st.mhp);
+        p.st.mhp = clampN(m.mhp, 1, 5e7, p.st.mhp);
         p.st.hp = clampN(m.hp, 0, p.st.mhp, p.st.hp);
         p.st.alive = m.alive !== false;
         p.lastSt = t;
@@ -148,7 +148,7 @@ class Room {
         const kind = ['splitter', 'thermit', 'natrium', 'phosphor'].includes(m.kind) ? m.kind : 'splitter';
         const r = clampN(m.r, 4, 14, 9), delay = clampN(m.delay, 0.5, 3.5, 1.5);
         this.broadcast({ t: 'boom', from: p.id, kind, x0: p.st.x, z0: p.st.z, x, z, r, delay }, p.id);
-        this.world.bomb(p.id, kind, x, z, clampN(m.dmg, 1, 3000, 110), r, delay);
+        this.world.bomb(p.id, kind, x, z, clampN(m.dmg, 1, 5e6, 110), r, delay);
         return;
       }
       case 'sunk': return this.sunk(p, m);
@@ -230,7 +230,7 @@ class Room {
     const side = m.side === -1 ? -1 : 1;
     const range = clampN(m.range, 20, 90, 40);
     const reload = clampN(m.reload, 1.0, 6, 3);
-    const crit = clampN(m.crit, 0.1, 0.32, 0.1);
+    const crit = clampN(m.crit, 0.1, 0.6, 0.1);
     const t = now();
     if (t < p.reload[side]) return;
     const aim = broadsideAim(p.st.x, p.st.z, p.st.h, f.x, f.z, range + 8);
@@ -238,7 +238,7 @@ class Room {
     p.reload[side] = t + reload * 850;
     const kind = (SHIPS.has(p.info.ship) ? p.info.ship : 'kutter') as ShipKind;
     const guns = CANNONS[kind];
-    const per = clampN(m.dmg, 1, 1500, 34) * clampN(m.beast, 1, 1.05, 1) * 3 / guns.length;
+    const per = clampN(m.dmg, 1, 5e6, 34) * clampN(m.beast, 1, 2, 1) * 3 / guns.length;
     const ammo = ['iron', 'fire', 'acid', 'lime', 'frost', 'chain'].includes(m.ammo) ? m.ammo : 'iron';
     const burn = clampN(m.burn, 0, 10, 6);
     const dims = SHIP_DIMS[kind];
@@ -274,7 +274,7 @@ class Room {
     const dur = Math.hypot(a.x - sx, a.z - sz) / HARPOON_SPEED;
     this.broadcast({ t: 'shot', from: p.id, kind: 'harpoon', ammo: 'iron', p0: [sx, 2.2, sz], p1: [a.x, 0.8, a.z], dur, delay: 0, target: -f.id });
     // Harpune: Wesen 120, Schiffe 55 (der Spieler schickt den Wert für Wesen; Schiffe nehmen weniger)
-    const base = clampN(m.dmg, 10, 2500, 120) * (f.kind === 'raider' ? 55 / 120 : 1);
+    const base = clampN(m.dmg, 10, 1e7, 120) * (f.kind === 'raider' ? 55 / 120 : 1);
     const hold = clampN(m.hold, 1, 10, 3);
     this.pending.push({ at: t + dur * 1000, fn: () => { if (this.world.hits(f, a.x, a.z, 0.9)) this.world.damage(f, p.id, base, 'harpoon', a.x, a.z, 0, hold); } });
   }
@@ -295,7 +295,7 @@ class Room {
     p.reload[side] = t + reload * 850;
     const kind = (SHIPS.has(p.info.ship) ? p.info.ship : 'kutter') as ShipKind;
     const guns = CANNONS[kind];
-    const per = clampN(m.dmg, 1, 1500, 34) * 3 / guns.length;
+    const per = clampN(m.dmg, 1, 5e6, 34) * 3 / guns.length;
     const ammo = ['iron', 'fire', 'acid', 'lime', 'frost', 'chain'].includes(m.ammo) ? m.ammo : 'iron';
     const dims = SHIP_DIMS[kind];
     const s = Math.sin(p.st.h), c = Math.cos(p.st.h);
@@ -342,7 +342,7 @@ class Room {
     const a = lead(sx, sz, b.st.x, b.st.z, b.vx, b.vz, HARPOON_SPEED);
     const dur = Math.hypot(a.x - sx, a.z - sz) / HARPOON_SPEED;
     this.broadcast({ t: 'shot', from: p.id, kind: 'harpoon', ammo: 'iron', p0: [sx, 2.2, sz], p1: [a.x, 0.8, a.z], dur, delay: 0, target: b.id });
-    const dmg = Math.round(clampN(m.dmg, 10, 1200, 55));
+    const dmg = Math.round(clampN(m.dmg, 10, 1e7, 55));
     const hold = clampN(m.hold, 1, 10, 3);
     this.pending.push({ at: t + dur * 1000, fn: () => {
       if (!this.players.has(b.id) || !b.st.alive) return;
@@ -390,7 +390,7 @@ function sanitizeInfo(i: Partial<PlayerInfo> | undefined, fallbackName = 'Kapit�
     sail: cleanText(i?.sail, 20) || 'klassisch',
     level: Math.round(clampN(i?.level, 1, 99, 1)),
     tag: cleanText(i?.tag, 4) || null,
-    armor: clampN(i?.armor, 0, 0.55, 0),
+    armor: clampN(i?.armor, 0, 0.6, 0),
     rank: Math.round(clampN(i?.rank, 0, RANKS.length - 1, 0)),
   };
 }

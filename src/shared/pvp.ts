@@ -46,7 +46,7 @@ export function killReward(o: { killerLv: number; victimLv: number; streak: numb
 }
 
 /** Rohstoffe, die im Wrackgut landen können */
-export const WRECK_RES = ['schwefel', 'kalk', 'salz', 'schrott', 'algen', 'perlmutt', 'kupfer', 'salpeter'] as const;
+export const WRECK_RES = ['schwefel', 'kalk', 'salz', 'schrott', 'algen', 'perlmutt', 'kupfer', 'salpeter', 'kryolith', 'mangan', 'neodym'] as const;
 export interface WreckContent { gold: number; glimmer: number; res: Record<string, number> }
 /** Was beim Untergang durch einen Spieler als Wrackgut im Wasser treibt: die Hälfte des versunkenen Goldes, 12 % der Ladung */
 export function wreckOf(goldLost: number, res: Record<string, number>, glimmer: number): WreckContent {

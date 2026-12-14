@@ -228,7 +228,7 @@ export class World {
       this.krakenTick();
       this.galleonTick();
     }
-    const goal = this.stormLeft > 0 || this.mods.storm ? 1 : 0;
+    const goal = Math.max(this.zn.stormMin ?? 0, this.stormLeft > 0 || this.mods.storm ? 1 : 0);
     this.storm += Math.sign(goal - this.storm) * Math.min(Math.abs(goal - this.storm), dt / 14);
     // Nebelfahrer: nachts gelegentlich in der Nähe eines Spielers
     if ((this.night > 0.6 || this.mods.ghosts) && players.length) {
@@ -677,4 +677,4 @@ export class World {
   }
 }
 
-export const DESIGN_CODE: Record<ShipKind, number> = { floss: 0, kutter: 1, schoner: 2, fregatte: 3, panzerbarke: 4, irrlicht: 5, sturmvogel: 6, flutbrecher: 7, glimmerklipper: 8, nebelgaleone: 9, nebelkaiserin: 10, schillerschoner: 11, kalmarjaeger: 12 };
+export const DESIGN_CODE: Record<ShipKind, number> = { floss: 0, kutter: 1, schoner: 2, fregatte: 3, panzerbarke: 4, irrlicht: 5, sturmvogel: 6, flutbrecher: 7, glimmerklipper: 8, nebelgaleone: 9, nebelkaiserin: 10, schillerschoner: 11, kalmarjaeger: 12, dampffregatte: 13, panzerkreuzer: 14, leviathan: 15, glimmertitan: 16 };

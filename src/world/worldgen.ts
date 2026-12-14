@@ -24,6 +24,8 @@ interface Theme {
   core: Poi[];
   packs: number;
   pack: (ring: number, R: () => number) => Member[];
+  /** Namen der Aussenposten (kleine sichere Liegeplätze draussen) */
+  posts: string[];
 }
 
 const pick = <T,>(R: () => number, a: T[]) => a[Math.floor(R() * a.length) % a.length];
@@ -46,6 +48,7 @@ const THEMES: Record<string, Theme> = {
       { id: 'bucht-ruinen', name: 'Versunkene Stadt', kind: 'ruinen', x: 120, z: -110 },
       { id: 'bucht-kran', name: 'Kranruine', kind: 'ruinen', x: 170, z: -60 },
     ],
+    posts: ['Posten Möwennest', 'Fischerposten Seeblick', 'Leuchtboje Kap'],
     packs: 17,
     pack: (ring, R) => {
       const v = R();
@@ -66,6 +69,7 @@ const THEMES: Record<string, Theme> = {
     },
     isles: ['Lagunenkranz', 'Perleninsel', 'Seesternbank', 'Algeninsel', 'Mondsichel', 'Korallenkrone'],
     core: [],
+    posts: ['Posten Korallenwacht', 'Lagunenposten', 'Station Glühwürmchen'],
     packs: 17,
     pack: (ring, R) => {
       const v = R();
@@ -84,6 +88,7 @@ const THEMES: Record<string, Theme> = {
     },
     isles: ['Schlackeninsel', 'Eisenfels', 'Schrotthügel', 'Rostbucht', 'Kesselinsel'],
     core: [],
+    posts: ['Schrottposten Niete', 'Posten Ankerkette', 'Bergungsposten'],
     packs: 17,
     pack: (ring, R) => {
       const v = R();
@@ -102,6 +107,7 @@ const THEMES: Record<string, Theme> = {
     },
     isles: ['Bimssteininsel', 'Obsidianfels', 'Ascheinsel', 'Basaltsäulen', 'Glutinsel'],
     core: [],
+    posts: ['Posten Aschewacht', 'Station Fumarole', 'Schwefelposten'],
     packs: 16,
     pack: (ring, R) => {
       const v = R();
@@ -110,10 +116,72 @@ const THEMES: Record<string, Theme> = {
       return [{ kind: 'crab' }, { kind: 'worm' }, { kind: R() < 0.5 ? 'crab' : 'worm' }];
     },
   },
+  eis: {
+    seed: 5505, islands: 42, r: [12, 54], peak: [8, 22],
+    poi: { eisberg: 8, wrack: 3, plattform: 1, kristall: 2 },
+    names: {
+      eisberg: ['Der Weisse Riese', 'Gletscherzunge', 'Frostzinnen', 'Packeisfeld', 'Blaue Wand', 'Eisdom', 'Schollenfeld', 'Kalbender Berg'],
+      wrack: ['Eingefrorener Walfänger', 'Wrack der Nordlicht', 'Eisbrecher Taimyr'],
+      plattform: ['Wetterstation Kryos'],
+      kristall: ['Raureif-Garten', 'Kryolithbank'],
+    },
+    isles: ['Weisse Kuppe', 'Robbenfels', 'Gletscherinsel', 'Frosthorn', 'Schneekrone'],
+    core: [],
+    packs: 17,
+    posts: ['Posten Nordwind', 'Eisstation Polaris', 'Robbenposten'],
+    pack: (ring, R) => {
+      const v = R();
+      if (v < 0.3) return Array.from({ length: 2 + Math.floor(R() * 2) }, () => ({ kind: 'jelly' as FoeType }));
+      if (v < 0.55) return Array.from({ length: 2 + Math.floor(R() * 2) }, () => ({ kind: 'crab' as FoeType }));
+      if (v < 0.86) return [{ kind: 'raider', design: ring > 1 ? pick(R, ['flutbrecher', 'panzerbarke'] as ShipKind[]) : pick(R, ['fregatte', 'panzerbarke'] as ShipKind[]) }, { kind: 'crab' }];
+      return [{ kind: 'serpent' }, { kind: 'jelly' }];
+    },
+  },
+  abgrund: {
+    seed: 6606, islands: 38, r: [12, 50], peak: [10, 26],
+    poi: { schlot: 4, kristall: 4, riff: 3, wrack: 3 },
+    names: {
+      schlot: ['Schwarzer Raucher', 'Rauchende Esse', 'Sulfidturm', 'Tiefenschlot'],
+      kristall: ['Amethystgrotte', 'Violette Zinnen', 'Fluoritbank', 'Lichtdornen'],
+      riff: ['Tiefengarten', 'Laternenriff', 'Schattenkorallen'],
+      wrack: ['Wrack der Bathysphäre', 'Versunkenes U-Boot', 'Forschungsschiff Abyssos'],
+    },
+    isles: ['Basaltfaust', 'Schattenklippe', 'Obsidianriff', 'Nachtinsel', 'Grabesfels'],
+    core: [],
+    packs: 17,
+    posts: ['Tiefseestation Bathys', 'Posten Laterne', 'Grabenwacht'],
+    pack: (ring, R) => {
+      const v = R();
+      if (v < 0.3) return Array.from({ length: 2 + Math.floor(R() * 3) }, () => ({ kind: 'jelly' as FoeType }));
+      if (v < 0.58) return Array.from({ length: 2 + Math.floor(R() * 2) }, () => ({ kind: 'worm' as FoeType }));
+      if (v < 0.75) return [{ kind: 'crab' }, { kind: 'crab' }, { kind: 'worm' }];
+      return [{ kind: 'raider', design: ring > 1 ? pick(R, ['dampffregatte', 'panzerkreuzer'] as ShipKind[]) : 'flutbrecher' }, { kind: 'jelly' }];
+    },
+  },
+  mahlstrom: {
+    seed: 7707, islands: 36, r: [12, 52], peak: [8, 20],
+    poi: { turm: 6, wrack: 4, plattform: 2 },
+    names: {
+      turm: ['Skelett des Wolkenkratzers', 'Alter Fernsehturm', 'Bankenturm', 'Glaspalast', 'Stadionruine', 'Kathedralenspitze'],
+      wrack: ['Containerriese', 'Kreuzfahrtwrack', 'Wrack der Leviathan', 'Zerschellter Tanker'],
+      plattform: ['Windpark-Ruine', 'Sturmwarte'],
+    },
+    isles: ['Sturmspitze', 'Donnerfels', 'Trümmerinsel', 'Blitzkrone', 'Brandungsklippe'],
+    core: [],
+    packs: 17,
+    posts: ['Posten Sturmauge', 'Letzte Bastion', 'Sturmleuchte'],
+    pack: (ring, R) => {
+      const v = R();
+      if (v < 0.45) return [{ kind: 'raider', design: ring > 1 ? pick(R, ['panzerkreuzer', 'leviathan', 'dampffregatte'] as ShipKind[]) : pick(R, ['dampffregatte', 'flutbrecher'] as ShipKind[]) }, { kind: 'raider', design: 'fregatte' }];
+      if (v < 0.65) return Array.from({ length: 2 + Math.floor(R() * 2) }, () => ({ kind: 'crab' as FoeType }));
+      if (v < 0.85) return [{ kind: 'worm' }, { kind: 'worm' }, { kind: 'jelly' }];
+      return [{ kind: 'jelly' }, { kind: 'jelly' }, { kind: 'serpent' }];
+    },
+  },
 };
 
 const MARK: Partial<Record<PoiKind, ZoneDef['marks'][number]['kind']>> = {
-  wrack: 'wreck', turm: 'tower', riff: 'coral', schlot: 'vent', kristall: 'crystal', plattform: 'platform',
+  wrack: 'wreck', turm: 'tower', riff: 'coral', schlot: 'vent', kristall: 'crystal', plattform: 'platform', eisberg: 'ice',
 };
 const CORE_NAMES: Partial<Record<ZoneDef['marks'][number]['kind'], { kind: PoiKind; names: string[] }>> = {
   coral: { kind: 'riff', names: ['Lichtriff', 'Fächerkorallen', 'Tiefenblüte', 'Quallengarten', 'Glimmerbank', 'Seeanemonen'] },
@@ -121,6 +189,19 @@ const CORE_NAMES: Partial<Record<ZoneDef['marks'][number]['kind'], { kind: PoiKi
   tower: { kind: 'turm', names: ['Kühlturm', 'Alter Silo', 'Fabrikschlot'] },
   vent: { kind: 'schlot', names: ['Grosser Schlot', 'Rauchender Berg', 'Funkenkrater', 'Kleiner Schlot'] },
   crystal: { kind: 'kristall', names: ['Schwefelnadeln', 'Goldzacken', 'Kristallbank', 'Gelber Dorn'] },
+  ice: { kind: 'eisberg', names: ['Treibeisfeld', 'Kleiner Eisberg', 'Schollenkranz', 'Eisnadel', 'Frostbank'] },
+};
+
+const CORE_OVERRIDE: Record<string, Partial<typeof CORE_NAMES>> = {
+  eis: { crystal: { kind: 'kristall', names: ['Raureifzacken', 'Eiskristallfeld'] }, wreck: { kind: 'wrack', names: ['Eingeschlossener Kutter'] } },
+  abgrund: {
+    crystal: { kind: 'kristall', names: ['Amethystnadeln', 'Leuchtquarz', 'Violetter Dorn'] }, coral: { kind: 'riff', names: ['Tiefseegarten', 'Röhrenwurmfeld', 'Laternenkorallen'] },
+    vent: { kind: 'schlot', names: ['Grosser Raucher', 'Kleiner Raucher'] }, wreck: { kind: 'wrack', names: ['Wrack der Tiefsee-Arche'] },
+  },
+  mahlstrom: {
+    tower: { kind: 'turm', names: ['Sendemast', 'Hotelturm', 'Rathausturm', 'Börsenturm'] }, wreck: { kind: 'wrack', names: ['Fährwrack', 'Kieloben-Frachter'] },
+    crystal: { kind: 'kristall', names: ['Blitzglas'] },
+  },
 };
 
 /** Ring eines Ortes: 0 = Kern, 1 = mittlere Gewässer, 2 = ferne Gewässer */
@@ -197,7 +278,7 @@ export function expandZone(zn: ZoneDef) {
   // Kern: vorhandene Sehenswürdigkeiten bekommen Namen
   const coreCount: Record<string, number> = {};
   for (const m of zn.marks) {
-    const cn = CORE_NAMES[m.kind];
+    const cn = CORE_OVERRIDE[zn.id]?.[m.kind] ?? CORE_NAMES[m.kind];
     if (!cn) continue;
     const i = coreCount[m.kind] = (coreCount[m.kind] ?? -1) + 1;
     if (i >= cn.names.length) continue;
@@ -223,6 +304,19 @@ export function expandZone(zn: ZoneDef) {
       pois.push({ id: `${zn.id}-${kind}${i}`, name: names[i] ?? `${kind} ${i + 1}`, kind, x: Math.round(p.x), z: Math.round(p.z) });
     }
   }
+  // --- Aussenposten: kleine sichere Liegeplätze weit draussen (eigener Zufall, damit der Rest gleich bleibt)
+  const RP = rng(th.seed + 55);
+  const posts: { x: number; z: number; r: number; name: string }[] = [];
+  const marksAt = zn.marks.map((m) => ({ x: m.x, z: m.z }));
+  for (let t = 0; t < 4000 && posts.length < th.posts.length; t++) {
+    const x = (RP() * 2 - 1) * (lim - 60), z = (RP() * 2 - 1) * (lim - 60);
+    if (ringOf(x, z) === 0 || landGap(x, z) < 48) continue;
+    if (Math.hypot(x - zn.safe.x, z - zn.safe.z) < 520 || posts.some((o) => Math.hypot(o.x - x, o.z - z) < 520)) continue;
+    if ([...used, ...marksAt].some((u) => Math.hypot(u.x - x, u.z - z) < 90)) continue;
+    posts.push({ x: Math.round(x), z: Math.round(z), r: 32, name: th.posts[posts.length] });
+  }
+  zn.outposts = posts;
+
   // die grössten Aussen-Inseln tragen Namen
   [...outer].sort((a, b) => b.r - a.r).slice(0, th.isles.length).forEach((o, i) =>
     pois.push({ id: `${zn.id}-insel${i}`, name: th.isles[i], kind: 'insel', x: Math.round(o.x), z: Math.round(o.z) }));
@@ -230,7 +324,8 @@ export function expandZone(zn: ZoneDef) {
 
   // --- Gegner-Reviere: Rudel von 1–4 Gegnern, oft bei einem Ort
   const guard = pois.filter((p) => p.kind !== 'insel' && ringOf(p.x, p.z) > 0);
-  const dens: { x: number; z: number }[] = [];
+  // Gegner bleiben den Aussenposten fern
+  const dens: { x: number; z: number }[] = posts.map((o) => ({ x: o.x, z: o.z }));
   const serpCap = zn.foes.filter((f) => f.kind === 'serpent').length + 2;
   for (let k = 0; k < th.packs; k++) {
     const g = guard.length && R() < 0.45 ? guard[Math.floor(R() * guard.length)] : null;
@@ -244,4 +339,5 @@ export function expandZone(zn: ZoneDef) {
       zn.foes.push({ kind: m.kind, x: c.x + Math.cos(a) * d, z: c.z + Math.sin(a) * d, design: m.design });
     }
   }
+  posts.forEach((o, i) => zn.pois.push({ id: `${zn.id}-posten${i}`, name: o.name, kind: 'posten', x: o.x, z: o.z }));
 }

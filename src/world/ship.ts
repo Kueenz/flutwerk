@@ -35,7 +35,9 @@ export interface ShipDesign {
   glow?: string;
   /** Name am Heck (Geisterschiffe) */
   title?: string;
-  chimney: 'small' | 'big' | null;
+  chimney: 'small' | 'big' | 'funnels' | null;
+  /** Dampfschiffe: grosse Schlote (lokal z, Radius, Höhe über der Kajüte); band = Farbring */
+  funnels?: { z: number; r: number; h: number }[];
   barrels: [number, number][]; crates: [number, number][]; coils: [number, number][];
 }
 
@@ -175,6 +177,49 @@ export const DESIGNS: Record<ShipKey, ShipDesign> = {
     jibs: [{ y: 9.8, z: 5.0, c: 0.6 }, { y: 10.8, z: 5.0, c: 1 }], bowsprit: 3.0, cannons: [-3.2, -1.0, 1.2, 3.4], hatch: 3.0, chimney: 'big',
     barrels: [[1.8, -1.6], [-1.8, -1.4], [1.7, -2.4]], crates: [[1.7, 2.4], [-1.7, 2.6]], coils: [[-1.4, 6.2], [1.3, -0.3], [-1.4, -0.1]],
   },
+  dampffregatte: {
+    shape: { L: 22, B: 6.4, keel: -1.9, sheerMid: 1.35 }, deckY: 0.9, kind: 'iron', ports: true,
+    cabin: { z: -7.6, w: 4.6, h: 2.4, d: 4.4 },
+    masts: [
+      { z: -2.8, h: 14.0, r: 0.24, nest: 11.6, square: [{ yTop: 6.2, wTop: 6.6, yBot: 3.0, wBot: 7.2, emblem: true }, { yTop: 10.2, wTop: 5.2, yBot: 6.6, wBot: 6.2 }] },
+      { z: 6.4, h: 12.0, r: 0.2, nest: 10.0, square: [{ yTop: 5.6, wTop: 5.4, yBot: 2.8, wBot: 6.0 }, { yTop: 9.2, wTop: 4.2, yBot: 6.0, wBot: 5.0 }] },
+    ], flagMast: 0,
+    jibs: [{ y: 10.4, z: 6.6, c: 0.6 }, { y: 11.4, z: 6.6, c: 1 }], bowsprit: 3.6, cannons: [-6.2, -3.8, -1.4, 1.0, 3.4, 5.8], hatch: 3.4,
+    chimney: 'funnels', funnels: [{ z: 1.4, r: 0.85, h: 5.2 }],
+    barrels: [[2.2, -3.0], [-2.2, -2.8], [2.1, 8.2]], crates: [[2.0, -1.2], [-2.0, -1.0]], coils: [[-1.8, 8.4], [1.8, 4.6], [-1.9, 4.4]],
+  },
+  panzerkreuzer: {
+    shape: { L: 27, B: 7.4, keel: -2.2, sheerMid: 1.5 }, deckY: 1.05, kind: 'iron', ports: true, ram: true,
+    cabin: { z: -8.8, w: 5.4, h: 3.2, d: 5.2 },
+    masts: [
+      { z: 4.8, h: 15.0, r: 0.26, nest: 12.6, square: [{ yTop: 7.4, wTop: 6.4, yBot: 3.8, wBot: 7.0, emblem: true }, { yTop: 11.6, wTop: 4.8, yBot: 8.0, wBot: 5.8 }] },
+    ], flagMast: 0,
+    jibs: [{ y: 12.2, z: 5.0, c: 1 }], bowsprit: 2.0, cannons: [-9.6, -6.4, -3.2, 0, 3.2, 6.4, 9.6], hatch: 8.6,
+    chimney: 'funnels', funnels: [{ z: -3.8, r: 1.0, h: 6.2 }, { z: -0.4, r: 1.0, h: 6.2 }],
+    barrels: [[2.6, -4.0], [-2.6, -3.8], [2.5, 10.2]], crates: [[2.4, 1.6], [-2.4, 1.8]], coils: [[-2.2, 10.6], [2.2, 7.2], [-2.3, 7.0]],
+  },
+  leviathan: {
+    shape: { L: 33, B: 8.6, keel: -2.6, sheerMid: 1.7 }, deckY: 1.2, kind: 'iron', ports: true, ram: true,
+    cabin: { z: -11.2, w: 6.2, h: 3.8, d: 6.0 },
+    masts: [
+      { z: 9.6, h: 16.0, r: 0.28, nest: 13.4, square: [{ yTop: 7.8, wTop: 7.0, yBot: 4.0, wBot: 7.8, emblem: true }, { yTop: 12.4, wTop: 5.4, yBot: 8.4, wBot: 6.4 }] },
+      { z: -6.4, h: 13.0, r: 0.24, gaff: { yTop: 11.0, yBot: 3.6, len: 4.6, slope: 0.8 } },
+    ], flagMast: 0,
+    jibs: [{ y: 13.0, z: 9.8, c: 1 }], bowsprit: 2.4, cannons: [-11.9, -8.5, -5.1, -1.7, 1.7, 5.1, 8.5, 11.9], hatch: 13.0,
+    chimney: 'funnels', funnels: [{ z: -2.8, r: 1.1, h: 7.0 }, { z: 0.8, r: 1.1, h: 7.0 }, { z: 4.4, r: 1.1, h: 7.0 }],
+    barrels: [[3.0, -5.0], [-3.0, -4.8], [3.0, 13.6]], crates: [[2.9, 7.0], [-2.9, 7.2]], coils: [[-2.6, 13.8], [2.6, -1.6], [-2.7, -1.8]],
+  },
+  glimmertitan: {
+    shape: { L: 40, B: 10, keel: -3.0, sheerMid: 2.0 }, deckY: 1.4, kind: 'iron', ports: true, ram: true, glow: '#7fe8ff', title: 'GLIMMER-TITAN',
+    cabin: { z: -13.6, w: 7.2, h: 4.4, d: 7.0 },
+    masts: [
+      { z: 12.0, h: 19.0, r: 0.32, nest: 16.0, square: [{ yTop: 8.6, wTop: 8.4, yBot: 4.4, wBot: 9.2, emblem: true }, { yTop: 14.0, wTop: 6.4, yBot: 9.2, wBot: 7.6 }, { yTop: 18.2, wTop: 4.4, yBot: 14.6, wBot: 5.6 }] },
+      { z: -7.6, h: 16.0, r: 0.28, nest: 13.6, square: [{ yTop: 8.0, wTop: 7.0, yBot: 4.2, wBot: 7.8 }, { yTop: 12.8, wTop: 5.4, yBot: 8.6, wBot: 6.4 }] },
+    ], flagMast: 0,
+    jibs: [{ y: 15.0, z: 12.2, c: 0.6 }, { y: 16.6, z: 12.2, c: 1 }], bowsprit: 4.0, cannons: [-15.3, -11.9, -8.5, -5.1, -1.7, 1.7, 5.1, 8.5, 11.9, 15.3], hatch: 16.4,
+    chimney: 'funnels', funnels: [{ z: -3.4, r: 1.3, h: 8.4 }, { z: 0.8, r: 1.3, h: 8.4 }, { z: 5.0, r: 1.3, h: 8.4 }],
+    barrels: [[3.6, -6.0], [-3.6, -5.8], [3.5, 16.6]], crates: [[3.4, 8.6], [-3.4, 8.8], [-3.3, 17.0]], coils: [[-3.0, 17.4], [3.0, -2.0], [-3.1, -2.2]],
+  },
 };
 
 // Kanonen-Positionen des Standardschiffs (für Gegner ohne eigenen Bauplan)
@@ -216,6 +261,8 @@ export class Ship {
   private glowMat: THREE.MeshStandardMaterial | null = null;
   private smokeT = 0; private sprayT = 0;
   chimney: THREE.Vector3 | null = null;
+  private funnelTops: THREE.Vector3[] = [];
+  private funnelI = 0;
   lanternPos = new THREE.Vector3();
   designKey: ShipKey;
   design: ShipDesign;
@@ -375,6 +422,18 @@ export class Ship {
         for (const sgn of [-1, 1]) parts.push(box(0.06, 0.12, C.d * 0.8, '#1a1d20', { x: sgn * (C.w / 2 + 0.01), y: cabTop - 0.35, z: C.z }, 0));
         parts.push(box(C.w + 0.06, 0.1, C.d + 0.06, '#8a9198', { y: DY + 0.25, z: C.z }, 0));
       }
+      if (D.chimney === 'funnels') {
+        // Dampfschiff: Fensterreihe an der Kajüte und eine verglaste Brücke obenauf
+        const n = Math.max(3, Math.round(C.d / 1.3));
+        for (const sgn of [-1, 1]) for (let k = 0; k < n; k++) {
+          parts.push(box(0.05, 0.42, 0.5, '#f4d68a', { x: sgn * (C.w / 2 + 0.02), y: DY + C.h * 0.55, z: C.z - C.d / 2 + (k + 0.5) * (C.d / n) }, 0));
+        }
+        const bw = C.w * 0.62, bh = C.h * 0.42, bd = C.d * 0.42, bz = C.z - C.d * 0.18, by = cabTop + 0.18 + bh / 2;
+        parts.push(box(bw, bh, bd, wall, { y: by, z: bz }, 0.03));
+        parts.push(box(bw + 0.4, 0.16, bd + 0.4, roof, { y: by + bh / 2 + 0.08, z: bz }, 0.04));
+        parts.push(box(bw * 0.86, bh * 0.42, 0.05, '#9fe4ff', { y: by + bh * 0.08, z: bz + bd / 2 + 0.03 }, 0));
+        for (const sgn of [-1, 1]) parts.push(box(0.05, bh * 0.42, bd * 0.8, '#9fe4ff', { x: sgn * (bw / 2 + 0.03), y: by + bh * 0.08, z: bz }, 0));
+      }
       // Steuerrad auf dem Kajütendach
       const wz = C.z + C.d / 2 - 0.6, wy = cabTop + 0.8;
       const wheel = paint(new THREE.TorusGeometry(0.42, 0.05, 5, 14), wood, 0);
@@ -400,11 +459,22 @@ export class Ship {
     }
     // Kamin
     this.chimney = null;
+    this.funnelTops = [];
     if (D.chimney === 'small') {
       const cx = 0.75, cz = C.z + 0.6;
       parts.push(cyl(0.16, 0.18, 1.2, 8, '#8b4a2b', { x: cx, y: cabTop + 0.6, z: cz }));
       parts.push(cyl(0.24, 0.2, 0.18, 8, ironC, { x: cx, y: cabTop + 1.25, z: cz }));
       this.chimney = new THREE.Vector3(cx, cabTop + 1.05, cz);
+    } else if (D.chimney === 'funnels') {
+      // Dampfschlote: schwarz mit Farbring, oben ein dunkler Rand – je Schlot eine eigene Rauchsäule
+      for (const f of D.funnels ?? []) {
+        const base = DY + 0.4;
+        parts.push(cyl(f.r * 0.92, f.r, f.h, 14, '#2a2e33', { y: base + f.h / 2, z: f.z }));
+        parts.push(cyl(f.r * 0.95, f.r * 0.95, f.h * 0.14, 14, D.glow ? '#3fd8e8' : '#2e8b88', { y: base + f.h * 0.72, z: f.z }));
+        parts.push(cyl(f.r * 1.06, f.r * 0.92, f.h * 0.07, 14, '#14171a', { y: base + f.h, z: f.z }));
+        this.funnelTops.push(new THREE.Vector3(0, base + f.h + 0.2, f.z));
+      }
+      this.chimney = this.funnelTops[0] ?? null;
     } else if (D.chimney === 'big') {
       const cz = C.z + 0.4;
       parts.push(cyl(0.48, 0.52, 3.2, 12, '#3a3f45', { y: cabTop + 1.6, z: cz }));
@@ -819,10 +889,12 @@ export class Ship {
 
     // Rauch aus dem Kamin (Geisterschiff: türkiser Dunst)
     this.smokeT += dt;
-    const big = this.design.chimney === 'big', ghost = this.design.kind === 'ghost';
-    if (this.smokeT > (big ? 0.035 : ghost ? 0.12 : 0.05) && (this.chimney || ghost)) {
+    const big = this.design.chimney === 'big' || this.design.chimney === 'funnels', ghost = this.design.kind === 'ghost';
+    const nf = this.funnelTops.length;
+    if (this.smokeT > (nf ? 0.05 / nf : big ? 0.035 : ghost ? 0.12 : 0.05) && (this.chimney || ghost)) {
       this.smokeT = 0;
-      const wp = this.chimney ? this.body.localToWorld(this.chimney.clone()) : this.body.localToWorld(new THREE.Vector3((Math.random() - 0.5) * S.B, 0.6, (Math.random() - 0.5) * S.L));
+      const top = nf ? this.funnelTops[this.funnelI++ % nf] : this.chimney;
+      const wp = top ? this.body.localToWorld(top.clone()) : this.body.localToWorld(new THREE.Vector3((Math.random() - 0.5) * S.B, 0.6, (Math.random() - 0.5) * S.L));
       const inh = this.speed * 0.55;
       if (ghost) {
         smoke.emit({ x: wp.x, y: wp.y, z: wp.z, vx: Math.sin(this.heading) * inh * 0.5, vy: 0.5, vz: Math.cos(this.heading) * inh * 0.5, drag: 0.8,

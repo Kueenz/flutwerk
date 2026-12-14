@@ -114,9 +114,16 @@ export class Minimap {
       c.setLineDash([]);
       dot(zn.safe.x, zn.safe.z, 3.2, '#3b2c1e');
     }
+    // Aussenposten: kleine sichere Liegeplätze
+    for (const o of zn.outposts) {
+      c.setLineDash([4, 4]); c.strokeStyle = 'rgba(184,255,212,0.8)'; c.lineWidth = 1.5;
+      c.beginPath(); c.arc((o.x - shipX) * scale, (o.z - shipZ) * scale, Math.max(3, o.r * scale), 0, Math.PI * 2); c.stroke();
+      c.setLineDash([]);
+      dot(o.x, o.z, 2.6, '#1f7a52');
+    }
     // benannte Orte: kleine Rauten
     for (const p of zn.pois) {
-      if (Math.abs(p.x - shipX) > VIEW * 0.75 || Math.abs(p.z - shipZ) > VIEW * 0.75 || p.kind === 'insel' || p.kind === 'hafen') continue;
+      if (Math.abs(p.x - shipX) > VIEW * 0.75 || Math.abs(p.z - shipZ) > VIEW * 0.75 || p.kind === 'insel' || p.kind === 'hafen' || p.kind === 'posten') continue;
       c.save(); c.translate((p.x - shipX) * scale, (p.z - shipZ) * scale); c.rotate(Math.PI / 4);
       c.fillStyle = 'rgba(30,20,10,0.7)'; c.fillRect(-3.6, -3.6, 7.2, 7.2);
       c.fillStyle = '#f4e3b8'; c.fillRect(-2.4, -2.4, 4.8, 4.8);

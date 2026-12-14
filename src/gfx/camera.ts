@@ -13,6 +13,9 @@ export class CameraRig {
   readonly minDist = 42;
   readonly maxDist = 150;
   zoomSpeed = 6;
+  /** grosse Schiffe: Kamera rückt mit (Faktor auf den Abstand) */
+  size = 1;
+  get viewDist() { return this.dist * this.size; }
   private shakeAmt = 0;
   shake(a: number) { this.shakeAmt = Math.min(1.2, this.shakeAmt + a); }
 
@@ -33,8 +36,9 @@ export class CameraRig {
     this.target.lerp(follow, k);
     this.dist = lerp(this.dist, this.distGoal, 1 - Math.exp(-dt * this.zoomSpeed));
     this.yaw = lerp(this.yaw, this.yawGoal, snap ? 1 : 1 - Math.exp(-dt * 6));
-    const pitch = this.pitch + (this.dist - 78) * 0.0016;
-    const off = new THREE.Vector3(Math.sin(this.yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(this.yaw) * Math.cos(pitch)).multiplyScalar(this.dist);
+    const d = this.viewDist;
+    const pitch = this.pitch + (d - 78) * 0.0016;
+    const off = new THREE.Vector3(Math.sin(this.yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(this.yaw) * Math.cos(pitch)).multiplyScalar(d);
     this.camera.position.copy(this.target).add(off);
     this.camera.lookAt(this.target.x, this.target.y + 1, this.target.z);
     // Wackeln bei Treffern und Kanonenschüssen

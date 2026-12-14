@@ -1,5 +1,6 @@
 // Koop-Test (Meilenstein 3b): zwei Spieler jagen gemeinsam einen Gegner der Server-Welt.
 // Prüft: gleicher Gegner an gleicher Stelle, Treffer beider Spieler, Beute für beide, Uhr synchron. Vorher: npm run server
+// Hochstufen-Meere: ZONE=mahlstrom KIND=raider DEMO='end&lvl=32'
 const { chromium } = require('playwright');
 const BASE = process.env.BASE || 'http://localhost:2567/';
 const ZONE = process.env.ZONE || 'bucht', KIND = process.env.KIND || 'jelly';
@@ -14,8 +15,8 @@ async function main() {
     await page.waitForFunction(() => window.__fw && window.__fw.ready, null, { timeout: 120000 });
     return page;
   };
-  const A = await open('Anna', 'demo=1&ship=' + (process.env.SHIP_A || 'fregatte') + '&x=0&z=0');
-  const B = await open('Bruno', 'demo=1&ship=schoner&x=10&z=0');
+  const A = await open('Anna', 'demo=' + (process.env.DEMO || '1') + (process.env.DEMO ? '' : '&ship=' + (process.env.SHIP_A || 'fregatte')) + '&x=0&z=0');
+  const B = await open('Bruno', 'demo=' + (process.env.DEMO || '1') + (process.env.DEMO ? '' : '&ship=schoner') + '&x=10&z=0');
   // warten, bis beide die Server-Gegner haben
   for (let i = 0; i < 40; i++) {
     const n = await Promise.all([A, B].map((p) => p.evaluate(() => window.__fw.combat.enemies.filter((e) => e.puppet).length)));

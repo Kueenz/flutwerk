@@ -114,12 +114,15 @@ const TEMPLATES: Tpl[] = [
 ];
 
 // ---------------------------------------------------------------- Raster-Aufträge (Seekarte)
-const SEARCHABLE = new Set(['wrack', 'turm', 'plattform', 'riff', 'kristall', 'schlot', 'ruinen']);
+const SEARCHABLE = new Set(['wrack', 'turm', 'plattform', 'riff', 'kristall', 'schlot', 'ruinen', 'eisberg']);
 const MEASURE: Record<string, { what: string; why: string; res: Partial<Record<ResKey, number>> }> = {
   bucht: { what: 'den Salzgehalt', why: 'Prof. Q will wissen, wie viel Meersalz die Flut zurückgelassen hat.', res: { salz: 4 } },
   leucht: { what: 'die Dichte der Leuchtalgen', why: 'Die Algen leuchten durch Biolumineszenz – Prof. Q sucht die Stelle mit den meisten.', res: { algen: 4, perlmutt: 1 } },
   rost: { what: 'den Eisengehalt', why: 'Rostbraunes Wasser heisst gelöstes Eisen(III). Prof. Q will den Gehalt messen.', res: { schrott: 3, kupfer: 1 } },
   schwefel: { what: 'den pH-Wert', why: 'Im Schwefelgraben ist das Wasser sauer. Wie sauer genau? Prof. Q braucht Messwerte.', res: { schwefel: 4, salpeter: 1 } },
+  eis: { what: 'den Gefrierpunkt', why: 'Salzwasser gefriert erst bei etwa −1,9 °C – gelöste Ionen stören das Eisgitter. Prof. Q will wissen, wie salzig das Eismeer ist.', res: { salz: 6, kryolith: 1 } },
+  abgrund: { what: 'den Druck', why: 'Alle 10 m Wassertiefe kommt 1 bar dazu. Prof. Q lässt ein Messgerät in den Graben hinab.', res: { schrott: 6, mangan: 1 } },
+  mahlstrom: { what: 'die Leitfähigkeit', why: 'Blitze schlagen ins Meer – Salzwasser leitet Strom über seine Ionen. Prof. Q misst, wie gut.', res: { kupfer: 4, neodym: 1 } },
 };
 const zoneScale = (zn: ZoneDef, x: number, z: number) => zn.tier.reward * (1 + 0.4 * ringOf(x, z));
 /** eine Stelle im Wasser (Gegner-Reviere liegen immer im tiefen Wasser), möglichst ausserhalb des Kerns */

@@ -80,5 +80,5 @@ export const bounty = (level: number) => ({ gold: 80 + level * 25, xp: 60 + leve
 export type FoeKind = 'jelly' | 'serpent' | 'raider' | 'crab' | 'worm' | 'kraken';
 export const FOE_CODE: Record<FoeKind, number> = { jelly: 0, serpent: 1, raider: 2, crab: 3, worm: 4, kraken: 5 };
 export const FOE_KIND: FoeKind[] = ['jelly', 'serpent', 'raider', 'crab', 'worm', 'kraken'];
-export const DESIGN_LIST: ShipKind[] = ['floss', 'kutter', 'schoner', 'fregatte', 'panzerbarke', 'irrlicht', 'sturmvogel', 'flutbrecher', 'glimmerklipper', 'nebelgaleone', 'nebelkaiserin', 'schillerschoner', 'kalmarjaeger'];
+export const DESIGN_LIST: ShipKind[] = ['floss', 'kutter', 'schoner', 'fregatte', 'panzerbarke', 'irrlicht', 'sturmvogel', 'flutbrecher', 'glimmerklipper', 'nebelgaleone', 'nebelkaiserin', 'schillerschoner', 'kalmarjaeger', 'dampffregatte', 'panzerkreuzer', 'leviathan', 'glimmertitan'];
 export const FoeFlag = { alive: 1, elite: 2, ghost: 4, boss: 8, warn: 16, lunge: 32, burn: 64, escort: 128, starboard: 256, shiny: 512, legend: 1024, galleon: 2048 } as const;

@@ -11,7 +11,7 @@ import { flatMat } from '../gfx/materials';
 import { merge, paint, place, ico } from '../gfx/geo';
 import { clamp } from '../config';
 import { besidePoint } from '../shared/rules';
-import { Rank, RANK_MOD, rankName, LEGENDS, SHINY_TINT } from '../shared/collect';
+import { Rank, RANK_MOD, rankName, LEGENDS, SHINY_TINT, skinOf } from '../shared/collect';
 import { zone } from '../world/zones';
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -145,6 +145,14 @@ export abstract class Enemy implements Unit {
   netRevive(x: number, z: number, h: number) { this.revive(); this.x = x; this.z = z; this.heading = h; }
   /** Grundwerte merken (einmal nach dem Aufbau) */
   protected remember() { this.base = { hp: this.maxHp, xp: this.xp, gold: [...this.gold] as [number, number], level: this.level, name: this.name }; }
+  /** Abart des Seegebiets (Frostqualle, Tiefseeassel …): Name und Färbung – vor setRank aufrufen */
+  applySkin(zoneId: string) {
+    const sk = skinOf(zoneId, this.kind);
+    if (!sk) return;
+    this.name = sk.name; this.base.name = sk.name;
+    const tm = this.tintMat;
+    if (tm && !this.baseColor) tm.color.multiply(new THREE.Color(sk.tint));
+  }
   /** Elite an- oder abschalten: mehr Leben, mehr Schaden, mehr Beute */
   setElite(on: boolean) { this.setRank(on ? 'elite' : 'normal'); }
   /** Seltenheit setzen: Werte, Name, Grösse und Farbe */

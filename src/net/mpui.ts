@@ -159,7 +159,7 @@ export class MpUi {
     if (act === 'acc-out') { a.logout(); this.onAccount?.(); this.render(); return; }
     if (act === 'acc-save') { this.beforePush?.(); await a.push(); this.render(); return; }
     if (act === 'acc-force') { this.beforePush?.(); a.conflict = null; await a.push(true); this.render(); return; }
-    if (act === 'acc-pullc') { const r = await a.pull(); if (r?.save) this.onApply?.(r.save, r.savedAt); return; }
+    if (act === 'acc-pullc') { const r = await a.pull(15000); if (r?.save) this.onApply?.(r.save, r.savedAt); return; }
     if (act === 'acc-server' && this.choice) { const c = this.choice; this.choice = null; this.onApply?.(c.save, c.savedAt); return; }
     if (act === 'acc-local' && this.choice) { this.choice = null; this.beforePush?.(); await a.push(true); this.onAccount?.(); this.render(); return; }
     if (act !== 'acc-go' || this.accBusy) return;

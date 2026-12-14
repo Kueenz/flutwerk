@@ -3,11 +3,12 @@ import type { Riddle } from './riddles';
 import type { Quest } from './quests';
 // Alle Kampfwerte werden hier aus dem Fortschritt abgeleitet (computeStats).
 
-export type ResKey = 'schwefel' | 'kalk' | 'salz' | 'schrott' | 'algen' | 'perlmutt' | 'kupfer' | 'salpeter';
+export type ResKey = 'schwefel' | 'kalk' | 'salz' | 'schrott' | 'algen' | 'perlmutt' | 'kupfer' | 'salpeter' | 'kryolith' | 'mangan' | 'neodym';
 export type AmmoKey = 'iron' | 'fire' | 'acid' | 'lime' | 'frost' | 'chain';
 export type BombKey = 'splitter' | 'thermit' | 'natrium' | 'phosphor';
 export type UpKey = 'hull' | 'armor' | 'sails' | 'pumps' | 'salvage' | 'cannons' | 'reload' | 'range' | 'powder' | 'harpoonDmg' | 'harpoonHold' | 'harpoonCd';
-export type ShipKey = 'floss' | 'kutter' | 'schoner' | 'fregatte' | 'panzerbarke' | 'sturmvogel' | 'flutbrecher' | 'glimmerklipper' | 'irrlicht' | 'nebelgaleone' | 'nebelkaiserin' | 'schillerschoner' | 'kalmarjaeger';
+export type ShipKey = 'floss' | 'kutter' | 'schoner' | 'fregatte' | 'panzerbarke' | 'sturmvogel' | 'flutbrecher' | 'glimmerklipper' | 'irrlicht' | 'nebelgaleone' | 'nebelkaiserin' | 'schillerschoner' | 'kalmarjaeger'
+  | 'dampffregatte' | 'panzerkreuzer' | 'leviathan' | 'glimmertitan';
 export type EnemyKind = 'jelly' | 'serpent' | 'raider' | 'crab' | 'worm' | 'kraken';
 export type Cost = Partial<Record<ResKey | 'gold' | 'glimmer', number>>;
 
@@ -20,9 +21,12 @@ export const RES: Record<ResKey, { name: string; desc: string; from: string }> =
   perlmutt: { name: 'Perlmutt', desc: 'Schimmernde Schalenstücke. Hart, leicht und bricht kaum – ideal für Tuch, Visier und Seil.', from: 'Leuchtalgen-Meer (jeder Sieg dort)' },
   kupfer: { name: 'Kupferblech', desc: 'Grün angelaufene Platten aus versunkenen Wracks. Rostet nicht – darum baut die Werft damit.', from: 'Rostsee (jeder Sieg dort)' },
   salpeter: { name: 'Salpeter', desc: 'Weisse Kristallkrusten von den heissen Schloten. Der Kern jedes guten Schwarzpulvers.', from: 'Schwefelgraben (jeder Sieg dort)' },
+  kryolith: { name: 'Kryolith', desc: 'Eisklares Mineral aus dem Eismeer. Ohne es gäbe es kein billiges Aluminium – und keine leichten Rümpfe.', from: 'Eismeer (jeder Sieg dort)' },
+  mangan: { name: 'Manganknollen', desc: 'Schwarze Knollen vom Grund des Abgrunds. Machen Stahl zäh und schlagfest – Panzerplatten für die grossen Schiffe.', from: 'Der Abgrund (jeder Sieg dort)' },
+  neodym: { name: 'Neodym', desc: 'Seltene Erde aus den Trümmern der Megastadt. Daraus entstehen die stärksten Dauermagnete – Herz jedes Elektroantriebs.', from: 'Der Mahlstrom (jeder Sieg dort)' },
 };
 /** Seltene Rohstoffe: nur in einem bestimmten Seegebiet zu finden */
-export const ZONE_RES: Record<string, ResKey> = { leucht: 'perlmutt', rost: 'kupfer', schwefel: 'salpeter' };
+export const ZONE_RES: Record<string, ResKey> = { leucht: 'perlmutt', rost: 'kupfer', schwefel: 'salpeter', eis: 'kryolith', abgrund: 'mangan', mahlstrom: 'neodym' };
 
 export interface AmmoDef {
   name: string; short: string; dmg: number; color: string; desc: string; effect: string;
@@ -72,27 +76,27 @@ export const BOMB_DEFS: Record<BombKey, BombDef> = {
 export const BOMB_ORDER: BombKey[] = ['splitter', 'thermit', 'natrium', 'phosphor'];
 /** Mörser ab dieser Kapitänsstufe */
 export const MORTAR_LEVEL = 3;
-export const bombCd = (p: Progress) => 8 * (p.crew.includes('oskar') ? 0.8 : 1);
+export const bombCd = (p: Progress) => 8 * (p.crew.includes('oskar') ? 0.8 : 1) * (1 - 0.04 * tr(p, 'c5'));
 
-/** Ausbaustufen: 1–5 mit Grundstoffen, 6–10 zusätzlich mit seltenen Rohstoffen aus den fernen Gewässern */
-export interface UpDef { name: string; group: 'werft' | 'waffen'; desc: string; per: string; per2?: string; base: number; res: Cost; rare: ResKey; max: number }
-export const UP_MAX = 10;
+/** Ausbaustufen: 1–5 mit Grundstoffen, 6–10 mit seltenen Rohstoffen, 11–25 mit Kryolith, Mangan und Neodym aus den Hochstufen-Meeren */
+export interface UpDef { name: string; group: 'werft' | 'waffen'; desc: string; per: string; per2?: string; per3?: string; base: number; res: Cost; rare: ResKey; max: number }
+export const UP_MAX = 25;
 export const UPGRADES: Record<UpKey, UpDef> = {
-  hull: { name: 'Rumpfplanken', group: 'werft', desc: 'Dickere Planken, mehr Lebenspunkte.', per: '+12 % Rumpf', base: 120, res: { schrott: 2 }, rare: 'kupfer', max: UP_MAX },
-  armor: { name: 'Panzerplatten', group: 'werft', desc: 'Aufgenietete Bleche schlucken Treffer.', per: '−6 % Schaden', per2: '−3 % Schaden', base: 150, res: { schrott: 3 }, rare: 'kupfer', max: UP_MAX },
-  sails: { name: 'Segeltuch', group: 'werft', desc: 'Leichteres, dichteres Tuch fängt mehr Wind.', per: '+5 % Tempo', per2: '+3 % Tempo', base: 110, res: { glimmer: 2 }, rare: 'perlmutt', max: UP_MAX },
-  pumps: { name: 'Lenzpumpen', group: 'werft', desc: 'Pumpen das Wasser aus dem Rumpf – das Schiff flickt sich auf See langsam selbst.', per: '+0,05 % Rumpf pro Sekunde', base: 180, res: { schrott: 2, salz: 1 }, rare: 'kupfer', max: UP_MAX },
-  salvage: { name: 'Bergungsnetz', group: 'werft', desc: 'Ein feinmaschiges Netz am Heck fischt mehr aus jedem Wrack.', per: '+6 % Gold und Rohstoffe', base: 150, res: { algen: 2 }, rare: 'perlmutt', max: UP_MAX },
-  cannons: { name: 'Kanonenrohre', group: 'waffen', desc: 'Längere Rohre, mehr Druck, mehr Wucht.', per: '+10 % Schaden', base: 140, res: { schrott: 2 }, rare: 'salpeter', max: UP_MAX },
-  reload: { name: 'Lafetten', group: 'waffen', desc: 'Schnellere Ladeläufe an den Geschützen.', per: '−8 % Nachladezeit', per2: '−4 % Nachladezeit', base: 160, res: { glimmer: 2 }, rare: 'kupfer', max: UP_MAX },
-  range: { name: 'Richtvisier', group: 'waffen', desc: 'Messingvisier für weite Schüsse.', per: '+3 m Reichweite', per2: '+2 m Reichweite', base: 120, res: { glimmer: 1, salz: 1 }, rare: 'perlmutt', max: UP_MAX },
-  powder: { name: 'Pulvermischung', group: 'waffen', desc: 'Feiner gekörntes Schwarzpulver brennt gleichmässiger ab – mehr Volltreffer.', per: '+2 % Volltreffer-Chance', base: 200, res: { schwefel: 2 }, rare: 'salpeter', max: UP_MAX },
-  harpoonDmg: { name: 'Harpunenspitze', group: 'waffen', desc: 'Widerhaken aus gehärtetem Stahl.', per: '+20 % Harpunenschaden', base: 100, res: { schrott: 1, kalk: 1 }, rare: 'kupfer', max: UP_MAX },
-  harpoonHold: { name: 'Stahlseil', group: 'waffen', desc: 'Stärkeres Seil hält Beute länger fest.', per: '+0,6 s Haltezeit', per2: '+0,3 s Haltezeit', base: 100, res: { algen: 1 }, rare: 'perlmutt', max: UP_MAX },
-  harpoonCd: { name: 'Federwinde', group: 'waffen', desc: 'Schnelleres Nachladen der Harpune.', per: '−0,7 s Abklingzeit', per2: '−0,2 s Abklingzeit', base: 120, res: { schrott: 1 }, rare: 'salpeter', max: UP_MAX },
+  hull: { name: 'Rumpfplanken', group: 'werft', desc: 'Dickere Planken, mehr Lebenspunkte.', per: '+12 % Rumpf', per3: '×1,08 Rumpf', base: 120, res: { schrott: 2 }, rare: 'kupfer', max: UP_MAX },
+  armor: { name: 'Panzerplatten', group: 'werft', desc: 'Aufgenietete Bleche schlucken Treffer.', per: '−6 % Schaden', per2: '−3 % Schaden', per3: '+3 % Rumpf (Panzerung am Anschlag)', base: 150, res: { schrott: 3 }, rare: 'kupfer', max: UP_MAX },
+  sails: { name: 'Segeltuch', group: 'werft', desc: 'Leichteres, dichteres Tuch fängt mehr Wind.', per: '+5 % Tempo', per2: '+3 % Tempo', per3: '+1,2 % Tempo', base: 110, res: { glimmer: 2 }, rare: 'perlmutt', max: UP_MAX },
+  pumps: { name: 'Lenzpumpen', group: 'werft', desc: 'Pumpen das Wasser aus dem Rumpf – das Schiff flickt sich auf See langsam selbst.', per: '+0,05 % Rumpf pro Sekunde', per3: '+0,02 % Rumpf pro Sekunde', base: 180, res: { schrott: 2, salz: 1 }, rare: 'kupfer', max: UP_MAX },
+  salvage: { name: 'Bergungsnetz', group: 'werft', desc: 'Ein feinmaschiges Netz am Heck fischt mehr aus jedem Wrack.', per: '+6 % Gold und Rohstoffe', per3: '×1,05 Gold und Rohstoffe', base: 150, res: { algen: 2 }, rare: 'perlmutt', max: UP_MAX },
+  cannons: { name: 'Kanonenrohre', group: 'waffen', desc: 'Längere Rohre, mehr Druck, mehr Wucht.', per: '+10 % Schaden', per3: '×1,07 Schaden', base: 140, res: { schrott: 2 }, rare: 'salpeter', max: UP_MAX },
+  reload: { name: 'Lafetten', group: 'waffen', desc: 'Schnellere Ladeläufe an den Geschützen.', per: '−8 % Nachladezeit', per2: '−4 % Nachladezeit', per3: '−1,5 % Nachladezeit', base: 160, res: { glimmer: 2 }, rare: 'kupfer', max: UP_MAX },
+  range: { name: 'Richtvisier', group: 'waffen', desc: 'Messingvisier für weite Schüsse.', per: '+3 m Reichweite', per2: '+2 m Reichweite', per3: '+0,6 m Reichweite', base: 120, res: { glimmer: 1, salz: 1 }, rare: 'perlmutt', max: UP_MAX },
+  powder: { name: 'Pulvermischung', group: 'waffen', desc: 'Feiner gekörntes Schwarzpulver brennt gleichmässiger ab – mehr Volltreffer.', per: '+2 % Volltreffer-Chance', per3: '+1 % Volltreffer-Chance', base: 200, res: { schwefel: 2 }, rare: 'salpeter', max: UP_MAX },
+  harpoonDmg: { name: 'Harpunenspitze', group: 'waffen', desc: 'Widerhaken aus gehärtetem Stahl.', per: '+20 % Harpunenschaden', per3: '×1,08 Harpunenschaden', base: 100, res: { schrott: 1, kalk: 1 }, rare: 'kupfer', max: UP_MAX },
+  harpoonHold: { name: 'Stahlseil', group: 'waffen', desc: 'Stärkeres Seil hält Beute länger fest.', per: '+0,6 s Haltezeit', per2: '+0,3 s Haltezeit', per3: '+0,05 s Haltezeit', base: 100, res: { algen: 1 }, rare: 'perlmutt', max: UP_MAX },
+  harpoonCd: { name: 'Federwinde', group: 'waffen', desc: 'Schnelleres Nachladen der Harpune.', per: '−0,7 s Abklingzeit', per2: '−0,2 s Abklingzeit', per3: '−0,05 s Abklingzeit', base: 120, res: { schrott: 1 }, rare: 'salpeter', max: UP_MAX },
 };
 /** Kapitänsstufe, ab der eine Ausbaustufe möglich ist (Index = Zielstufe) */
-export const UP_REQ = [0, 1, 1, 1, 1, 1, 6, 8, 10, 12, 14];
+export const UP_REQ = [0, 1, 1, 1, 1, 1, 6, 8, 10, 12, 14, 16, 17, 18, 19, 20, 22, 24, 26, 28, 30, 33, 36, 39, 42, 45];
 
 export interface ShipDef { name: string; role: string; hp: number; speed: number; dmg: number; armor: number; slots: number; cost: Cost; trophies?: Record<string, number>;
   /** Meilenstein: so viele Stück insgesamt gesammelt (werden nicht verbraucht) */
@@ -113,9 +117,17 @@ export const SHIPS: Record<ShipKey, ShipDef> = {
   nebelgaleone: { name: 'Nebelgaleone', role: 'Geistergaleone · Meilenstein', hp: 4400, speed: 18, dmg: 1.7, armor: 0.18, slots: 7, cost: { gold: 18000, glimmer: 80 }, need: { item: 'nebelmarke', n: 100 }, level: 8, scale: 1.35, event: 'Nebelnacht', desc: 'Drei Masten aus Nebel und Mondlicht. Wer hundert Nebelmarken gesammelt hat, dem gehorcht sie.', masts: 3 },
   nebelkaiserin: { name: 'Nebelkaiserin', role: 'Geister-Flaggschiff · Meilenstein', hp: 6800, speed: 18.5, dmg: 2.1, armor: 0.26, slots: 8, cost: { gold: 60000, glimmer: 300 }, need: { item: 'nebelmarke', n: 1000 }, level: 14, scale: 1.7, event: 'Nebelnacht', desc: 'Vier Masten, sieben Geschütze pro Seite, ein Rumpf so lang wie ein Hafenbecken. Nur für Kapitäne mit tausend Nebelmarken.', masts: 4 },
   schillerschoner: { name: 'Schillerschoner', role: 'Regenbogensegler · Album', hp: 2600, speed: 22, dmg: 1.4, armor: 0.1, slots: 6, cost: {}, album: 'schiller', level: 6, scale: 1.1, desc: 'Segel aus schillernden Schuppen. Belohnung für das vollständige Album «Schillernde Wesen».', masts: 2 },
+  dampffregatte: { name: 'Dampffregatte', role: 'Raddampfer · Zeitalter der Dampfkraft', hp: 6000, speed: 23, dmg: 2.2, armor: 0.24, slots: 8, cost: { gold: 90000, kupfer: 40, salpeter: 30, kryolith: 25, glimmer: 220 }, level: 18, scale: 1.5,
+    desc: 'Eine Dampfmaschine im Bauch, sechs Geschütze pro Seite und Segel nur noch zur Reserve. Wasser wird zu Dampf, Dampf schiebt Kolben: Aus Wärme wird Bewegung.', masts: 2 },
+  panzerkreuzer: { name: 'Panzerkreuzer', role: 'Stahlkoloss · Dampfturbinen', hp: 11000, speed: 25, dmg: 3.2, armor: 0.3, slots: 9, cost: { gold: 350000, kryolith: 40, mangan: 30, glimmer: 420 }, level: 24, scale: 1.8,
+    desc: 'Mangan-Stahlplatten, zwei Schlote, sieben Geschütze pro Seite. Turbinen drehen statt Kolben zu stampfen – schneller und ruhiger.', masts: 1 },
+  leviathan: { name: 'Leviathan', role: 'Schlachtschiff · Elektroantrieb', hp: 22000, speed: 27, dmg: 5, armor: 0.36, slots: 10, cost: { gold: 1400000, mangan: 60, neodym: 30, glimmer: 800 }, level: 32, scale: 2.2,
+    desc: 'Neodym-Magnete in den Motoren, drei Schlote, acht Geschütze pro Seite. Wenn der Leviathan kommt, wird der Horizont dunkel.', masts: 2 },
+  glimmertitan: { name: 'Glimmer-Titan', role: 'Flaggschiff der neuen Welt', hp: 45000, speed: 29, dmg: 8, armor: 0.42, slots: 12, cost: { gold: 6000000, kryolith: 100, mangan: 100, neodym: 120, glimmer: 2500 }, trophies: { bosskrone: 10 }, level: 42, scale: 2.6,
+    desc: 'Glimmerkristalle im Reaktor, zehn Geschütze pro Seite, ein Rumpf so lang wie eine Strasse. Das grösste Schiff, das je nach der Flut gebaut wurde.', masts: 2 },
   kalmarjaeger: { name: 'Kalmarjäger', role: 'Walfänger · Event', hp: 3800, speed: 17.5, dmg: 1.6, armor: 0.2, slots: 7, cost: { gold: 20000, kupfer: 20 }, trophies: { kalmartinte: 5 }, level: 10, scale: 1.25, event: 'Tiefenkalmar', desc: 'Eisenbeschlagener Bug, Harpunengeschütze an Deck. Gebaut aus fünf Fässern Kalmartinte.', masts: 3 },
 };
-export const SHIP_ORDER: ShipKey[] = ['floss', 'kutter', 'schoner', 'fregatte', 'panzerbarke', 'sturmvogel', 'flutbrecher', 'glimmerklipper', 'schillerschoner', 'kalmarjaeger', 'irrlicht', 'nebelgaleone', 'nebelkaiserin'];
+export const SHIP_ORDER: ShipKey[] = ['floss', 'kutter', 'schoner', 'fregatte', 'panzerbarke', 'sturmvogel', 'flutbrecher', 'glimmerklipper', 'dampffregatte', 'panzerkreuzer', 'leviathan', 'glimmertitan', 'schillerschoner', 'kalmarjaeger', 'irrlicht', 'nebelgaleone', 'nebelkaiserin'];
 
 export interface SailDef { name: string; top: string; bottom: string; stripe: string; patch: string[]; cost: Cost;
   /** nur als Belohnung (Album-Set) */
@@ -169,21 +181,54 @@ export const CREW: CrewDef[] = [
     unlock: { item: 'kalmartinte', n: 3, text: '3 Kalmartinte gesammelt' } },
 ];
 
-export interface TalentDef { id: string; tree: 'Kanonier' | 'Harpunier' | 'Navigator' | 'Chemiker'; name: string; desc: string }
+export type TalentTree = 'Kanonier' | 'Harpunier' | 'Navigator' | 'Chemiker' | 'Händler';
+/** Talent mit Rängen; Reihe 0–2 und 3 = Schlussstein. Höhere Reihen öffnen sich mit investierten Punkten im selben Baum */
+export interface TalentDef { id: string; tree: TalentTree; row: 0 | 1 | 2 | 3; name: string; max: number; per: string }
+export const TALENT_TREES: TalentTree[] = ['Kanonier', 'Harpunier', 'Navigator', 'Chemiker', 'Händler'];
+/** Punkte im Baum, die eine Reihe braucht */
+export const ROW_NEED = [0, 5, 10, 15];
 export const TALENTS: TalentDef[] = [
-  { id: 'k1', tree: 'Kanonier', name: 'Ruhige Hand', desc: '+5 % Kanonenschaden' },
-  { id: 'k2', tree: 'Kanonier', name: 'Pulverkammer', desc: '−5 % Nachladezeit' },
-  { id: 'k3', tree: 'Kanonier', name: 'Glutnest', desc: 'Brand dauert 2 s länger' },
-  { id: 'h1', tree: 'Harpunier', name: 'Fischerblut', desc: '+15 % Harpunenschaden' },
-  { id: 'h2', tree: 'Harpunier', name: 'Eiserner Griff', desc: '+0,5 s Haltezeit' },
-  { id: 'h3', tree: 'Harpunier', name: 'Schnellwurf', desc: '−0,5 s Abklingzeit' },
-  { id: 'n1', tree: 'Navigator', name: 'Rückenwind', desc: '+4 % Tempo' },
-  { id: 'n2', tree: 'Navigator', name: 'Scharfe Wende', desc: '+10 % Wendigkeit' },
-  { id: 'n3', tree: 'Navigator', name: 'Haken schlagen', desc: 'Gegner streuen 12 % weiter' },
-  { id: 'c1', tree: 'Chemiker', name: 'Saubere Charge', desc: '+1 Kugel pro Herstellung' },
-  { id: 'c2', tree: 'Chemiker', name: 'Gute Notizen', desc: 'Forschung −10 %' },
-  { id: 'c3', tree: 'Chemiker', name: 'Glimmerkunde', desc: '+10 % Glimmer aus Beute' },
+  { id: 'k1', tree: 'Kanonier', row: 0, name: 'Ruhige Hand', max: 5, per: '+3 % Kanonenschaden' },
+  { id: 'k2', tree: 'Kanonier', row: 0, name: 'Pulverkammer', max: 5, per: '−2 % Nachladezeit' },
+  { id: 'k3', tree: 'Kanonier', row: 1, name: 'Glutnest', max: 3, per: 'Brand +1 s' },
+  { id: 'k4', tree: 'Kanonier', row: 1, name: 'Kernschuss', max: 5, per: '+2 % Volltreffer-Chance' },
+  { id: 'k5', tree: 'Kanonier', row: 2, name: 'Doppelladung', max: 5, per: '+4 % Schaden gegen Schiffe' },
+  { id: 'k6', tree: 'Kanonier', row: 3, name: 'Breitseitenmeister', max: 1, per: '+12 % Kanonenschaden, +8 % Volltreffer' },
+  { id: 'h1', tree: 'Harpunier', row: 0, name: 'Fischerblut', max: 5, per: '+8 % Harpunenschaden' },
+  { id: 'h2', tree: 'Harpunier', row: 0, name: 'Eiserner Griff', max: 3, per: '+0,2 s Haltezeit' },
+  { id: 'h3', tree: 'Harpunier', row: 1, name: 'Schnellwurf', max: 3, per: '−0,2 s Abklingzeit' },
+  { id: 'h4', tree: 'Harpunier', row: 1, name: 'Jagdinstinkt', max: 5, per: '+3 % Schaden gegen Seeungeheuer' },
+  { id: 'h5', tree: 'Harpunier', row: 2, name: 'Bestienkenner', max: 5, per: '+4 % Erfahrung' },
+  { id: 'h6', tree: 'Harpunier', row: 3, name: 'Leviathan-Jäger', max: 1, per: '+20 % Schaden gegen Bosse und Legenden' },
+  { id: 'n1', tree: 'Navigator', row: 0, name: 'Rückenwind', max: 5, per: '+2 % Tempo' },
+  { id: 'n2', tree: 'Navigator', row: 0, name: 'Scharfe Wende', max: 3, per: '+4 % Wendigkeit' },
+  { id: 'n3', tree: 'Navigator', row: 1, name: 'Haken schlagen', max: 3, per: 'Gegner streuen 4 % weiter' },
+  { id: 'n4', tree: 'Navigator', row: 1, name: 'Seebeine', max: 5, per: '+3 % Rumpf' },
+  { id: 'n5', tree: 'Navigator', row: 2, name: 'Sturmerprobt', max: 5, per: '−1,5 % erlittener Schaden' },
+  { id: 'n6', tree: 'Navigator', row: 3, name: 'Kaperfahrer', max: 1, per: '+10 % Tempo und +10 % Rumpf' },
+  { id: 'c1', tree: 'Chemiker', row: 0, name: 'Saubere Charge', max: 3, per: '+1 Kugel pro Herstellung' },
+  { id: 'c2', tree: 'Chemiker', row: 0, name: 'Gute Notizen', max: 3, per: 'Forschung −5 %' },
+  { id: 'c3', tree: 'Chemiker', row: 1, name: 'Glimmerkunde', max: 5, per: '+5 % Glimmer aus Beute' },
+  { id: 'c4', tree: 'Chemiker', row: 1, name: 'Sprengchemie', max: 5, per: '+6 % Bombenschaden' },
+  { id: 'c5', tree: 'Chemiker', row: 2, name: 'Reaktionskinetik', max: 5, per: '−4 % Mörser-Ladezeit' },
+  { id: 'c6', tree: 'Chemiker', row: 3, name: 'Meisterchemiker', max: 1, per: '+2 Kugeln und +1 Bombe pro Herstellung, Forschung −20 %' },
+  { id: 't1', tree: 'Händler', row: 0, name: 'Feilschen', max: 5, per: '+4 % Gold' },
+  { id: 't2', tree: 'Händler', row: 0, name: 'Bergungsprofi', max: 5, per: '+4 % Rohstoffe' },
+  { id: 't3', tree: 'Händler', row: 1, name: 'Schatzsucher', max: 3, per: 'Durchsuchen 10 % schneller' },
+  { id: 't4', tree: 'Händler', row: 1, name: 'Glückspilz', max: 5, per: 'Schillernde Wesen 10 % häufiger' },
+  { id: 't5', tree: 'Händler', row: 2, name: 'Lehrmeister', max: 5, per: '+4 % Erfahrung' },
+  { id: 't6', tree: 'Händler', row: 3, name: 'Kapital', max: 1, per: '+15 % Gold, beim Sinken nur halb so viel Gold verloren' },
 ];
+/** Rang eines Talents */
+export const tr = (p: Progress, id: string) => p.tal?.[id] ?? 0;
+/** investierte Punkte (gesamt oder in einem Baum) */
+export const talentSpent = (p: Progress, tree?: TalentTree) => TALENTS.reduce((a, t) => a + (!tree || t.tree === tree ? tr(p, t.id) : 0), 0);
+/** kann dieser Rang gekauft werden? */
+export function talentOpen(p: Progress, t: TalentDef) {
+  return tr(p, t.id) < t.max && talentSpent(p, t.tree) >= ROW_NEED[t.row];
+}
+/** Talente zurücksetzen kostet Gold (nur im Hafen) */
+export const respecCost = (p: Progress) => Math.round(80 * p.level * p.level / 10) * 10;
 
 export interface GuildDef { id: string; name: string; tag: string; focus: string; members: number; cap: number; level: number; bonus: string; desc: string; color: string; color2: string; symbol: Sym; minLevel: number }
 export type Sym = 'anchor' | 'wave' | 'flame' | 'star' | 'gear' | 'harpoons' | 'kraken' | 'compass';
@@ -204,7 +249,10 @@ export interface Progress {
   ships: ShipKey[]; ship: ShipKey;
   sails: string[]; sail: string;
   crew: string[];
+  /** veraltet (alte Talente, werden beim Laden zurückerstattet) */
   talents: string[];
+  /** Talent-Ränge */
+  tal: Record<string, number>;
   guild: string | null;
   /** Gildenauftrag: besiegte Gegner seit Beitritt */
   gq: number;
@@ -238,6 +286,8 @@ export interface Progress {
   pvp: PvpStats;
   /** wann sich der Spielstand zuletzt geändert hat (ms) – entscheidet beim Abgleich mit dem Konto */
   savedAt: number;
+  /** Hinweis: Talente wurden beim Umstieg zurückgesetzt */
+  talentsReset?: boolean;
 }
 export interface PvpStats { ruhm: number; kills: number; deaths: number; best: number; bounty: number; heads: number; revenges: number; wrecks: number; chests: number }
 export const newPvp = (): PvpStats => ({ ruhm: 0, kills: 0, deaths: 0, best: 0, bounty: 0, heads: 0, revenges: 0, wrecks: 0, chests: 0 });
@@ -245,13 +295,13 @@ export const newPvp = (): PvpStats => ({ ruhm: 0, kills: 0, deaths: 0, best: 0, 
 export function newProgress(): Progress {
   return {
     v: 1, gold: 600, level: 1, xp: 0,
-    res: { schwefel: 4, kalk: 2, salz: 3, schrott: 4, algen: 2, perlmutt: 0, kupfer: 0, salpeter: 0 },
+    res: { schwefel: 4, kalk: 2, salz: 3, schrott: 4, algen: 2, perlmutt: 0, kupfer: 0, salpeter: 0, kryolith: 0, mangan: 0, neodym: 0 },
     ammo: { iron: Infinity, fire: 12, acid: 0, lime: 0, frost: 0, chain: 0 },
     research: { iron: true, fire: true, acid: false, lime: false, frost: false, chain: false },
     up: { hull: 0, armor: 0, sails: 0, pumps: 0, salvage: 0, cannons: 0, reload: 0, range: 0, powder: 0, harpoonDmg: 0, harpoonHold: 0, harpoonCd: 0 },
     ships: ['floss', 'kutter'], ship: 'kutter',
     sails: ['klassisch'], sail: 'klassisch',
-    crew: [], talents: [], guild: null, ownGuild: null, gq: 0,
+    crew: [], talents: [], tal: {}, guild: null, ownGuild: null, gq: 0,
     kills: { jelly: 0, serpent: 0, raider: 0, crab: 0, worm: 0, kraken: 0 },
     zone: 'bucht',
     trophies: {},
@@ -288,8 +338,10 @@ export function loadProgress(): Progress {
         res: { ...p.res, ...s.res }, ammo: { ...p.ammo, ...s.ammo, iron: Infinity }, research: { ...p.research, ...s.research },
         up: { ...p.up, ...s.up }, kills: { ...p.kills, ...s.kills }, stats: { ...p.stats, ...s.stats }, explore: { ...p.explore, ...s.explore },
         bombs: { ...p.bombs, ...s.bombs }, bombResearch: { ...p.bombResearch, ...s.bombResearch }, collected: { ...p.collected, ...s.collected },
-        pvp: { ...p.pvp, ...s.pvp },
+        pvp: { ...p.pvp, ...s.pvp }, tal: { ...(s.tal ?? {}) },
       });
+      // alte Talente (eine Stufe je Talent) → neues System: Punkte zurück, neu verteilen
+      if (Array.isArray(s.talents) && s.talents.length) { p.talents = []; p.talentsReset = true; }
       // ältere Spielstände: bisherige Trophäen zählen als gesammelt
       for (const [k, n] of Object.entries(p.trophies)) p.collected[k] = Math.max(p.collected[k] ?? 0, n as number);
     }
@@ -304,22 +356,34 @@ export function saveProgress(p: Progress) {
 }
 
 // --- Kosten -------------------------------------------------------------
+/** runde auf «schöne» Preise: 2 signifikante Stellen */
+export function roundNice(n: number) {
+  if (n < 100) return Math.round(n);
+  const m = Math.pow(10, Math.floor(Math.log10(n)) - 1);
+  return Math.round(n / m) * m;
+}
 export function upgradeCost(k: UpKey, lvl: number): Cost {
   const d = UPGRADES[k];
-  // bis Stufe 5 steil, danach flacher – dafür braucht es seltene Rohstoffe
-  const g = lvl < 5 ? d.base * Math.pow(1.75, lvl) : d.base * Math.pow(1.75, 5) * Math.pow(1.3, lvl - 5);
-  const c: Cost = { gold: Math.round(g / 10) * 10 };
-  for (const [r, n] of Object.entries(d.res)) c[r as ResKey] = (n as number) * Math.min(lvl + 1, 6);
-  if (lvl >= 5) c[d.rare] = (c[d.rare] ?? 0) + (lvl - 4) * 2;
+  // bis Stufe 5 steil, dann flacher mit seltenen Rohstoffen – ab Stufe 11 wieder exponentiell, mit Kryolith, Mangan und Neodym
+  const g = lvl < 5 ? d.base * Math.pow(1.75, lvl) : lvl < 10 ? d.base * Math.pow(1.75, 5) * Math.pow(1.3, lvl - 5)
+    : d.base * Math.pow(1.75, 5) * Math.pow(1.3, 5) * Math.pow(1.34, lvl - 10);
+  const c: Cost = { gold: roundNice(g) };
+  for (const [r, n] of Object.entries(d.res)) c[r as ResKey] = (n as number) * Math.min(lvl + 1, 6) * (lvl >= 10 ? 2 : 1);
+  if (lvl >= 5) c[d.rare] = (c[d.rare] ?? 0) + Math.min(lvl - 4, 6) * 2;
+  if (lvl >= 10) {
+    const hi: ResKey = lvl < 15 ? 'kryolith' : lvl < 20 ? 'mangan' : 'neodym';
+    c[hi] = (c[hi] ?? 0) + ((lvl - 10) % 5 + 1) * 3;
+  }
   return c;
 }
-/** Wert einer Ausbaulinie: Stufen 1–5 voll, ab 6 der kleinere Zuwachs (per2) */
-const upv = (n: number, a: number, b = a) => Math.min(n, 5) * a + Math.max(0, n - 5) * b;
+/** Wert einer Ausbaulinie: Stufen 1–5 voll, 6–10 der kleinere Zuwachs (per2), ab 11 per3 */
+const upv = (n: number, a: number, b = a, c = b) => Math.min(n, 5) * a + Math.max(0, Math.min(n, 10) - 5) * b + Math.max(0, n - 10) * c;
 export function researchCost(p: Progress, k: AmmoKey): Cost {
   const r = AMMO_DEFS[k].research;
-  const mul = (p.crew.includes('lina') ? 0.85 : 1) * (p.talents.includes('c2') ? 0.9 : 1);
+  const mul = researchMul(p);
   return { gold: Math.round((r.gold ?? 0) * mul), glimmer: Math.round((r.glimmer ?? 0) * mul) };
 }
+const researchMul = (p: Progress) => (p.crew.includes('lina') ? 0.85 : 1) * (1 - 0.05 * tr(p, 'c2')) * (tr(p, 'c6') ? 0.8 : 1);
 export function have(p: Progress, glimmer: number, c: Cost) {
   for (const [k, n] of Object.entries(c)) {
     if (!n) continue;
@@ -339,17 +403,17 @@ export function pay(p: Progress, c: Cost): number {
   }
   return gl;
 }
-export const craftBatch = (p: Progress, k: AmmoKey) => AMMO_DEFS[k].batch + (p.crew.includes('lina') ? 2 : 0) + (p.talents.includes('c1') ? 1 : 0) + (p.crew.includes('selma') ? 1 : 0);
-export const bombBatch = (p: Progress, k: BombKey) => BOMB_DEFS[k].batch + (p.crew.includes('selma') ? 1 : 0);
+export const craftBatch = (p: Progress, k: AmmoKey) => AMMO_DEFS[k].batch + (p.crew.includes('lina') ? 2 : 0) + tr(p, 'c1') + (tr(p, 'c6') ? 2 : 0) + (p.crew.includes('selma') ? 1 : 0);
+export const bombBatch = (p: Progress, k: BombKey) => BOMB_DEFS[k].batch + (p.crew.includes('selma') ? 1 : 0) + (tr(p, 'c6') ? 1 : 0);
 export function bombResearchCost(p: Progress, k: BombKey): Cost {
   const r = BOMB_DEFS[k].research;
-  const mul = (p.crew.includes('lina') ? 0.85 : 1) * (p.talents.includes('c2') ? 0.9 : 1);
+  const mul = researchMul(p);
   return { gold: Math.round((r.gold ?? 0) * mul), glimmer: Math.round((r.glimmer ?? 0) * mul) };
 }
 /** Sammel-Zähler erhöhen (Trophäen, Relikte, schillernde Stücke) */
 export function collect(p: Progress, item: string, n = 1) { p.collected[item] = (p.collected[item] ?? 0) + n; }
 export const crewSlots = (p: Progress) => SHIPS[p.ship].slots;
-export const talentPoints = (p: Progress) => Math.max(0, p.level - 1) - p.talents.length;
+export const talentPoints = (p: Progress) => Math.max(0, Math.max(0, p.level - 1) - talentSpent(p));
 
 // --- Abgeleitete Kampfwerte ------------------------------------------------
 export interface Stats {
@@ -359,45 +423,54 @@ export interface Stats {
   repairMul: number; goldMul: number; xpMul: number; resMul: number; glimmerMul: number;
   burnTime: number; enemySpread: number; seaRegen: number; scale: number; crit: number;
   bombMul: number; bossMul: number; searchMul: number; shinyMul: number;
+  /** Zusatzschaden gegen Schiffe (Plünderer, Spieler) und gegen Seeungeheuer */
+  shipMul: number; beastMul: number; lossMul: number;
   beast: Record<EnemyKind, number>;
 }
 
 export function bestiaryTier(kills: number) { return kills >= 10 ? 3 : kills >= 5 ? 2 : kills >= 1 ? 1 : 0; }
 
+/** Stufen 1–10 addieren, ab 11 wächst der Wert multiplikativ (der Zinseszins-Teil des Ausbaus) */
+const upm = (n: number, a: number, r: number) => (1 + a * Math.min(n, 10)) * Math.pow(r, Math.max(0, n - 10));
+
 export function computeStats(p: Progress): Stats {
-  const ship = SHIPS[p.ship];
+  const ship = SHIPS[p.ship] ?? SHIPS.kutter;
   const lvl = Math.pow(1.08, p.level - 1);
   const crew = (id: string) => p.crew.includes(id);
-  const tal = (id: string) => p.talents.includes(id);
+  const t = (id: string) => tr(p, id);
   const g = p.guild;
   const own = !!p.ownGuild && g === 'own';
   return {
-    maxHp: Math.round(ship.hp * lvl * (1 + 0.12 * p.up.hull) * (crew('bodo') ? 1.08 : 1) * (crew('bjarne') ? 1.1 : 1)),
-    armor: Math.min(0.6, ship.armor + upv(p.up.armor, 0.06, 0.03) + (crew('bjarne') ? 0.05 : 0)),
-    speed: ship.speed * (1 + upv(p.up.sails, 0.05, 0.03)) * (crew('mara') ? 1.07 : 1) * (tal('n1') ? 1.04 : 1) * (crew('perla') ? 1.08 : 1),
-    turn: (crew('ronja') ? 1.12 : 1) * (tal('n2') ? 1.1 : 1),
-    reload: 3.0 * Math.pow(0.92, Math.min(p.up.reload, 5)) * Math.pow(0.96, Math.max(0, p.up.reload - 5)) * (tal('k2') ? 0.95 : 1),
-    range: 40 + upv(p.up.range, 3, 2) + (crew('kalle') ? 4 : 0),
-    dmgMul: lvl * ship.dmg * (1 + 0.1 * p.up.cannons) * (crew('jola') ? 1.1 : 1) * (tal('k1') ? 1.05 : 1) * (g === 'rk' ? 1.05 : 1) * (crew('perla') ? 1.08 : 1),
-    harpoonMul: lvl * (1 + 0.2 * p.up.harpoonDmg) * (crew('ivo') ? 1.25 : 1) * (tal('h1') ? 1.15 : 1),
-    harpoonHold: 3 + upv(p.up.harpoonHold, 0.6, 0.3) + (crew('ivo') ? 0.5 : 0) + (tal('h2') ? 0.5 : 0),
-    harpoonCd: Math.max(1.5, 6 - upv(p.up.harpoonCd, 0.7, 0.2) - (tal('h3') ? 0.5 : 0)),
+    maxHp: Math.round(ship.hp * lvl * upm(p.up.hull, 0.12, 1.08) * (1 + 0.03 * Math.max(0, p.up.armor - 10)) * (crew('bodo') ? 1.08 : 1) * (crew('bjarne') ? 1.1 : 1) * (1 + 0.03 * t('n4')) * (t('n6') ? 1.1 : 1)),
+    armor: Math.min(0.6, ship.armor + upv(p.up.armor, 0.06, 0.03, 0) + (crew('bjarne') ? 0.05 : 0) + 0.015 * t('n5')),
+    speed: ship.speed * (1 + upv(p.up.sails, 0.05, 0.03, 0.012)) * (crew('mara') ? 1.07 : 1) * (1 + 0.02 * t('n1')) * (crew('perla') ? 1.08 : 1) * (t('n6') ? 1.1 : 1),
+    turn: (crew('ronja') ? 1.12 : 1) * (1 + 0.04 * t('n2')),
+    reload: 3.0 * Math.pow(0.92, Math.min(p.up.reload, 5)) * Math.pow(0.96, Math.max(0, Math.min(p.up.reload, 10) - 5)) * Math.pow(0.985, Math.max(0, p.up.reload - 10)) * (1 - 0.02 * t('k2')),
+    range: 40 + upv(p.up.range, 3, 2, 0.6) + (crew('kalle') ? 4 : 0),
+    dmgMul: lvl * ship.dmg * upm(p.up.cannons, 0.1, 1.07) * (crew('jola') ? 1.1 : 1) * (1 + 0.03 * t('k1')) * (t('k6') ? 1.12 : 1) * (g === 'rk' ? 1.05 : 1) * (crew('perla') ? 1.08 : 1),
+    harpoonMul: lvl * upm(p.up.harpoonDmg, 0.2, 1.08) * (crew('ivo') ? 1.25 : 1) * (1 + 0.08 * t('h1')),
+    harpoonHold: 3 + upv(p.up.harpoonHold, 0.6, 0.3, 0.05) + (crew('ivo') ? 0.5 : 0) + 0.2 * t('h2'),
+    harpoonCd: Math.max(1.5, 6 - upv(p.up.harpoonCd, 0.7, 0.2, 0.05) - 0.2 * t('h3')),
     repairMul: (crew('bodo') ? 1.3 : 1) * (crew('bjarne') ? 1.2 : 1),
-    goldMul: (g === 'lfk' ? 1.05 : 1) * (own ? 1.03 : 1) * (1 + 0.06 * p.up.salvage),
-    xpMul: g === 'sgs' ? 1.08 : 1,
-    resMul: (g === 'abg' ? 1.1 : 1) * (1 + 0.06 * p.up.salvage) * (crew('nele') ? 1.15 : 1),
-    glimmerMul: (tal('c3') ? 1.1 : 1) * (crew('selma') ? 1.2 : 1),
-    burnTime: 6 + (tal('k3') ? 2 : 0),
-    enemySpread: tal('n3') ? 1.12 : 1,
-    seaRegen: (crew('fenna') ? 0.002 : 0) + 0.0005 * p.up.pumps,
+    goldMul: (g === 'lfk' ? 1.05 : 1) * (own ? 1.03 : 1) * upm(p.up.salvage, 0.06, 1.05) * (1 + 0.04 * t('t1')) * (t('t6') ? 1.15 : 1),
+    xpMul: (g === 'sgs' ? 1.08 : 1) * (1 + 0.04 * t('h5') + 0.04 * t('t5')),
+    resMul: (g === 'abg' ? 1.1 : 1) * upm(p.up.salvage, 0.06, 1.05) * (crew('nele') ? 1.15 : 1) * (1 + 0.04 * t('t2')),
+    glimmerMul: (1 + 0.05 * t('c3')) * (crew('selma') ? 1.2 : 1),
+    burnTime: 6 + t('k3'),
+    enemySpread: 1 + 0.04 * t('n3'),
+    seaRegen: (crew('fenna') ? 0.002 : 0) + upv(p.up.pumps, 0.0005, 0.0005, 0.0002),
     scale: ship.scale,
-    crit: 0.1 + 0.02 * p.up.powder,
-    bombMul: lvl * (1 + 0.05 * p.up.cannons) * (crew('oskar') ? 1.25 : 1),
-    bossMul: crew('ada') ? 1.2 : 1,
-    searchMul: crew('nele') ? 0.5 : 1,
-    shinyMul: crew('perla') ? 2 : 1,
+    crit: 0.1 + upv(p.up.powder, 0.02, 0.02, 0.01) + 0.02 * t('k4') + (t('k6') ? 0.08 : 0),
+    bombMul: lvl * (1 + 0.05 * p.up.cannons) * (crew('oskar') ? 1.25 : 1) * (1 + 0.06 * t('c4')),
+    bossMul: (crew('ada') ? 1.2 : 1) * (t('h6') ? 1.2 : 1),
+    searchMul: (crew('nele') ? 0.5 : 1) * (1 - 0.1 * t('t3')),
+    shinyMul: (crew('perla') ? 2 : 1) * (1 + 0.1 * t('t4')),
+    shipMul: 1 + 0.04 * t('k5'),
+    beastMul: 1 + 0.03 * t('h4'),
+    lossMul: t('t6') ? 0.5 : 1,
     beast: Object.fromEntries((['jelly', 'serpent', 'raider', 'crab', 'worm', 'kraken'] as EnemyKind[]).map((k) => [k, bestiaryTier(p.kills[k] ?? 0) >= 3 ? 1.05 : 1])) as Record<EnemyKind, number>,
   };
 }
 
-export const xpNext = (level: number) => Math.round(100 * Math.pow(level, 1.5));
+/** Erfahrung bis zur nächsten Stufe: bis 16 sanft, danach exponentiell steiler (die grossen Meere geben viel mehr) */
+export const xpNext = (level: number) => Math.round(100 * Math.pow(level, 1.5) * (level > 16 ? Math.pow(1.12, level - 16) : 1));

@@ -35,6 +35,7 @@ export class NetFoes {
         if (e instanceof Raider) { e.ship.fire = this.fx.sparks; e.ship.x = x; e.ship.z = z; e.ship.heading = h; }
         if (e instanceof Serpent) e.netRevive(x, z, h);
         const zn = zone();
+        if (!(flags & (FoeFlag.ghost | FoeFlag.boss | FoeFlag.galleon | FoeFlag.escort))) e.applySkin(zn.id);
         if (flags & FoeFlag.boss && zn.boss && kind !== 'kraken') e.name = zn.boss.name;
         if (flags & FoeFlag.escort) { e.name = this.escortName(); e.noRespawn = true; }
         en = { e, buf: [], seen: time, flags: -1 };

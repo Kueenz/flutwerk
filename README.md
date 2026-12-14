@@ -3,12 +3,12 @@
 Browser-Schiffs-MMO (Prototyp) in einer versunkenen Welt nach der «Grossen Flut».
 Alles ist aus Code gebaut: Three.js (3D im Browser), TypeScript, Vite.
 
-**Stand:** Meilenstein 3b – gemeinsame Welt im Mehrspieler: Gegner, Tageszeit und Wetter laufen auf dem Server.
+**Stand:** Ausbaurunde – Konten mit Cloud-Spielstand, sieben Meere bis Stufe 45, Aussenposten als Schutzzonen, Talentbäume mit Rängen und Schlusssteinen, Ausbau bis Stufe 25 und vier grosse Dampf- und Elektroschiffe. Mehrspieler mit gemeinsamer Welt und Seegefechten.
 
 - Breitseiten-Kampf gegen Schlammaale, Leuchtquallen und Plünderer; Harpune; fünf Munitionsarten mit eigener Chemie
 - Warnzeichen vor gegnerischen Angriffen, Einschlagsmarken zum Ausweichen, Volltreffer, Rammen (Panzerbarke mit Stahlbug)
 - Elite-Gegner (goldene Aura), Nebelfahrer (Geisterschiff, nachts), Zwischenboss Kapitän Rostzahn mit Verstärkung
-- Sechs Schiffsklassen mit eigenen 3D-Modellen (Floss, Kutter, Schoner, Fregatte, Panzerbarke, Irrlicht)
+- Über 15 Schiffsklassen mit eigenen 3D-Modellen – vom Treibholz-Floss bis zum Glimmer-Titan mit drei Schornsteinen
 - Logbuch: Kapitän & Talente, Aufträge (Kopfgeld-Brett), Laderaum mit Seltenheiten und Chemie, Werft mit 3D-Vorschau, Waffenkammer, Labor, Crew, Gilde, Bestiarium, Seekarte, Einstellungen
 - Aufträge mit Anzeige im HUD, Crew-Sprüche, Glimmerschwarm, Sturm mit Regen und Blitzen
 - Generative Musik (Lo-Fi auf See, Boom-Bap im Kampf) und Klänge – alles aus Code
@@ -38,7 +38,7 @@ Dann http://localhost:2567 öffnen – für einen Test zwei Fenster nebeneinande
 - Im Claude-Artefakt geht kein Mehrspieler (die Seite darf keine Verbindung zu einem Spielserver aufbauen).
 - Entwickeln: `npm run server` und `npm run dev` parallel; das Spiel auf Port 5173 verbindet sich mit dem Server auf 2567.
 
-**Regeln:** PvP überall ausser im Hafen von Ankerstadt, erst ab Stufe 3 (Neulingsschutz). Der Server prüft Winkel, Reichweite und Nachladen und entscheidet jeden Treffer beim Aufschlag – ausweichen geht. Wer einen Spieler versenkt, bekommt Kopfgeld und Ruhm. Enter öffnet den Chat, P die Rangliste.
+**Regeln:** PvP überall ausser am Ankerplatz eines Meeres und an den Aussenposten, erst ab Stufe 3 (Neulingsschutz). Der Server prüft Winkel, Reichweite und Nachladen und entscheidet jeden Treffer beim Aufschlag – ausweichen geht. Wer einen Spieler versenkt, bekommt Kopfgeld und Ruhm. Enter öffnet den Chat, P die Rangliste.
 
 **Seegefechte (PvP):**
 - Serie und «Gesucht»: ab 3 Versenkungen in Folge sehen alle den Kapitän auf Karte und Namensschild, auf seinem Kopf liegt Gold (steigt mit jeder weiteren Versenkung).
@@ -50,7 +50,40 @@ Dann http://localhost:2567 öffnen – für einen Test zwei Fenster nebeneinande
 
 **Gemeinsame Welt (3b):** Gegner, Elite-Gegner, Nebelfahrer, Kapitän Rostzahn samt Maaten, Tageszeit und Sturm rechnet der Server – alle sehen dieselben Gegner und jagen sie gemeinsam. Wer innerhalb der letzten 30 Sekunden Schaden gemacht hat, bekommt beim Sieg seine eigene Beute und Erfahrung. Gegner greifen den nächsten Spieler an; ihre Treffer entscheidet ebenfalls der Server.
 
-**Noch lokal:** Glimmer, Glimmerschwarm, Aufträge und der ganze Spielstand liegen im eigenen Browser (der Server prüft den Fortschritt nicht – für Tests unter Freunden reicht das).
+**Spielstand:** Ohne Konto liegt er im eigenen Browser. Mit Konto (siehe unten) sichert der Server ihn automatisch. Der Server prüft den Fortschritt nicht im Detail, nur grobe Obergrenzen – für Runden unter Freunden reicht das.
+
+## Konten und Cloud-Spielstand
+
+Im Mehrspieler-Fenster (Personen-Symbol unten rechts) gibt es «Konto erstellen» und «Anmelden». Der Name gehört danach nur dir, der Spielstand wird laufend gesichert und lässt sich auf jedem Gerät weiterspielen. Wenn zwei Geräte unterschiedliche Stände haben, fragt das Spiel, welcher gilt. Passwörter werden mit scrypt gehasht.
+
+Wo die Konten liegen:
+
+- **Ohne `DATABASE_URL`:** in einer Datei unter `DATA_DIR` (Standard `./data`). Lokal reicht das. **Auf dem kostenlosen Render-Plan geht diese Datei bei jedem Neustart und jedem Deploy verloren** – Konten und Spielstände sind dann weg.
+- **Mit `DATABASE_URL`:** in PostgreSQL, dauerhaft. Zwei einfache Wege:
+  - [Neon](https://neon.tech) (kostenloser Plan): Projekt anlegen, Verbindungs-URL kopieren.
+  - Render Postgres: im Render-Dashboard «New → Postgres», dann die «Internal Database URL» nehmen (der kostenlose Plan läuft nach einiger Zeit ab).
+
+  Die URL in Render beim Dienst unter «Environment» als `DATABASE_URL` eintragen. Die Tabelle legt der Server beim Start selbst an.
+
+Die Bestenliste (Logbuch → Ruhm) liest aus demselben Speicher.
+
+## Meere und Fortschritt
+
+| Meer | ab Stufe | Besonderheit |
+|---|---|---|
+| Startbucht | 1 | Ankerstadt, Kapitän Rostzahn |
+| Leuchtalgen-Meer | 4 | Quallen, Admiralin Nesselfang |
+| Rostsee | 6 | Rostkrebse, Der Schrottkönig |
+| Schwefelgraben | 10 | Säurewürmer, Die Schwefelhexe |
+| Eismeer | 16 | Packeis, Eisberge, Kryolith, Der Eiskaiser |
+| Der Abgrund | 24 | fast dunkel, Mangan, Die Tiefenmutter |
+| Der Mahlstrom | 32 | Dauersturm, Strudel, Neodym, Admiral Mahlstrom |
+
+- **Aussenposten:** In jedem Meer liegen drei kleine Schutzzonen (Steg, Hütte, grüne Lampe). Dort wird nicht geschossen, man taucht nach dem Sinken am nächsten auf, und Talente lassen sich zurücksetzen.
+- **Ausbau bis Stufe 25:** Stufen 1–10 wie bisher, ab 11 braucht es Kryolith, Mangan und Neodym. Rumpf, Kanonen, Harpune und Bergungsnetz wachsen ab 11 multiplikativ. Grosse Zahlen werden als «1,4 Mio» usw. angezeigt.
+- **Grosse Schiffe:** Dampffregatte (Stufe 18), Panzerkreuzer (24), Leviathan (32), Glimmer-Titan (42) – schneller, mehr Rumpf, mehr Kanonen, deutlich teurer.
+- **Talente:** fünf Bäume (Kanonier, Harpunier, Navigator, Chemiker, Händler) mit je sechs Talenten. Ränge pro Talent, tiefere Reihen öffnen sich mit 5, 10 und 15 Punkten im Baum, ganz unten ein Schlussstein. Zurücksetzen kostet Gold.
+- **Balance prüfen:** `npx tsx scripts/balance.ts` zeigt für typische Ausbaustände Rumpf, Schaden pro Sekunde, Zeit bis zum Sieg und Überlebens-Index je Meer.
 
 ## Bauen
 
@@ -84,14 +117,17 @@ node scripts/to-artifact.cjs
 - `scripts/mptest.cjs`: drei Spieler gegen den lokalen Server – sehen, Chat, PvP-Treffer, Neulingsschutz, Kopfgeld (vorher `npm run server`)
 - `scripts/mppvp.cjs`: zwei Spieler im Seegefecht – Kopfgeld, Wrackgut bergen, Serie, «Gesucht», Rache (Server mit `FW_EVENT=goldflotte`)
 - `scripts/galleontest.ts`: Goldgaleone ohne Browser (Route, Geleitschiffe, Truhe) und die PvP-Belohnungsformeln (`npx tsx scripts/galleontest.ts`)
-- `scripts/coop.cjs`: zwei Spieler jagen gemeinsam einen Server-Gegner – gleiche Position, Treffer, Beute für beide, Uhr synchron
+- `scripts/coop.cjs`: zwei Spieler jagen gemeinsam einen Server-Gegner – gleiche Position, Treffer, Beute für beide, Uhr synchron (`ZONE=mahlstrom KIND=raider`)
+- `scripts/accounttest.cjs`: Konto erstellen, auf zweitem Gerät anmelden, Stand übernehmen, Konflikt, Abmelden
+- `scripts/zonefight.cjs`: Gefecht in jedem Meer (`BASE=http://localhost:2567/ DEMO='end&lvl=32' CASES=mahlstrom:raider`)
+- `scripts/balance.ts`: Balance-Tabelle ohne Browser
 - `scripts/wsprobe.mjs`: kurzer Verbindungstest (Gegner, Uhr, Sturm aus den Schnappschüssen)
 - `scripts/jitter.mjs`: Netz-Ruckler (gebündelte Pakete) – der Server muss der Position weiter folgen
 - `scripts/foehits.mjs [jelly|serpent|raider]`: Breitseiten ohne Browser, zählt Treffer an einem Server-Gegner
 - `scripts/pvpfresh.cjs`: zwei frische Spieler (Stufe 1) – zeigt Hafen und Neulingsschutz
 - `scripts/playthrough.cjs`: Autopilot spielt einige Minuten (Kampf, Aufträge, Logbuch, Nacht, Geist, Schwarm, Boss)
 - `scripts/music.cjs`: rendert die Musik offline als WAV und misst die Pegel
-- URL-Parameter für Tests: `fresh`, `demo`, `ship=fregatte`, `fight=raider`, `ghost`, `elite`, `storm`, `swarm`, `menu=werft`
+- URL-Parameter für Tests: `fresh`, `demo`, `demo=end&lvl=32` (Endspiel-Stand), `zone=mahlstrom`, `ship=fregatte`, `fight=raider`, `ghost`, `elite`, `storm`, `swarm`, `menu=werft`
 
 ## Aufbau
 

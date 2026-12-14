@@ -17,12 +17,14 @@ export function buildZoneMarks(hm: Heightmap, zn: ZoneDef, fx: { smoke?: Particl
   const glow: THREE.BufferGeometry[] = [];
   const lamps: THREE.BufferGeometry[] = [];
   const vents: { x: number; y: number; z: number; s: number }[] = [];
+  const crys = zn.palette.crystal ?? ['#f2d22a', '#e8ff6a'];
+  const ice: THREE.BufferGeometry[] = [];
+  let vortex: THREE.Mesh | null = null;
 
-  // Ankerplatz: Bojenkreis um den sicheren Bereich
-  if (zn.anchorage) {
-    const n = 10;
+  // Bojenkreis mit Laternen um einen sicheren Liegeplatz
+  const buoys = (cx: number, cz: number, r: number, n: number) => {
     for (let k = 0; k < n; k++) {
-      const a = (k / n) * Math.PI * 2, x = zn.safe.x + Math.cos(a) * zn.safe.r, z = zn.safe.z + Math.sin(a) * zn.safe.r;
+      const a = (k / n) * Math.PI * 2, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
       if (hm.heightAt(x, z) > -1) continue;
       const red = k % 2 === 0;
       solid.push(cyl(0.7, 0.9, 1.4, 10, red ? '#c94a32' : '#f2ede2', { x, y: 0.2, z }, 0.05));
@@ -30,13 +32,38 @@ export function buildZoneMarks(hm: Heightmap, zn: ZoneDef, fx: { smoke?: Particl
       solid.push(place(paint(new THREE.ConeGeometry(0.4, 0.7, 6), red ? '#c94a32' : '#f2ede2', 0), { x, y: 3.0, z }));
       lamps.push(place(new THREE.SphereGeometry(0.22, 8, 6), { x, y: 3.5, z }));
     }
+  };
+  // Ankerplatz: Bojenkreis um den sicheren Bereich
+  if (zn.anchorage) {
+    buoys(zn.safe.x, zn.safe.z, zn.safe.r, 10);
     // kleiner Steg mit Laterne in der Mitte
     const cx = zn.safe.x, cz = zn.safe.z;
     solid.push(box(7, 0.4, 3, '#7a5a3a', { x: cx, y: 0.35, z: cz }, 0.08));
     for (const dx of [-3, 3]) for (const dz of [-1.2, 1.2]) solid.push(cyl(0.18, 0.18, 2.4, 6, '#4a3220', { x: cx + dx, y: -0.4, z: cz + dz }));
     solid.push(cyl(0.1, 0.1, 3, 6, '#2b2e33', { x: cx + 2.6, y: 2, z: cz }));
     lamps.push(place(new THREE.SphereGeometry(0.35, 10, 8), { x: cx + 2.6, y: 3.6, z: cz }));
-    obstacles.push({ x: cx, z: cz, r: 4 });
+    obstacles.push({ x: cx, z: cz, r: 4, foam: 0.45 });
+  }
+  // Aussenposten: Schwimmponton mit Hütte, Kran und Leuchtmast – Werft, Labor und Kneipe im Kleinen
+  for (const o of zn.outposts) {
+    buoys(o.x, o.z, o.r, 9);
+    const cx = o.x, cz = o.z;
+    solid.push(box(10, 0.6, 7, '#6a5038', { x: cx, y: 0.3, z: cz }, 0.1));
+    for (const dx of [-4.4, 4.4]) for (const dz of [-3, 3]) solid.push(cyl(0.5, 0.6, 1.6, 8, '#3a3f46', { x: cx + dx, y: -0.2, z: cz + dz }));
+    // Hütte mit Dach
+    solid.push(box(4, 2.6, 3.2, '#a8743e', { x: cx - 2, y: 1.9, z: cz - 0.8 }, 0.08));
+    solid.push(place(paint(new THREE.ConeGeometry(3.1, 1.6, 4), '#7a3a2a', 0.05), { x: cx - 2, y: 4.0, z: cz - 0.8, ry: Math.PI / 4 }));
+    glow.push(box(0.8, 0.7, 0.1, '#ffd07a', { x: cx - 2, y: 2.1, z: cz + 0.82 }));
+    // Leuchtmast mit Laterne und Wimpel
+    solid.push(cyl(0.14, 0.18, 8, 6, '#2b2e33', { x: cx + 3.4, y: 4.3, z: cz + 2.2 }));
+    lamps.push(place(new THREE.SphereGeometry(0.5, 10, 8), { x: cx + 3.4, y: 8.6, z: cz + 2.2 }));
+    solid.push(place(paint(new THREE.ConeGeometry(0.6, 2.2, 3), '#2aa86a', 0), { x: cx + 4.4, y: 7.4, z: cz + 2.2, rz: Math.PI / 2 }));
+    // kleiner Ladekran
+    solid.push(box(0.4, 5, 0.4, '#c9a23a', { x: cx + 3.6, y: 2.8, z: cz - 2.4 }));
+    solid.push(box(4, 0.35, 0.35, '#c9a23a', { x: cx + 2.2, y: 5.2, z: cz - 2.4, rz: -0.15 }));
+    // Kisten
+    solid.push(box(1.2, 1, 1.2, '#8a6a3a', { x: cx + 1, y: 1.1, z: cz + 2.2 }, 0.1), box(1, 0.9, 1, '#7a5a30', { x: cx + 1.2, y: 2.0, z: cz + 2.1, ry: 0.4 }, 0.1));
+    obstacles.push({ x: cx, z: cz, r: 6, foam: 0.6 });
   }
 
   for (const m of zn.marks) {
@@ -110,12 +137,36 @@ export function buildZoneMarks(hm: Heightmap, zn: ZoneDef, fx: { smoke?: Particl
       // gelbe Schwefelkristalle, die aus dem Wasser ragen
       for (let k = 0; k < 7; k++) {
         const a = R() * Math.PI * 2, r = R() * 4 * s, x = m.x + Math.cos(a) * r, z = m.z + Math.sin(a) * r, h = (2 + R() * 4) * s;
-        glow.push(place(paint(new THREE.CylinderGeometry(0.01, 0.5 * s, h, 6), k % 3 ? '#f2d22a' : '#e8ff6a', 0.1), { x, y: h / 2 - 0.8, z, rx: (R() - 0.5) * 0.6, rz: (R() - 0.5) * 0.6 }));
+        glow.push(place(paint(new THREE.CylinderGeometry(0.01, 0.5 * s, h, 6), k % 3 ? crys[0] : crys[1], 0.1), { x, y: h / 2 - 0.8, z, rx: (R() - 0.5) * 0.6, rz: (R() - 0.5) * 0.6 }));
       }
       obstacles.push({ x: m.x, z: m.z, r: 4 * s });
+    } else if (m.kind === 'ice') {
+      // Packeis: flache Schollen rundherum, in der Mitte ein Eisberg
+      const n = 10 + Math.floor(R() * 6);
+      for (let k = 0; k < n; k++) {
+        const a = R() * Math.PI * 2, r = (6 + R() * 22) * s, x = m.x + Math.cos(a) * r, z = m.z + Math.sin(a) * r;
+        if (hm.heightAt(x, z) > -1.5) continue;
+        const w = 1.6 + R() * 3.4;
+        ice.push(place(paint(new THREE.CylinderGeometry(w, w * 1.08, 0.7, 5 + Math.floor(R() * 4)), R() < 0.5 ? '#f4fbff' : '#dcefff', 0.06, k + 3), { x, y: 0.05, z, ry: R() * 6, s: [1, 1, 0.6 + R() * 0.8] }));
+      }
+      const h = (7 + R() * 7) * s;
+      ice.push(place(paint(new THREE.IcosahedronGeometry(5 * s, 0), '#eef8ff', 0.12, 7), { x: m.x, y: h * 0.25, z: m.z, s: [1.1, h / (5 * s) * 0.6, 0.9], ry: R() * 6 }));
+      ice.push(place(paint(new THREE.IcosahedronGeometry(3.2 * s, 0), '#cfe8ff', 0.12, 9), { x: m.x + 2.5 * s, y: h * 0.55, z: m.z - 1 * s, s: [0.9, h / (3.2 * s) * 0.45, 1], ry: R() * 6 }));
+      ice.push(place(paint(new THREE.IcosahedronGeometry(6.5 * s, 0), '#9fd4ee', 0.08, 11), { x: m.x, y: -2.2, z: m.z, s: [1, 0.35, 1] }));
+      obstacles.push({ x: m.x, z: m.z, r: 6 * s });
+    } else if (m.kind === 'vortex') {
+      // der Mahlstrom: riesiger Strudel aus Gischt, dreht sich langsam
+      const tex = vortexTexture();
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.7 });
+      vortex = new THREE.Mesh(new THREE.CircleGeometry(80 * s, 48), mat);
+      vortex.rotation.x = -Math.PI / 2;
+      vortex.position.set(m.x, 1.1, m.z);
+      vortex.renderOrder = 3;
+      group.add(vortex);
     }
   }
 
+  if (ice.length) { const mesh = new THREE.Mesh(merge(ice), flatMat({ roughness: 0.35 })); mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh); }
   if (solid.length) { const mesh = new THREE.Mesh(merge(solid), flatMat()); mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh); }
   const glowMat = flatMat({ emissive: '#ffffff', emissiveIntensity: 0.55 });
   if (glow.length) { const mesh = new THREE.Mesh(merge(glow), glowMat); mesh.castShadow = true; group.add(mesh); }
@@ -125,6 +176,7 @@ export function buildZoneMarks(hm: Heightmap, zn: ZoneDef, fx: { smoke?: Particl
   let steamT = 0;
   const update = (t: number, lampsK: number, fx0 = 0, fz0 = 0) => {
     lampMat.color.setRGB(1, 0.78, 0.45).multiplyScalar(0.6 + lampsK * 4);
+    if (vortex) vortex.rotation.z = -t * 0.12;
     glowMat.emissiveIntensity = 0.45 + lampsK * 1.1 + Math.sin(t * 1.3) * 0.05;
     // Dampf und Funken aus den Schloten
     steamT += 1 / 60;
@@ -140,4 +192,36 @@ export function buildZoneMarks(hm: Heightmap, zn: ZoneDef, fx: { smoke?: Particl
     }
   };
   return { group, obstacles, update };
+}
+
+/** Gischt-Spirale des Mahlstroms: weiche, ausfransende Schaumbänder, innen dunkler Sog */
+function vortexTexture() {
+  const S = 512, cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const c = cv.getContext('2d')!;
+  const g = c.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  g.addColorStop(0, 'rgba(0,4,8,0.9)'); g.addColorStop(0.1, 'rgba(6,14,22,0.6)'); g.addColorStop(0.35, 'rgba(20,36,48,0.18)'); g.addColorStop(1, 'rgba(20,36,48,0)');
+  c.fillStyle = g; c.fillRect(0, 0, S, S);
+  c.lineCap = 'round';
+  c.filter = 'blur(3px)';
+  const ARMS = 11;
+  for (let arm = 0; arm < ARMS; arm++) {
+    const off = arm * (Math.PI * 2 / ARMS) + (arm % 3) * 0.2;
+    let px = 0, py = 0;
+    for (let k = 0; k <= 120; k++) {
+      const f = k / 120, r = 14 + f * (S / 2 - 30), a = off + f * 4.6;
+      const x = S / 2 + Math.cos(a) * r, y = S / 2 + Math.sin(a) * r;
+      if (k) {
+        // Bänder werden nach aussen dünner und blasser
+        c.strokeStyle = `rgba(226,240,248,${(0.5 * Math.sin(Math.PI * Math.min(1, f * 1.4)) * (0.6 + (arm % 2) * 0.4)).toFixed(3)})`;
+        c.lineWidth = 2 + (1 - f) * 7;
+        c.beginPath(); c.moveTo(px, py); c.lineTo(x, y); c.stroke();
+      }
+      px = x; py = y;
+    }
+  }
+  c.filter = 'none';
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }

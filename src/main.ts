@@ -1,3 +1,4 @@
+import { big } from './shared/num';
 import './style.css';
 import * as THREE from 'three';
 import { U } from './gfx/uniforms';
@@ -15,7 +16,7 @@ import { Particles } from './gfx/particles';
 import { DayNight } from './gfx/daynight';
 import { Post } from './gfx/post';
 import { CameraRig } from './gfx/camera';
-import { setZone, ZONES, ZoneId } from './world/zones';
+import { setZone, ZONES, ZoneId, nearestSafe, safeAt } from './world/zones';
 import { buildZoneMarks } from './world/zonemarks';
 import { clamp, HALF } from './config';
 import { Minimap } from './ui/minimap';
@@ -55,7 +56,7 @@ import { BOMB_ORDER, BombKey } from './game/progress';
 import { rollRelic } from './game/album';
 import { activeEvents, krakenSpotFor, SLOT, fmtLeft, EventRun } from './shared/events';
 import { Account, preSync, apiBase } from './net/account';
-import { writeSave } from './game/progress';
+import { writeSave, SHIPS, UP_REQ } from './game/progress';
 
 declare global {
   interface Window { claude?: any; __fw?: any }
@@ -228,12 +229,24 @@ async function start(saved: Saved = {}) {
   if (params.has('demo')) {
     // Testhilfe: fortgeschrittener Spielstand für Screenshots
     Object.assign(prog, { gold: 3840, level: 4, xp: 310, ships: ['floss', 'kutter', 'schoner'], ship: 'schoner', sails: ['klassisch', 'lagune'], sail: 'lagune',
-      crew: ['jola', 'lina'], talents: ['k1', 'h1'], kills: { jelly: 12, serpent: 6, raider: 2 }, trophies: { aalzahn: 2, quallenkern: 3 },
+      crew: ['jola', 'lina'], tal: { k1: 2, h1: 1 }, kills: { jelly: 12, serpent: 6, raider: 2 }, trophies: { aalzahn: 2, quallenkern: 3 },
       research: { iron: true, fire: true, acid: true, lime: false, frost: false }, guild: params.get('demo') === 'guild' ? 'lfk' : null, gq: 9 });
     Object.assign(prog.res, { schwefel: 14, kalk: 9, salz: 11, schrott: 17, algen: 6 });
     Object.assign(prog.ammo, { fire: 18, acid: 12 });
     Object.assign(prog.up, { hull: 2, armor: 1, cannons: 2, reload: 1, harpoonDmg: 1 });
     Object.assign(prog.stats, { goldEarned: 5210, shotsFired: 342, hits: 201, sunk: 1, crafted: 30 });
+    if (params.get('demo') === 'end') {
+      // Testhilfe: Endspiel-Spielstand (Stufe aus ?lvl=, Ausbau so weit erlaubt, Talente verteilt)
+      const L = num('lvl') ?? 32;
+      const fleet = (['flutbrecher', 'dampffregatte', 'panzerkreuzer', 'leviathan', 'glimmertitan'] as const).filter((k) => SHIPS[k].level <= L);
+      Object.assign(prog, { level: L, xp: 0, gold: 2_500_000, ships: ['floss', 'kutter', ...fleet], ship: fleet[fleet.length - 1] ?? 'kutter', crew: ['jola', 'bodo', 'mara', 'bjarne', 'perla'] });
+      let up = 0; while (up < 25 && L >= UP_REQ[up + 1]) up++;
+      for (const k of Object.keys(prog.up) as (keyof typeof prog.up)[]) prog.up[k] = up;
+      for (const r of Object.keys(prog.res) as (keyof typeof prog.res)[]) prog.res[r] = 400;
+      const plan: [string, number][] = [['k1', 5], ['k2', 5], ['k4', 5], ['k5', 5], ['k6', 1], ['n1', 5], ['n4', 5], ['n2', 3], ['n5', 5], ['n6', 1], ['t1', 5], ['t2', 5]];
+      let left = L - 1; prog.tal = {};
+      for (const [id, n] of plan) { const k = Math.min(n, left); if (k <= 0) break; prog.tal[id] = k; left -= k; }
+    }
     if (params.get('demo') === 'collector') {
       // Testhilfe: Sammler-Spielstand (Album, Mörser, seltene Crew)
       Object.assign(prog, { level: 12, gold: 42000, ships: ['floss', 'kutter', 'schoner', 'fregatte', 'irrlicht'], ship: 'fregatte', crew: ['jola', 'nele', 'oskar'], bomb: 'splitter' });
@@ -348,7 +361,9 @@ async function start(saved: Saved = {}) {
     glimmer: { get: () => glimmer.count, set: (n) => { glimmer.count = n; lootN.textContent = String(n); } },
     inHarbor: () => combat.safe(ship.x, ship.z),
     goHarbor: () => {
-      if (zn.harbor) navigate(HARBOR.x + 6, HARBOR.z, 'Ankerstadt');
+      const near = nearestSafe(zn, ship.x, ship.z);
+      if (near.name !== zn.port) navigate(near.x, near.z, near.name);
+      else if (zn.harbor) navigate(HARBOR.x + 6, HARBOR.z, 'Ankerstadt');
       else navigate(zn.safe.x, zn.safe.z, zn.port);
     },
     travel: (id) => travel(id as ZoneId),
@@ -470,6 +485,7 @@ async function start(saved: Saved = {}) {
   setInterval(() => { if (account.on) { save(); void account.push(); } }, 15000);
   addEventListener('pagehide', () => account.flush());
   if (accSync === 'geladen') setTimeout(() => toast(`☁ Spielstand aus dem Konto «${account.name}» geladen`), 1800);
+  if (prog.talentsReset) { delete prog.talentsReset; setTimeout(() => toast('Neue Talente mit Rängen und Schlusssteinen – deine Punkte sind frei: Logbuch → Kapitän'), 3000); }
   if (account.status === 'konflikt') setTimeout(() => toast('☁ Konto und dieses Gerät haben verschiedene Spielstände – wähle im Mehrspieler-Menü (Personen-Symbol)'), 2200);
   mp.onDisconnect = () => { net.disconnect(); remotes.clear(); };
   mp.onChat = (text) => net.send({ t: 'chat', text });
@@ -482,7 +498,7 @@ async function start(saved: Saved = {}) {
   combat.netBlock = (u) => {
     if (prog.level < PVP_MIN_LEVEL) return `Neulingsschutz: PvP ab Stufe ${PVP_MIN_LEVEL}`;
     if (u.level < PVP_MIN_LEVEL) return `${u.name} steht unter Neulingsschutz`;
-    if (inSafe(ship.x, ship.z) || inSafe(u.x, u.z)) return zn.harbor ? 'Im Hafen von Ankerstadt wird nicht geschossen' : 'Am Ankerplatz wird nicht geschossen';
+    if (inSafe(ship.x, ship.z) || inSafe(u.x, u.z)) return zn.harbor ? 'Im Hafen von Ankerstadt wird nicht geschossen' : 'Am Ankerplatz und an Aussenposten wird nicht geschossen';
     return null;
   };
   const myState = () => ({ x: ship.x, z: ship.z, h: ship.heading, s: ship.speed, hp: ship.hp, mhp: ship.maxHp, alive: ship.alive });
@@ -490,8 +506,10 @@ async function start(saved: Saved = {}) {
     net.flush(myState());
     const foe = (u as Enemy).foeId;
     const base = { side, ammo: combat.ammo, dmg: AMMO_DEFS[combat.ammo].dmg * combat.stats.dmgMul, range: combat.stats.range, reload: combat.stats.reload };
-    if (foe) net.send({ t: 'fire', ...base, foe, burn: combat.stats.burnTime, beast: combat.stats.beast[(u as Enemy).kind] ?? 1, crit: combat.stats.crit });
-    else net.send({ t: 'fire', ...base, target: (u as unknown as { netId: number }).netId });
+    const st = combat.stats, en = u as Enemy;
+    if (foe) net.send({ t: 'fire', ...base, foe, burn: st.burnTime, crit: st.crit,
+      beast: (st.beast[en.kind] ?? 1) * (en.isCreature ? st.beastMul : st.shipMul) * (en.boss || en.legend ? st.bossMul : 1) });
+    else net.send({ t: 'fire', ...base, dmg: base.dmg * st.shipMul, target: (u as unknown as { netId: number }).netId });
   };
   combat.onNetBomb = (kind, x, z, dmg, r, delay) => { net.flush(myState()); net.send({ t: 'bomb', kind, x, z, dmg, r, delay }); };
   combat.onNetHarpoon = (u) => {
@@ -545,7 +563,7 @@ async function start(saved: Saved = {}) {
             P.kills++; P.best = Math.max(P.best, st);
             if (m.revenge) P.revenges++;
             if (m.claimed) P.heads++;
-            const sub = `+${b.gold} Gold · +${b.xp} EP · +${m.ruhm ?? 0} Ruhm${m.crate ? ' · Wrackgut treibt im Wasser!' : ''}`;
+            const sub = `+${big(b.gold)} Gold · +${big(b.xp)} EP · +${m.ruhm ?? 0} Ruhm${m.crate ? ' · Wrackgut treibt im Wasser!' : ''}`;
             if (m.revenge) { pvp.show('RACHE!', `${victim} versenkt · ${sub}`, 'violet'); soundRef?.sfx('revenge'); }
             else if (m.claimed) { pvp.show('KOPFGELD KASSIERT', `${victim} war gesucht · ${sub}`, 'gold'); soundRef?.sfx('coin'); }
             else { pvp.show(`${victim} versenkt!`, sub, 'teal'); soundRef?.sfx('elite'); }
@@ -999,7 +1017,11 @@ async function start(saved: Saved = {}) {
       if (inH !== wasHarbor) {
         wasHarbor = inH;
         $('btnLog').classList.toggle('harbor', inH);
-        if (inH) { toast(zn.harbor ? 'Willkommen in Ankerstadt – Werft, Labor und Kneipe sind offen (B)' : `${zn.port} – Werft, Labor und Kneipe sind offen (B)`); barks.say('harbor', 0.7); }
+        if (inH) {
+          const at = safeAt(zn, ship.x, ship.z);
+          toast(at && at.name !== zn.port ? `Aussenposten ${at.name} – sicher, Werft, Labor und Kneipe sind offen (B)` : zn.harbor ? 'Willkommen in Ankerstadt – Werft, Labor und Kneipe sind offen (B)' : `${zn.port} – Werft, Labor und Kneipe sind offen (B)`);
+          barks.say('harbor', 0.7);
+        }
         syncNames();
       }
       // Crew meldet besondere Gegner und kritischen Rumpf
@@ -1027,7 +1049,7 @@ async function start(saved: Saved = {}) {
       stormLeft = 100 + Math.random() * 60; stormNext = 420 + Math.random() * 300;
       toast('Der Himmel verdunkelt sich – ein Sturm zieht auf! Elite-Gegner wagen sich hervor.');
     }
-    const stormGoal = stormLeft > 0 || combat.mods.storm ? 1 : 0;
+    const stormGoal = Math.max(zn.stormMin ?? 0, stormLeft > 0 || combat.mods.storm ? 1 : 0);
     if (!(net.online && world.hour >= 0)) storm += Math.sign(stormGoal - storm) * Math.min(Math.abs(stormGoal - storm), dt / 14);
     SEA.amp = 1 + storm * 1.15;
     U.uWaveAmp.value = SEA.amp;
@@ -1076,7 +1098,7 @@ async function start(saved: Saved = {}) {
       }
     }
     // Nebel beim Herauszoomen dünner, damit die Übersicht klar bleibt
-    const fogK = Math.pow(70 / rig.dist, 0.85);
+    const fogK = Math.pow(70 / rig.viewDist, 0.85);
     U.uFogDensity.value *= fogK;
     (scene.fog as THREE.FogExp2).density *= fogK;
     if (!ship.alive) { ship.manual = null; stopHolding(); }
@@ -1111,6 +1133,7 @@ async function start(saved: Saved = {}) {
       spray.emit({ x: ship.x + Math.cos(a) * r, y: 0.2, z: ship.z + Math.sin(a) * r, vy: 1.2 + Math.random(), grav: 9, max: 0.35, s0: 0.25, s1: 0.5, r: 1, g: 1, b: 1, a: 0.5 * storm, fadeIn: 0.02 });
     }
 
+    rig.size += (clamp(ship.design.shape.L / 21, 1, 1.75) - rig.size) * (first ? 1 : Math.min(1, dt * 2));
     rig.update(dt, focus, first);
     first = false;
     const ws = 760 / 300;

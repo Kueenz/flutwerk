@@ -110,7 +110,8 @@ export function buildVegetation(hm: Heightmap, exclude: (x: number, z: number) =
     return Math.hypot(dx, dz) / (2 * e);
   };
   const zn = zone();
-  const karg = zn.veg === 'karg';
+  const frost = zn.veg === 'eis';
+  const karg = zn.veg === 'karg' || frost;
   for (const is of zn.islands) {
     const tries = Math.floor(is.r * is.r * (karg ? 0.12 : 0.32));
     for (let n = 0; n < tries; n++) {
@@ -123,7 +124,7 @@ export function buildVegetation(hm: Heightmap, exclude: (x: number, z: number) =
       const spot = { x, y: h - 0.1, z, s: 0.8 + R() * 0.45, r: R() * Math.PI * 2 };
       if (sl > 0.75) { if (R() < 0.35) rocks.push({ ...spot, s: 0.8 + R() * 1.6 }); continue; }
       // karge Inseln (Rostsee, Schwefelgraben): nur Felsen und dürres Gebüsch
-      if (karg) { if (R() < 0.5) rocks.push({ ...spot, s: 0.7 + R() * 1.8 }); else if (R() < 0.5) bushes.push(spot); continue; }
+      if (karg) { if (R() < 0.5) rocks.push({ ...spot, s: 0.7 + R() * 1.8 }); else if (!frost && R() < 0.5) bushes.push(spot); continue; }
       if (h < 3.2) { if (R() < 0.55 + grove * 0.4) palms.push(spot); else if (R() < 0.25) bushes.push(spot); }
       else if (grove > -0.05) { if (R() < 0.7) trees.push(spot); else if (R() < 0.5) palms.push(spot); }
       else if (R() < 0.3) bushes.push(spot);

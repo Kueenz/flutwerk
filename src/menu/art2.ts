@@ -28,6 +28,16 @@ export function iconItem(k: string): string | null {
     case 'goldwurmzahn': return svg('0 0 64 64', `<defs><linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff6c0"/><stop offset=".5" stop-color="#e8b830"/><stop offset="1" stop-color="#8a6010"/></linearGradient></defs>
       <path d="M20 8 Q50 12 50 40 Q50 54 42 58 Q38 40 30 30 Q22 22 20 8 Z" fill="url(#${g})" stroke="#6a4a08" stroke-width="1.5"/>
       <rect x="10" y="40" width="12" height="12" fill="#d8a828" stroke="#6a4a08" transform="rotate(12 16 46)"/><rect x="40" y="10" width="8" height="8" fill="#e8c040" stroke="#6a4a08" transform="rotate(-10 44 14)"/>${sparkle(36, 24, 3.5)}`);
+    case 'nordlichtschuppe': return svg('0 0 64 64', `<defs><linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9affd8"/><stop offset=".5" stop-color="#2ab88a"/><stop offset="1" stop-color="#5a3a9a"/></linearGradient></defs>
+      <path d="M32 6 Q54 18 54 36 Q54 56 32 58 Q10 56 10 36 Q10 18 32 6 Z" fill="url(#${g})" stroke="#d8fff0" stroke-width="1.6"/>
+      <path d="M14 28 Q22 20 30 28 T46 28 T56 26 M12 40 Q22 32 32 40 T52 40" stroke="#c8ffe8" stroke-width="2" fill="none" opacity=".8"/>${sparkle(40, 18, 3.5, '#e8fff4')}`);
+    case 'roehrenwurmkrone': return svg('0 0 64 64', `<defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6a7a"/><stop offset="1" stop-color="#a8121e"/></linearGradient></defs>
+      <rect x="26" y="34" width="12" height="26" rx="4" fill="#f2ece0" stroke="#8a8070" stroke-width="1.4"/>
+      ${[-24, -14, -5, 5, 14, 24].map((a) => `<path d="M32 36 Q${32 + a * 0.6} 20 ${32 + a} ${10 + Math.abs(a) * 0.4}" stroke="url(#${g})" stroke-width="5" fill="none" stroke-linecap="round"/>`).join('')}
+      ${sparkle(46, 12, 3)}`);
+    case 'donnerschere': return svg('0 0 64 64', `<defs><linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8f0ff"/><stop offset=".6" stop-color="#7a8aa8"/><stop offset="1" stop-color="#2a3448"/></linearGradient></defs>
+      <path d="M12 54 Q14 34 30 26 Q34 10 50 8 Q58 14 52 22 Q44 20 40 28 Q52 26 56 34 Q48 42 38 36 Q30 46 22 56 Z" fill="url(#${g})" stroke="#1a2030" stroke-width="1.6"/>
+      <path d="M8 10 L16 22 L11 23 L19 36" stroke="#ffe86a" stroke-width="2.6" fill="none" stroke-linejoin="round"/>${sparkle(46, 30, 3, '#cfe8ff')}`);
     case 'kalmartinte': return svg('0 0 64 64', `<defs><linearGradient id="${g}" x1="0" x2="1"><stop offset="0" stop-color="#6a4a2e"/><stop offset=".5" stop-color="#9a6a3e"/><stop offset="1" stop-color="#5a3a24"/></linearGradient></defs>
       <ellipse cx="32" cy="58" rx="16" ry="3" fill="#000" opacity=".3"/><path d="M16 16 Q14 34 16 54 H48 Q50 34 48 16 Z" fill="url(#${g})" stroke="#2a180c" stroke-width="2"/>
       <path d="M15 24 H49 M15 46 H49" stroke="#2b2e33" stroke-width="4"/><ellipse cx="32" cy="16" rx="16" ry="4" fill="#120818" stroke="#2a180c" stroke-width="2"/>

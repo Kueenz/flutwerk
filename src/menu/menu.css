@@ -130,11 +130,22 @@ h4.sub { margin: 18px 0 8px; font: 700 18px/1 'Barlow Condensed', sans-serif; co
 .rec b { display: block; font: 800 32px/1 'Barlow Condensed', sans-serif; color: var(--brass-hi); font-variant-numeric: tabular-nums; }
 .rec span { color: var(--paper-d); font-size: 13px; }
 .talents { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
-.tree h4 { margin-bottom: 10px; color: var(--brass-hi); }
+.tree h4 { margin-bottom: 10px; color: var(--brass-hi); display: flex; justify-content: space-between; align-items: baseline; }
+.tree h4 small { font: 600 13px/1 'Barlow Condensed', sans-serif; color: var(--paper-d); }
+.tal-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 0 0 12px; }
+.tal-bar small { color: var(--paper-d); font-size: 12.5px; }
+.tal-row { display: grid; gap: 6px; margin-bottom: 8px; }
+.tal-row + .tal-row { padding-top: 8px; border-top: 1px dashed rgba(214, 178, 106, 0.22); }
+.tal-row.locked .tal { opacity: 0.45; }
+.tal-need { font: 700 11.5px/1 'Barlow Condensed', sans-serif; letter-spacing: 0.06em; text-transform: uppercase; color: var(--brass); }
+.tal-row.locked .tal-need { color: var(--paper-d); }
+.tal-row.cap .tal { border-color: rgba(194, 168, 255, 0.45); background: linear-gradient(135deg, rgba(194, 168, 255, 0.12), rgba(127, 232, 216, 0.08)); }
+.tal-row.cap .tal-dot { border-color: #c2a8ff; }
+.tal.part .tal-dot { border-color: #6fe8a0; color: #b8ffd4; }
 .tal { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 8px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(0, 0, 0, 0.2); color: var(--paper-d); cursor: default; }
 .tal b { display: block; font: 700 16px/1.1 'Barlow Condensed', sans-serif; color: var(--paper); }
 .tal small { font-size: 12.5px; }
-.tal-dot { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font: 800 15px/1 'Barlow Condensed', sans-serif; border: 2px solid rgba(255, 255, 255, 0.15); color: var(--paper-d); }
+.tal-dot { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font: 800 14px/1 'Barlow Condensed', sans-serif; border: 2px solid rgba(255, 255, 255, 0.15); color: var(--paper-d); }
 .tal.open { cursor: pointer; border-color: rgba(214, 178, 106, 0.6); animation: talpulse 1.6s ease-in-out infinite; }
 .tal.open .tal-dot { border-color: var(--brass); color: var(--brass-hi); }
 .tal.has { border-color: rgba(111, 232, 160, 0.45); background: rgba(111, 232, 160, 0.08); }
@@ -171,12 +182,15 @@ dd { margin: 0; }
 .up-icon { width: 64px; height: 64px; border-radius: 16px; display: grid; place-items: center; background: linear-gradient(160deg, #2a8a87, #12404a); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15); }
 .up-icon svg { width: 40px; height: 40px; }
 .up-main p { color: var(--paper-d); font-size: 14px; margin-top: 2px; }
-.pips { display: flex; align-items: center; gap: 5px; margin-top: 8px; }
+.pips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; }
 .pips i { width: 22px; height: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.1); }
 .pips i.on { background: linear-gradient(90deg, var(--brass), var(--brass-hi)); box-shadow: 0 0 8px rgba(214, 178, 106, 0.6); }
 .pips i.r { width: 16px; outline: 1px solid rgba(111, 255, 224, 0.35); outline-offset: 1px; }
 .pips i.r.on { background: linear-gradient(90deg, #3fd8c0, #6fffe0); box-shadow: 0 0 8px rgba(111, 255, 224, 0.6); }
 .pips i:nth-child(6) { margin-left: 6px; }
+.pips i.r2 { width: 8px; outline: 1px solid rgba(194, 168, 255, 0.4); outline-offset: 1px; }
+.pips i.r2.on { background: linear-gradient(90deg, #a888ff, #e0c8ff); box-shadow: 0 0 8px rgba(194, 168, 255, 0.7); }
+.pips i:nth-child(11) { margin-left: 6px; }
 .rare-note { margin-top: 6px; font: 600 13px/1.2 'Barlow Condensed', sans-serif; color: #8ff0e0; }
 .pips span { margin-left: 8px; font: 600 14px/1 'Barlow Condensed', sans-serif; color: #b8ffd4; }
 .up-buy { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }

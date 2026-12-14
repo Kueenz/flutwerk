@@ -1,4 +1,5 @@
 // Kampf-Oberfläche: Lebens- und Erfahrungsbalken, Zielrahmen, Waffenleiste, Namensschilder, Schadenszahlen.
+import { big } from '../shared/num';
 import * as THREE from 'three';
 import { Combat } from '../combat/combat';
 import { Enemy } from '../combat/units';
@@ -71,9 +72,9 @@ export class Hud {
     e.hpBar.classList.toggle('low', hpK < 0.35);
     const low = p.alive && hpK < 0.3;
     if (low !== this.low) { this.low = low; $('hurtFx').classList.toggle('low', low); if (low) $('hurtFx').classList.remove('hit'); }
-    e.hpT.textContent = `${Math.ceil(p.hp)} / ${p.maxHp}`;
+    e.hpT.textContent = `${big(Math.ceil(p.hp))} / ${big(p.maxHp)}`;
     e.xpBar.style.width = `${(c.xp / c.xpNext) * 100}%`;
-    e.goldN.textContent = String(c.gold);
+    e.goldN.textContent = big(c.gold);
 
     // Zielrahmen
     const t = c.target;
@@ -85,7 +86,7 @@ export class Hud {
       e.tframe.classList.toggle('boss', !!(t as Enemy).boss);
       e.tLvl.textContent = String(t.level);
       e.tHp.style.width = `${Math.max(0, t.hp / t.maxHp) * 100}%`;
-      e.tHpT.textContent = `${Math.max(0, Math.ceil(t.hp))} / ${t.maxHp}`;
+      e.tHpT.textContent = `${big(Math.max(0, Math.ceil(t.hp)))} / ${big(t.maxHp)}`;
     }
 
     // Breitseiten: Nachladen und ob das Ziel im Feuerbereich liegt
@@ -123,7 +124,7 @@ export class Hud {
     if (!!boss !== !bb.hidden) bb.hidden = !boss;
     if (boss) {
       $('bossHp').style.width = `${Math.max(0, boss.hp / boss.maxHp) * 100}%`;
-      $('bossHpT').textContent = `${Math.max(0, Math.ceil(boss.hp)).toLocaleString('de-CH')} / ${boss.maxHp.toLocaleString('de-CH')}`;
+      $('bossHpT').textContent = `${big(Math.max(0, Math.ceil(boss.hp)))} / ${big(boss.maxHp)}`;
     }
 
     // Namensschilder über Gegnern (Schilder verschwundener Gegner entfernen)

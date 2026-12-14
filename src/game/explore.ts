@@ -29,7 +29,7 @@ export interface ExploreHooks {
 const SEARCH: Record<string, { verb: string; time: number }> = {
   wrack: { verb: 'durchsuchen', time: 3.5 }, turm: { verb: 'durchsuchen', time: 3.5 }, ruinen: { verb: 'durchsuchen', time: 3.5 },
   plattform: { verb: 'plündern', time: 4 }, riff: { verb: 'Proben nehmen', time: 3 }, kristall: { verb: 'Kristalle abbauen', time: 3.5 },
-  schlot: { verb: 'Schwefel kratzen', time: 3.5 },
+  schlot: { verb: 'Schwefel kratzen', time: 3.5 }, eisberg: { verb: 'Eiskerne bohren', time: 3.5 },
 };
 const COOLDOWN = 10 * 60 * 1000; // ein Ort füllt sich nach 10 Minuten wieder
 const R = Math.random;

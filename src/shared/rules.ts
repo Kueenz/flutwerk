@@ -1,7 +1,8 @@
 // Gemeinsame Regeln für Client und Server (ohne three.js): Schiffsmasse, Hafen, Feuerwinkel, Vorhalt, Treffer.
-import { zone, ZoneDef } from '../world/zones';
+import { zone, ZoneDef, safeAt } from '../world/zones';
 
-export type ShipKind = 'floss' | 'kutter' | 'schoner' | 'fregatte' | 'panzerbarke' | 'sturmvogel' | 'flutbrecher' | 'glimmerklipper' | 'irrlicht' | 'nebelgaleone' | 'nebelkaiserin' | 'schillerschoner' | 'kalmarjaeger';
+export type ShipKind = 'floss' | 'kutter' | 'schoner' | 'fregatte' | 'panzerbarke' | 'sturmvogel' | 'flutbrecher' | 'glimmerklipper' | 'irrlicht' | 'nebelgaleone' | 'nebelkaiserin' | 'schillerschoner' | 'kalmarjaeger'
+  | 'dampffregatte' | 'panzerkreuzer' | 'leviathan' | 'glimmertitan';
 export type ShotAmmo = 'iron' | 'fire' | 'acid' | 'lime' | 'frost' | 'chain';
 
 /** halbe Breite und halbe Länge je Schiffsklasse (B/2 und L/2 der 3D-Baupläne in world/ship.ts) */
@@ -19,11 +20,14 @@ export const SHIP_DIMS: Record<ShipKind, { hb: number; hl: number }> = {
   nebelkaiserin: { hb: 4.1, hl: 14.0 },
   schillerschoner: { hb: 2.1, hl: 7.25 },
   kalmarjaeger: { hb: 2.9, hl: 8.5 },
+  dampffregatte: { hb: 3.2, hl: 11.0 },
+  panzerkreuzer: { hb: 3.7, hl: 13.5 },
+  leviathan: { hb: 4.3, hl: 16.5 },
+  glimmertitan: { hb: 5.0, hl: 20.0 },
 };
 
-/** Hafen von Ankerstadt: kein PvP */
-/** Sicherer Bereich: Hafen von Ankerstadt bzw. Ankerplatz der Zone (kein PvP, Gegner greifen nicht an) */
-export const inSafe = (x: number, z: number, zn: ZoneDef = zone()) => Math.hypot(x - zn.safe.x, z - zn.safe.z) < zn.safe.r;
+/** Sicherer Bereich: Hafen bzw. Ankerplatz der Zone und alle Aussenposten (kein PvP, Gegner greifen nicht an) */
+export const inSafe = (x: number, z: number, zn: ZoneDef = zone()) => safeAt(zn, x, z) !== null;
 
 /** Neulingsschutz: wer darunter ist, kann nicht angegriffen werden und greift niemanden an */
 export const PVP_MIN_LEVEL = 3;
@@ -76,4 +80,6 @@ export const CANNONS: Record<ShipKind, number[]> = {
   floss: [0.4], kutter: [-1.3, 0.9, 2.7], schoner: [-2.6, -0.1, 2.2], fregatte: [-2.3, -0.3, 1.7, 3.6], panzerbarke: [-1.9, -0.1, 1.9, 3.5], irrlicht: [-1.5, 0.8, 2.8],
   sturmvogel: [-2.8, -0.9, 1.0, 2.9], flutbrecher: [-3.6, -1.6, 0.4, 2.4, 4.3], glimmerklipper: [-3.4, -1.2, 1.0, 3.2],
   nebelgaleone: [-4.4, -2.2, 0, 2.2, 4.4], nebelkaiserin: [-7.5, -5.0, -2.5, 0, 2.5, 5.0, 7.5], schillerschoner: [-2.8, -0.4, 2.0, 4.0], kalmarjaeger: [-3.2, -1.0, 1.2, 3.4],
+  dampffregatte: [-6.2, -3.8, -1.4, 1.0, 3.4, 5.8], panzerkreuzer: [-9.6, -6.4, -3.2, 0, 3.2, 6.4, 9.6],
+  leviathan: [-11.9, -8.5, -5.1, -1.7, 1.7, 5.1, 8.5, 11.9], glimmertitan: [-15.3, -11.9, -8.5, -5.1, -1.7, 1.7, 5.1, 8.5, 11.9, 15.3],
 };

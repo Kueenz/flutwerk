@@ -22,7 +22,8 @@ const KIND: Record<PoiKind, { label: string; color: string }> = {
   hafen: { label: 'Hafen', color: '#3b2c1e' }, leuchtturm: { label: 'Leuchtturm', color: '#d23a2e' }, ruinen: { label: 'Ruinen', color: '#8a7a6a' },
   wrack: { label: 'Wrack', color: '#9a5a32' }, turm: { label: 'Turm', color: '#7a4a30' }, riff: { label: 'Riff', color: '#e05ab8' },
   schlot: { label: 'Schlot', color: '#ff6a20' }, kristall: { label: 'Kristalle', color: '#e8d22a' }, plattform: { label: 'Bohrinsel', color: '#c9a23a' },
-  insel: { label: 'Insel', color: '#2f6a3a' },
+  insel: { label: 'Insel', color: '#2f6a3a' }, eisberg: { label: 'Eisberg', color: '#8ad0ff' },
+  posten: { label: 'Aussenposten (sicher)', color: '#2a9a6a' },
 };
 
 export class SeaChart {
@@ -42,7 +43,10 @@ export class SeaChart {
   /** liefert den aktuellen Zustand für die Zeichnung */
   state?: () => ChartState;
   /** schon entdeckter Ort? (unentdeckte erscheinen als «?») */
-  isFound: (id: string) => boolean = () => true;
+  private found: (id: string) => boolean = () => true;
+  /** Aussenposten sind immer eingezeichnet */
+  get isFound() { return (id: string) => id.includes('-posten') || this.found(id); }
+  set isFound(f: (id: string) => boolean) { this.found = f; }
   private listKey = '';
 
   constructor(private base: HTMLCanvasElement, host: HTMLElement) {
@@ -211,10 +215,12 @@ export class SeaChart {
     }
     const zn = zone();
     // sicherer Hafen / Ankerplatz
-    const sx = this.px(zn.safe.x), sz = this.px(zn.safe.z);
-    c.strokeStyle = 'rgba(184,255,212,0.95)'; c.setLineDash([3, 3]); c.lineWidth = 1.5;
-    c.beginPath(); c.arc(sx, sz, Math.max(5, zn.safe.r * k), 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
-    this.anchor(c, sx, sz);
+    for (const sp of [zn.safe, ...zn.outposts]) {
+      const sx = this.px(sp.x), sz = this.px(sp.z);
+      c.strokeStyle = 'rgba(184,255,212,0.95)'; c.setLineDash([3, 3]); c.lineWidth = 1.5;
+      c.beginPath(); c.arc(sx, sz, Math.max(5, sp.r * k), 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+      this.anchor(c, sx, sz);
+    }
     // Orte
     const small = I < 480;
     for (const p of zn.pois) {
@@ -231,6 +237,11 @@ export class SeaChart {
         continue;
       }
       if (p.kind === 'hafen') continue;
+      if (p.kind === 'posten') {
+        c.font = `700 ${small ? 9 : 11}px 'Barlow Condensed', system-ui, sans-serif`; c.fillStyle = 'rgba(16,70,46,0.95)';
+        c.fillText(p.name, x, z + 15);
+        continue;
+      }
       c.save(); c.translate(x, z); c.rotate(Math.PI / 4);
       c.fillStyle = 'rgba(20,12,6,0.75)'; c.fillRect(-5, -5, 10, 10);
       c.fillStyle = col; c.fillRect(-3.6, -3.6, 7.2, 7.2);

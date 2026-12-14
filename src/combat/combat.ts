@@ -1,4 +1,5 @@
 // Kampfsystem: Zielerfassung, Breitseiten, Harpune, Schaden, Beute, Erfahrung, Untergang.
+import { big } from '../shared/num';
 import * as THREE from 'three';
 import { Ship } from '../world/ship';
 import { Heightmap } from '../world/heightmap';
@@ -12,7 +13,7 @@ import { rollRank, LEGENDS, SHINY_TROPHY } from '../shared/collect';
 import { EventMods, NO_MODS, eventMods, SLOT, galleonRoute } from '../shared/events';
 import { GALLEON_CHEST } from '../shared/pvp';
 import { cellOf } from '../world/grid';
-import { ringOf } from '../world/zones';
+import { ringOf, nearestSafe } from '../world/zones';
 import { zone, tierAt } from '../world/zones';
 import { HALF } from '../config';
 import { inSafe } from '../shared/rules';
@@ -117,6 +118,7 @@ export class Combat {
       const p = this.deepNear(s.x, s.z);
       const e = s.kind === 'serpent' || s.kind === 'worm' ? new Serpent(p.x, p.z, s.kind === 'worm') : s.kind === 'jelly' ? new Jelly(p.x, p.z) : s.kind === 'crab' ? new Crab(p.x, p.z) : new Raider(p.x, p.z, s.design);
       e.tier = tierAt(zn, p.x, p.z);
+      e.applySkin(zn.id);
       this.enemies.push(e);
       this.group.add(e.object3d);
       if (e instanceof Raider) { this.group.add(e.wake.mesh); e.ship.fire = fx.sparks; }
@@ -555,11 +557,11 @@ export class Combat {
     if (!mine) return;
     this.prog.stats.hits++;
     if (crit) {
-      this.ev.number(x, e.aimY + 3, z, `${dmg}!`, 'crit');
+      this.ev.number(x, e.aimY + 3, z, `${big(dmg)}!`, 'crit');
       this.ev.sound('crit', 0.8);
       this.onEvent?.('crit');
       this.prog.stats.crits = (this.prog.stats.crits ?? 0) + 1;
-    } else this.ev.number(x, e.aimY + 2.5, z, `-${dmg}`, 'dmg');
+    } else this.ev.number(x, e.aimY + 2.5, z, `-${big(dmg)}`, 'dmg');
     this.ev.sound('hit', 0.7);
   }
 
@@ -590,7 +592,7 @@ export class Combat {
     this.splinters(x, u.aimY + 0.6, z);
     this.fx.sparks.emit({ x, y: u.aimY + 0.8, z, max: 0.18, s0: 2.6, s1: 0.6, r: 3, g: 1.6, b: 0.5, a: 1, fadeIn: 0.01 });
     (u as { ship?: Ship }).ship?.hitFlash();
-    if (mine) { this.ev.number(x, u.aimY + 2.5, z, `-${dmg}`, 'dmg'); this.prog.stats.hits++; }
+    if (mine) { this.ev.number(x, u.aimY + 2.5, z, `-${big(dmg)}`, 'dmg'); this.prog.stats.hits++; }
     this.ev.sound('hit', mine ? 0.8 : 0.4 * this.volumeAt(x, z) + 0.1);
   }
 
@@ -609,7 +611,7 @@ export class Combat {
     if (from === this.player && u !== this.player && ((u as Enemy).boss || (u as Enemy).legend)) n *= this.stats.bossMul;
     // Rostkrebs: dicker Panzer – Säure frisst ihn auf, alles andere prallt teilweise ab
     if ((u as Enemy).kind === 'crab') n *= kind === 'acid' ? 1.6 : kind === 'burn' ? 1 : 0.6;
-    if (from === this.player && u !== this.player) n *= this.beastMul(u);
+    if (from === this.player && u !== this.player) n *= this.beastMul(u) * (u.isCreature ? this.stats.beastMul : this.stats.shipMul);
     // Volltreffer: jede zehnte Kugel trifft eine Schwachstelle (Pulvermischung erhöht die Chance)
     const crit = from === this.player && u !== this.player && kind !== 'burn' && this.R() < this.stats.crit;
     if (crit) n *= 1.6;
@@ -618,7 +620,7 @@ export class Combat {
       const died = this.player.ship.damage(n);
       this.player.ship.hitFlash();
       this.ev.hurt?.(n / this.player.maxHp);
-      this.ev.number(x, y + 2.5, z, `-${n}`, 'hurt');
+      this.ev.number(x, y + 2.5, z, `-${big(n)}`, 'hurt');
       this.ev.shake(Math.min(0.7, 0.15 + n / 90));
       if (died) this.playerDied();
       return;
@@ -637,7 +639,7 @@ export class Combat {
         const a = this.R() * Math.PI * 2, sp = 4 + this.R() * 6;
         this.fx.sparks.emit({ x, y: y + 0.6, z, vx: Math.cos(a) * sp, vy: 2 + this.R() * 4, vz: Math.sin(a) * sp, grav: 8, drag: 1, max: 0.5, s0: 1.1, s1: 0.1, r: 3, g: 2.6, b: 1, a: 1, fadeIn: 0.01 });
       }
-    } else this.ev.number(x, y + 2.5, z, `-${n}`, 'dmg');
+    } else this.ev.number(x, y + 2.5, z, `-${big(n)}`, 'dmg');
     if (e.hp <= 0) this.killed(e);
   }
 
@@ -778,7 +780,7 @@ export class Combat {
     const diff = Math.max(0.4, 1 + (e.level - this.player.level) * 0.2);
     const xp = Math.round(e.xp * diff * this.stats.xpMul * M.xp);
     this.addXp(xp);
-    this.ev.number(e.x, 4, e.z, `+${xp} EP`, 'xp');
+    this.ev.number(e.x, 4, e.z, `+${big(xp)} EP`, 'xp');
     this.ev.sound('kill', this.volumeAt(e.x, e.z));
     // Effekt
     for (let k = 0; k < 40; k++) {
@@ -818,7 +820,7 @@ export class Combat {
   private pickup(c: LootContent, x: number, y: number, z: number) {
     this.prog.gold += c.gold;
     this.prog.stats.goldEarned += c.gold;
-    this.ev.number(x, y + 1.5, z, `+${c.gold} Gold`, 'gold');
+    this.ev.number(x, y + 1.5, z, `+${big(c.gold)} Gold`, 'gold');
     if (c.fire > 0) { this.prog.ammo.fire += c.fire; setTimeout(() => this.ev.number(x, y + 1.5, z, `+${c.fire} Brandkugeln`, 'info'), 250); }
     let delay = 500;
     for (const [k, n] of Object.entries(c.res ?? {})) {
@@ -853,13 +855,15 @@ export class Combat {
     this.ev.died();
     this.ev.sound('sink');
     for (const e of this.enemies) e.aggro = false;
-    const lost = Math.floor(this.prog.gold * 0.25);
+    const lost = Math.floor(this.prog.gold * 0.25 * this.stats.lossMul);
     this.prog.gold -= lost;
     this.lastLoss = lost;
     this.prog.stats.sunk++;
     this.player.ship.onSunk = () => {
-      const sp = zone().spawn;
-      this.player.ship.respawn(sp.x - 8, sp.z, sp.heading);
+      // wieder flott am nächsten sicheren Liegeplatz (Ankerplatz oder Aussenposten)
+      const zn = zone(), near = nearestSafe(zn, this.player.x, this.player.z);
+      if (near.name === zn.port) this.player.ship.respawn(zn.spawn.x - 8, zn.spawn.z, zn.spawn.heading);
+      else this.player.ship.respawn(near.x - 9, near.z + 4, Math.random() * 6.28);
       this.ev.respawned();
       if (lost > 0) this.ev.toast(`${lost} Gold sind mit dem Schiff versunken`);
     };

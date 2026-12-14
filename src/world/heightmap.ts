@@ -4,7 +4,7 @@ import { fbm, noise2 } from '../noise';
 import { zone, ZoneDef } from './zones';
 import type { Island, Sandbar } from './layout';
 
-export interface Obstacle { x: number; z: number; r: number }
+export interface Obstacle { x: number; z: number; r: number; /** Schaumstärke im Wasser (Stege auf Pfählen schäumen kaum) */ foam?: number }
 
 // Insel-Querschnitt: d = normierter Abstand (1 = Küste)
 function profile(d: number, peak: number, r: number) {
@@ -118,7 +118,7 @@ export class Heightmap {
         for (let i = i0; i <= i1; i++) {
           const x = -HALF + (i + 0.5) * this.cell;
           const d = Math.hypot(x - o.x, z - o.z);
-          const v = 1 - smoothstep(o.r * 0.85, o.r * 1.3 + 2.4, d);
+          const v = (1 - smoothstep(o.r * 0.85, o.r * 1.3 + 2.4, d)) * (o.foam ?? 1);
           const k = j * n + i;
           if (v > this.foam[k]) this.foam[k] = v;
         }
