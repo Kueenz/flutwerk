@@ -72,7 +72,9 @@ class PgStore implements Store {
     const host = (() => { try { return new URL(this.url).hostname; } catch { return ''; } })();
     // interne Adressen (localhost, Render-intern ohne Punkt) ohne TLS, alles andere mit
     const ssl = /sslmode=/.test(this.url) || process.env.PGSSL === '0' || host === 'localhost' || host === '127.0.0.1' || !host.includes('.') ? undefined : { rejectUnauthorized: false };
-    this.pool = new pg.Pool({ connectionString: this.url, ssl, max: 4 });
+    // Neon & Co. trennen ungenutzte Verbindungen: ohne diesen Handler würde der Fehler den Server beenden
+    this.pool = new pg.Pool({ connectionString: this.url, ssl, max: 4, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 15_000 });
+    this.pool.on('error', (e: Error) => console.error('Postgres-Verbindung getrennt:', e.message));
     await this.pool.query(`CREATE TABLE IF NOT EXISTS fw_accounts (
       key text PRIMARY KEY, name text NOT NULL, data jsonb NOT NULL, save text, saved_at bigint NOT NULL DEFAULT 0,
       level int NOT NULL DEFAULT 1, ruhm int NOT NULL DEFAULT 0, gold bigint NOT NULL DEFAULT 0)`);
@@ -107,16 +109,32 @@ function metaOf(save: string): Meta {
 
 export class Accounts {
   store!: Store;
+  /** DATABASE_URL gesetzt, aber die Datenbank war beim Start nicht erreichbar */
+  dbError = '';
   /** Fehlversuche je Adresse (gegen Durchprobieren von Passwörtern) */
   private tries = new Map<string, { n: number; t: number }>();
 
   async init() {
     const url = process.env.DATABASE_URL;
     if (url) {
-      try { const s = new PgStore(url); await s.init(); this.store = s; } catch (e) { console.error('Postgres nicht erreichbar – nehme Datei:', (e as Error).message); }
+      // eine schlafende Datenbank (Neon) braucht beim ersten Mal ein paar Sekunden
+      for (let i = 0; i < 4 && !this.store; i++) {
+        try { const s = new PgStore(url); await s.init(); this.store = s; this.dbError = ''; }
+        catch (e) {
+          this.dbError = (e as Error).message;
+          console.error(`Postgres nicht erreichbar (Versuch ${i + 1}/4):`, this.dbError);
+          if (i < 3) await new Promise((r) => setTimeout(r, 2000 * 2 ** i));
+        }
+      }
+      if (!this.store) console.error('Postgres bleibt unerreichbar – Konten landen vorerst in einer Datei und gehen bei einem Neustart verloren');
     }
     if (!this.store) { const s = new FileStore(process.env.DATA_DIR || join(process.cwd(), 'data')); await s.init(); this.store = s; }
     return this.store.kind;
+  }
+  /** Speicherort für Spiel und /health: «Datenbank», «Datei» oder «Datei (geht verloren)» auf Render ohne Datenbank */
+  get where() {
+    if (this.store.kind !== 'Datei') return 'Datenbank';
+    return process.env.RENDER || this.dbError ? 'Datei (geht verloren)' : 'Datei';
   }
 
   private token(r: Rec) {
@@ -156,7 +174,7 @@ export class Accounts {
       save: s, savedAt: s ? num(savedAt, 0, 1e15) || Date.now() : 0, meta: metaOf(s ?? '{}'), seen: Date.now() };
     const token = this.token(r);
     await this.store.put(r);
-    return { token, name: r.name, savedAt: r.savedAt };
+    return { token, name: r.name, savedAt: r.savedAt, store: this.where };
   }
 
   async login(name: unknown, pass: unknown) {
@@ -169,7 +187,7 @@ export class Accounts {
     const token = this.token(r);
     r.seen = Date.now();
     await this.store.put(r);
-    return { token, name: r.name, save: r.save, savedAt: r.savedAt, meta: r.meta };
+    return { token, name: r.name, save: r.save, savedAt: r.savedAt, meta: r.meta, store: this.where };
   }
 
   // --- HTTP-Schnittstelle unter /api/ ---
@@ -192,7 +210,7 @@ export class Accounts {
       case 'save': {
         const r = await auth();
         if (!r) return send(401, { err: 'Bitte neu anmelden' });
-        if (req.method === 'GET') return send(200, { name: r.name, save: r.save, savedAt: r.savedAt, meta: r.meta });
+        if (req.method === 'GET') return send(200, { name: r.name, save: r.save, savedAt: r.savedAt, meta: r.meta, store: this.where });
         const save = body?.save, at = num(body?.savedAt, 0, 1e15);
         if (typeof save !== 'string' || save.length > MAX_SAVE) return send(400, { err: 'Spielstand ungültig' });
         try { JSON.parse(save); } catch { return send(400, { err: 'Spielstand ungültig' }); }
@@ -202,14 +220,14 @@ export class Accounts {
         if (r.save && stale && !body?.force) return send(409, { err: 'Im Konto liegt ein neuerer Spielstand', savedAt: r.savedAt, meta: r.meta });
         r.save = save; r.savedAt = at || Date.now(); r.meta = metaOf(save); r.seen = Date.now();
         await this.store.put(r);
-        return send(200, { ok: true, savedAt: r.savedAt });
+        return send(200, { ok: true, savedAt: r.savedAt, store: this.where });
       }
       case 'logout': {
         const r = await auth();
         if (r) { r.tokens = r.tokens.filter((t) => t !== sha(String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, ''))); await this.store.put(r); }
         return send(200, { ok: true });
       }
-      case 'top': return send(200, { top: await this.store.top(50), store: this.store.kind });
+      case 'top': return send(200, { top: await this.store.top(50), store: this.where });
     }
     return send(404, { err: 'unbekannt' });
   }

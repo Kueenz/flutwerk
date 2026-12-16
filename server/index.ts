@@ -407,8 +407,19 @@ const log = (s: string) => console.log(new Date().toISOString().slice(11, 19), s
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
 async function serve(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://x');
-  if (url.pathname.startsWith('/api/')) { await accounts.http(req, res, url.pathname.slice(5)); return; }
-  if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, rooms: rooms.map((r) => ({ zone: r.zn.id, players: r.players.size })) })); return; }
+  if (url.pathname.startsWith('/api/')) {
+    try { await accounts.http(req, res, url.pathname.slice(5)); }
+    catch (e) {
+      log(`Konto-Anfrage fehlgeschlagen: ${(e as Error).message}`);
+      if (!res.headersSent) { res.writeHead(503, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); res.end(JSON.stringify({ err: 'Speicher gerade nicht erreichbar – gleich nochmal versuchen' })); }
+    }
+    return;
+  }
+  if (url.pathname === '/health') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, konten: accounts.where, ...(accounts.dbError ? { datenbankFehler: accounts.dbError } : {}), rooms: rooms.map((r) => ({ zone: r.zn.id, players: r.players.size })) }));
+    return;
+  }
   const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
   const file = join(ROOT, rel);
   if (!file.startsWith(ROOT) || !existsSync(file)) { res.writeHead(404); res.end('nicht gefunden'); return; }
@@ -465,6 +476,6 @@ setInterval(() => { for (const r of rooms) r.snapshot(); }, 1000 / SNAP_HZ);
 
 const accounts = new Accounts();
 accounts.init().then((kind) => {
-  log(`Konten: ${kind}${kind === 'Datei' ? ' (ohne DATABASE_URL – auf Render ohne Festplatte gehen Konten bei Neustarts verloren)' : ''}`);
+  log(`Konten: ${kind}${kind === 'Datei' ? (accounts.dbError ? ' – DATABASE_URL gesetzt, aber die Datenbank antwortet nicht!' : ' (ohne DATABASE_URL – auf Render ohne Festplatte gehen Konten bei Neustarts verloren)') : ''}`);
   http.listen(PORT, () => log(`Flutwerk-Server läuft auf Port ${PORT} (Spiel: http://localhost:${PORT}/, WebSocket: /ws)`));
 });

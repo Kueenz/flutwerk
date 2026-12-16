@@ -58,12 +58,23 @@ Im Mehrspieler-Fenster (Personen-Symbol unten rechts) gibt es «Konto erstellen�
 
 Wo die Konten liegen:
 
-- **Ohne `DATABASE_URL`:** in einer Datei unter `DATA_DIR` (Standard `./data`). Lokal reicht das. **Auf dem kostenlosen Render-Plan geht diese Datei bei jedem Neustart und jedem Deploy verloren** – Konten und Spielstände sind dann weg.
-- **Mit `DATABASE_URL`:** in PostgreSQL, dauerhaft. Zwei einfache Wege:
-  - [Neon](https://neon.tech) (kostenloser Plan): Projekt anlegen, Verbindungs-URL kopieren.
-  - Render Postgres: im Render-Dashboard «New → Postgres», dann die «Internal Database URL» nehmen (der kostenlose Plan läuft nach einiger Zeit ab).
+- **Ohne `DATABASE_URL`:** in einer Datei unter `DATA_DIR` (Standard `./data`). Lokal reicht das. **Auf dem kostenlosen Render-Plan geht diese Datei bei jedem Neustart und jedem Deploy verloren** – Konten und Spielstände sind dann weg. Das Spiel warnt dann im Konto-Fenster.
+- **Mit `DATABASE_URL`:** in PostgreSQL, dauerhaft. Die Tabelle legt der Server beim Start selbst an.
 
-  Die URL in Render beim Dienst unter «Environment» als `DATABASE_URL` eintragen. Die Tabelle legt der Server beim Start selbst an.
+### Datenbank einrichten (Neon, kostenlos, ca. 5 Minuten)
+
+1. Auf [neon.tech](https://neon.tech) mit GitHub oder Google anmelden und ein Projekt anlegen. Name z. B. `flutwerk`; als Region dieselbe wie der Render-Dienst (Render → Dienst → «Settings» → «Region»; ohne Angabe in `render.yaml` ist das Oregon, bei Neon «AWS US West 2 (Oregon)»).
+2. Im Projekt auf «Connect» klicken und den Connection String kopieren. Er beginnt mit `postgresql://` und enthält `sslmode=require`.
+3. Im [Render-Dashboard](https://dashboard.render.com) den Dienst `flutwerk` öffnen → «Environment» → «Add Environment Variable»: Key `DATABASE_URL`, Value = der kopierte String → «Save, rebuild, and deploy».
+4. Nach dem Deploy `https://<dein-dienst>.onrender.com/health` öffnen. Dort muss `"konten":"Datenbank"` stehen. Steht dort `"Datei (geht verloren)"` und `datenbankFehler`, stimmt die URL nicht.
+
+Die URL ist ein Passwort: nur in Render eintragen, nie ins Repository.
+
+Konten, die vorher in der Datei lagen, ziehen nicht mit um – sie waren auf Render ohnehin nach dem letzten Deploy weg. Wer sein Konto verloren hat, legt es einfach neu an; der Spielstand im Browser bleibt erhalten und wird der erste Stand im neuen Konto.
+
+Robustheit: Schläft die Datenbank (Neon pausiert nach ein paar Minuten ohne Anfragen), wacht sie bei der nächsten Anfrage auf. Ist sie beim Serverstart nicht erreichbar, versucht der Server es viermal und arbeitet sonst mit der Datei weiter (und meldet das in `/health` und im Spiel). Fällt sie im Betrieb aus, bekommt das Spiel eine Fehlermeldung, der Server läuft weiter.
+
+Alternative: Render Postgres («New → Postgres», dann die «Internal Database URL» nehmen). Der kostenlose Plan dort läuft nach einer Frist ab (bisher 30 Tage) – der von Neon nicht.
 
 Die Bestenliste (Logbuch → Ruhm) liest aus demselben Speicher.
 

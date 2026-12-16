@@ -26,6 +26,8 @@ export class Account {
   lastSync = 0;
   /** Stand im Konto, wenn er neuer ist als dieser hier (anderes Gerät) */
   conflict: { savedAt: number; level: number } | null = null;
+  /** wo der Server die Konten ablegt («Datenbank», «Datei», «Datei (geht verloren)») */
+  store = '';
   onChange?: () => void;
   private pushed = 0;
   /** Stand im Konto, auf dem dieser Spielstand aufbaut (savedAt im Konto beim letzten Abgleich) */
@@ -50,7 +52,9 @@ export class Account {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(ms),
       });
-      return { code: r.status, data: await r.json().catch(() => ({})) };
+      const data = await r.json().catch(() => ({}));
+      if (typeof data.store === 'string') this.store = data.store;
+      return { code: r.status, data };
     } catch { return { code: 0, data: { err: 'Server nicht erreichbar' } }; }
   }
 

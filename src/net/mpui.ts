@@ -141,6 +141,7 @@ export class MpUi {
         : a.status === 'fehler' ? `<span class="acc-bad">⚠ ${esc(a.why)}</span>`
         : `<span>☁ ${a.lastSync ? `gesichert ${ago(a.lastSync)}` : 'wird gesichert …'}</span>`;
       return `<div class="mp-acc on"><p class="acc-me"><b>⚓ ${esc(a.name)}</b>${st}</p>
+        ${a.store.includes('verloren') ? '<p class="acc-bad">⚠ Der Server hat keine Datenbank – Konten gehen beim nächsten Neustart verloren.</p>' : ''}
         ${a.status === 'konflikt' ? `<div class="mp-row"><button class="btn-log" data-mp="acc-pullc">Konto-Stand laden</button><button class="btn" data-mp="acc-force">Diesen behalten</button></div>` : ''}
         <div class="mp-row"><button class="btn" data-mp="acc-save">Jetzt sichern</button><button class="btn" data-mp="acc-out">Abmelden</button></div></div>`;
     }
