@@ -114,11 +114,11 @@ node scripts/to-artifact.cjs
 - Klick auf einen Gegner: Ziel erfassen – die Kanonen feuern automatisch, sobald das Ziel seitlich in einer Breitseite liegt
 - Leertaste: Harpune (nach vorne) · 1–5: Munition · R: Reparatur · Tab: nächstes Ziel · Esc: Ziel lösen · P: Rangliste (im Mehrspieler)
 - B (oder I): Logbuch – Kapitän & Talente, Aufträge, Laderaum, Werft, Waffenkammer, Labor, Crew, Gilde, Bestiarium, Seekarte; Zahnrad: Einstellungen
-- T: Zeit anhalten · M: Ton · N: Musik · H: Oberfläche ausblenden · Enter: Chat (im Mehrspieler)
+- T: Zeit anhalten · M: Seekarte · L: Ton · N: Musik · K: Anzeige einklappen (auch per Pfeil-Knopf unten rechts, bleibt gespeichert) · H: Oberfläche ganz ausblenden · Enter: Chat (im Mehrspieler)
 
 ## Testhilfen
 
-- `scripts/shot.cjs`: Screenshots per Playwright (URL-Parameter `hour`, `zoom`, `x`, `z`, `tx`, `tz`, `warp`, `ui=0`, `paused=1`)
+- `scripts/shot.cjs`: Screenshots per Playwright (URL-Parameter `hour`, `zoom`, `x`, `z`, `tx`, `tz`, `warp`, `ui=0`, `hud=compact`, `paused=1`)
 - `scripts/fight.cjs`: simuliert Gefechte gegen alle drei Gegnertypen und gibt das Ergebnis aus
 - `scripts/scenario.cjs`: Screenshots von Harpune, Beute und Untergang
 - `scripts/menutest.cjs`: klickt sich durchs Logbuch und prüft, ob Käufe die Werte ändern

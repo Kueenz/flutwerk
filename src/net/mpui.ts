@@ -39,7 +39,7 @@ export class MpUi {
     this.btn.className = 'btn icon mp-btn';
     this.btn.title = 'Mehrspieler';
     this.btn.innerHTML = '<svg viewBox="0 0 20 20"><circle cx="7" cy="7" r="3"/><circle cx="14" cy="8" r="2.4"/><path d="M1.5 17 Q7 10 12.5 17 M11 16.5 Q14 12 18.5 16.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span class="mp-n" id="mpN"></span><i class="mp-dot"></i>';
-    document.querySelector('.corner-row')!.prepend(this.btn);
+    document.querySelector('.corner-tools')!.prepend(this.btn);
     this.btn.addEventListener('click', () => this.toggle());
 
     this.dlg = document.createElement('section');

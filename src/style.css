@@ -61,7 +61,7 @@ body { font: 15px/1.4 'Barlow', system-ui, sans-serif; color: var(--paper); -web
 .chart canvas { width: 100%; height: 100%; display: block; border-radius: 50%; cursor: pointer; background: #12486e; }
 .chart-n { position: absolute; top: -2px; left: 50%; transform: translateX(-50%); font: 800 12px/1 'Barlow Condensed', sans-serif;
   color: #1b1408; background: #e9c98a; border-radius: 99px; padding: 2px 5px; }
-.corner-row { display: flex; gap: 6px; }
+.corner-row, .corner-tools { display: flex; gap: 6px; align-items: center; }
 .btn.icon svg { color: var(--paper); }
 .toast {
   position: absolute; top: calc(env(safe-area-inset-top, 0px) + 84px); left: 50%; transform: translate(-50%, -6px);
@@ -335,7 +335,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 /* Handy quer und flache Fenster: Platz für das Spielfeld */
 @media (max-height: 500px) {
   .brand, .chip, .quests, .hint { display: none; }
-  .topbar { top: calc(env(safe-area-inset-top, 0px) + 12px); left: max(16px, env(safe-area-inset-left, 0px)); transform: none; width: min(520px, calc(100% - 330px)); min-width: 260px; }
+  .topbar { top: calc(env(safe-area-inset-top, 0px) + 12px); left: max(16px, env(safe-area-inset-left, 0px)); transform: none; width: min(520px, calc(100% - 350px)); min-width: 260px; }
   .status, .tframe { padding: 6px 10px 8px; }
   .chart { width: 104px; height: 104px; padding: 4px; }
   .hotbar { left: max(16px, env(safe-area-inset-left, 0px)); transform: none; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); }
@@ -355,7 +355,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 .mp-btn .mp-dot { position: absolute; left: 4px; bottom: 4px; width: 7px; height: 7px; border-radius: 50%; background: #5a6a78; }
 .mp-btn[data-st='online'] .mp-dot { background: #6fe8a0; box-shadow: 0 0 6px #6fe8a0; }
 .mp-btn[data-st='verbinde'] .mp-dot, .mp-btn[data-st='getrennt'] .mp-dot { background: #ffc45a; animation: warnb 0.6s infinite alternate; }
-.mp-dlg { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 74px); width: min(330px, calc(100% - 32px)); z-index: 12; pointer-events: auto;
+.mp-dlg { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 108px); width: min(330px, calc(100% - 32px)); z-index: 12; pointer-events: auto;
   padding: 14px; border-radius: 16px; background: linear-gradient(180deg, #14324a, #0b1e2e); border: 1px solid var(--brass); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55); color: var(--paper); font: 14px/1.4 'Barlow', sans-serif; }
 .mp-dlg[hidden] { display: none; }
 .mp-dlg header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
@@ -375,7 +375,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 .mp-list em, .plate-rival em { color: var(--brass); font-style: normal; }
 .mp-list small { margin-left: auto; color: #ff9a86; }
 .mp-hint { font-size: 12.5px; color: var(--paper-dim); }
-.mp-dlg { max-height: calc(100% - 100px); overflow: auto; }
+.mp-dlg { max-height: calc(100% - 132px); overflow: auto; }
 .mp-acc { margin: 8px 0 4px; padding: 10px; border-radius: 12px; background: rgba(0, 0, 0, 0.22); border: 1px solid rgba(214, 178, 106, 0.22); }
 .mp-acc label:first-of-type { margin-top: 4px; }
 .mp-acc .mp-hint { margin: 8px 0 0; }
@@ -590,3 +590,46 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   .pvp-board td, .pvp-board th { padding: 4px 3px; font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) { .pvp-me.wanted, .pl-wanted { animation: none; } .pvp-banner { transition: opacity 0.2s; } }
+
+/* --- Anzeige einklappen (Knopf unten rechts, Taste K) --- */
+.btn-fold svg { width: 18px; height: 18px; fill: none; transition: transform 0.25s; }
+#hud.compact .btn-fold svg { transform: rotate(180deg); }
+#hud.compact .btn-fold { border-color: var(--brass); }
+#hud.compact :is(.brand, .chip, .quests, .hint, .gridpos, .evchip, .fps, #btnSound, #btnQuality),
+#hud.compact .mp-btn:not([data-st='online'], [data-st='verbinde'], [data-st='getrennt']) { display: none; }
+@media (max-width: 1100px) and (min-width: 601px) {
+  #hud.compact .topbar { top: calc(env(safe-area-inset-top, 0px) + 16px); width: min(560px, calc(100% - 360px)); }
+}
+/* Tablet hochkant / schmale Fenster: Schnellleiste ist mittig und breit, Knöpfe darüber */
+@media (max-width: 1100px) and (min-width: 601px) and (min-height: 501px) {
+  .corner { bottom: calc(env(safe-area-inset-bottom, 0px) + 96px); }
+  .bossbar { width: min(520px, calc(100% - 440px)); min-width: 300px; }
+  .mp-dlg { bottom: calc(env(safe-area-inset-bottom, 0px) + 188px); max-height: calc(100% - 212px); }
+}
+/* Handy quer: fps weg, Mehrspieler-Fenster nutzt die volle Höhe */
+@media (max-height: 500px) {
+  .fps { display: none; }
+  .mp-dlg { bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); max-height: calc(100% - 32px); }
+}
+@media (pointer: coarse) { .corner-row .btn.icon { width: 40px; height: 40px; } .corner-row .btn.icon svg { width: 20px; height: 20px; } }
+
+/* Handy hochkant: links Lebensbalken, rechts eine Spalte (Beute, Karte, Feld, Event), Knöpfe unten über der Leiste */
+@media (max-width: 600px) {
+  .brand { display: none; }
+  .topbar { top: calc(env(safe-area-inset-top, 0px) + 16px); width: calc(100% - 146px); }
+  .purse { flex-direction: column; align-items: flex-end; gap: 4px; }
+  .loot { padding: 5px 9px 5px 8px; gap: 6px; border-radius: 11px; }
+  .loot-n { font-size: 20px; }
+  .coin, .gem { width: 14px; height: 14px; }
+  .chart { top: calc(env(safe-area-inset-top, 0px) + 92px); }
+  .gridpos { top: calc(env(safe-area-inset-top, 0px) + 204px); }
+  .evchip { top: calc(env(safe-area-inset-top, 0px) + 258px); }
+  .chip { top: auto; right: auto; left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 87px); }
+  .corner { top: auto; left: auto; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 84px); flex-direction: row; align-items: center; }
+  .toast { top: calc(env(safe-area-inset-top, 0px) + 156px); left: max(16px, env(safe-area-inset-left, 0px)); transform: translateY(-6px);
+    white-space: normal; max-width: calc(100% - 152px); }
+  .toast.show { transform: none; }
+  .act-prompt, .bossbar { bottom: calc(env(safe-area-inset-bottom, 0px) + 136px); }
+  .bark { bottom: calc(env(safe-area-inset-bottom, 0px) + 186px); }
+  .mp-dlg { bottom: calc(env(safe-area-inset-bottom, 0px) + 134px); max-height: calc(100% - 160px); overflow-y: auto; }
+}

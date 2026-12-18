@@ -810,6 +810,21 @@ async function start(saved: Saved = {}) {
     syncSound();
   };
   btnSound.addEventListener('click', toggleSound);
+  // Anzeige einklappen: lässt nur Lebensbalken, Beute, Mini-Karte, Schnellleiste und Logbuch stehen
+  const btnFold = $('btnFold');
+  const setCompact = (on: boolean, save = true) => {
+    hud.classList.toggle('compact', on);
+    const t = on ? 'Anzeige ausklappen' : 'Anzeige einklappen';
+    btnFold.setAttribute('aria-label', t);
+    btnFold.setAttribute('aria-expanded', on ? 'false' : 'true');
+    btnFold.title = `${t} (K)`;
+    if (save) try { localStorage.setItem('flutwerk-hud-compact', on ? '1' : '0'); } catch { /* egal */ }
+  };
+  let compactStart = params.get('hud') === 'compact';
+  try { compactStart ||= localStorage.getItem('flutwerk-hud-compact') === '1'; } catch { /* kein Speicher */ }
+  setCompact(compactStart, false);
+  const toggleCompact = () => setCompact(!hud.classList.contains('compact'));
+  btnFold.addEventListener('click', toggleCompact);
   menu.settings = {
     get: () => ({ music: sound.musicOn, sound: !muted, quality }),
     set: (k) => {
@@ -955,6 +970,7 @@ async function start(saved: Saved = {}) {
     else if (k === '-') rig.zoom(0.15);
     else if (k === 't') { dayNight.running = !dayNight.running; syncPlay(); }
     else if (k === 'h') hud.classList.toggle('hidden');
+    else if (k === 'k') toggleCompact();
     else if (k === 'm') chart.toggle();
     else if (k === 'f') explore.interact();
     else if (k === 'l') toggleSound();
