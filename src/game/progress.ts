@@ -6,7 +6,7 @@ import type { Quest } from './quests';
 export type ResKey = 'schwefel' | 'kalk' | 'salz' | 'schrott' | 'algen' | 'perlmutt' | 'kupfer' | 'salpeter' | 'kryolith' | 'mangan' | 'neodym';
 export type AmmoKey = 'iron' | 'fire' | 'acid' | 'lime' | 'frost' | 'chain';
 export type BombKey = 'splitter' | 'thermit' | 'natrium' | 'phosphor';
-export type UpKey = 'hull' | 'armor' | 'sails' | 'pumps' | 'salvage' | 'cannons' | 'reload' | 'range' | 'powder' | 'harpoonDmg' | 'harpoonHold' | 'harpoonCd';
+export type UpKey = 'hull' | 'armor' | 'sails' | 'pumps' | 'salvage' | 'magnet' | 'cannons' | 'reload' | 'range' | 'powder' | 'harpoonDmg' | 'harpoonHold' | 'harpoonCd';
 export type ShipKey = 'floss' | 'kutter' | 'schoner' | 'fregatte' | 'panzerbarke' | 'sturmvogel' | 'flutbrecher' | 'glimmerklipper' | 'irrlicht' | 'nebelgaleone' | 'nebelkaiserin' | 'schillerschoner' | 'kalmarjaeger'
   | 'dampffregatte' | 'panzerkreuzer' | 'leviathan' | 'glimmertitan';
 export type EnemyKind = 'jelly' | 'serpent' | 'raider' | 'crab' | 'worm' | 'kraken';
@@ -87,6 +87,7 @@ export const UPGRADES: Record<UpKey, UpDef> = {
   sails: { name: 'Segeltuch', group: 'werft', desc: 'Leichteres, dichteres Tuch fängt mehr Wind.', per: '+5 % Tempo', per2: '+3 % Tempo', per3: '+1,2 % Tempo', base: 110, res: { glimmer: 2 }, rare: 'perlmutt', max: UP_MAX },
   pumps: { name: 'Lenzpumpen', group: 'werft', desc: 'Pumpen das Wasser aus dem Rumpf – das Schiff flickt sich auf See langsam selbst.', per: '+0,05 % Rumpf pro Sekunde', per3: '+0,02 % Rumpf pro Sekunde', base: 180, res: { schrott: 2, salz: 1 }, rare: 'kupfer', max: UP_MAX },
   salvage: { name: 'Bergungsnetz', group: 'werft', desc: 'Ein feinmaschiges Netz am Heck fischt mehr aus jedem Wrack.', per: '+6 % Gold und Rohstoffe', per3: '×1,05 Gold und Rohstoffe', base: 150, res: { algen: 2 }, rare: 'perlmutt', max: UP_MAX },
+  magnet: { name: 'Magnetspule', group: 'werft', desc: 'Kupferdraht um einen Weicheisenkern – unter Strom ein Elektromagnet. Zieht Glimmer, Beute und Flaschenpost von weiter her ans Schiff.', per: '+3 m Anziehung', per2: '+2 m Anziehung', per3: '+1,4 m Anziehung', base: 110, res: { schrott: 2 }, rare: 'kupfer', max: UP_MAX },
   cannons: { name: 'Kanonenrohre', group: 'waffen', desc: 'Längere Rohre, mehr Druck, mehr Wucht.', per: '+10 % Schaden', per3: '×1,07 Schaden', base: 140, res: { schrott: 2 }, rare: 'salpeter', max: UP_MAX },
   reload: { name: 'Lafetten', group: 'waffen', desc: 'Schnellere Ladeläufe an den Geschützen.', per: '−8 % Nachladezeit', per2: '−4 % Nachladezeit', per3: '−1,5 % Nachladezeit', base: 160, res: { glimmer: 2 }, rare: 'kupfer', max: UP_MAX },
   range: { name: 'Richtvisier', group: 'waffen', desc: 'Messingvisier für weite Schüsse.', per: '+3 m Reichweite', per2: '+2 m Reichweite', per3: '+0,6 m Reichweite', base: 120, res: { glimmer: 1, salz: 1 }, rare: 'perlmutt', max: UP_MAX },
@@ -298,7 +299,7 @@ export function newProgress(): Progress {
     res: { schwefel: 4, kalk: 2, salz: 3, schrott: 4, algen: 2, perlmutt: 0, kupfer: 0, salpeter: 0, kryolith: 0, mangan: 0, neodym: 0 },
     ammo: { iron: Infinity, fire: 12, acid: 0, lime: 0, frost: 0, chain: 0 },
     research: { iron: true, fire: true, acid: false, lime: false, frost: false, chain: false },
-    up: { hull: 0, armor: 0, sails: 0, pumps: 0, salvage: 0, cannons: 0, reload: 0, range: 0, powder: 0, harpoonDmg: 0, harpoonHold: 0, harpoonCd: 0 },
+    up: { hull: 0, armor: 0, sails: 0, pumps: 0, salvage: 0, cannons: 0, reload: 0, range: 0, powder: 0, harpoonDmg: 0, harpoonHold: 0, harpoonCd: 0, magnet: 0 },
     ships: ['floss', 'kutter'], ship: 'kutter',
     sails: ['klassisch'], sail: 'klassisch',
     crew: [], talents: [], tal: {}, guild: null, ownGuild: null, gq: 0,
@@ -420,6 +421,8 @@ export interface Stats {
   maxHp: number; armor: number; speed: number; turn: number;
   reload: number; range: number; dmgMul: number;
   harpoonMul: number; harpoonHold: number; harpoonCd: number;
+  /** Anziehungsradius in Metern (Glimmer, Beute, Flaschenpost) */
+  magnet: number;
   repairMul: number; goldMul: number; xpMul: number; resMul: number; glimmerMul: number;
   burnTime: number; enemySpread: number; seaRegen: number; scale: number; crit: number;
   bombMul: number; bossMul: number; searchMul: number; shinyMul: number;
@@ -451,6 +454,7 @@ export function computeStats(p: Progress): Stats {
     harpoonMul: lvl * upm(p.up.harpoonDmg, 0.2, 1.08) * (crew('ivo') ? 1.25 : 1) * (1 + 0.08 * t('h1')),
     harpoonHold: 3 + upv(p.up.harpoonHold, 0.6, 0.3, 0.05) + (crew('ivo') ? 0.5 : 0) + 0.2 * t('h2'),
     harpoonCd: Math.max(1.5, 6 - upv(p.up.harpoonCd, 0.7, 0.2, 0.05) - 0.2 * t('h3')),
+    magnet: 12 + upv(p.up.magnet ?? 0, 3, 2, 1.4),
     repairMul: (crew('bodo') ? 1.3 : 1) * (crew('bjarne') ? 1.2 : 1),
     goldMul: (g === 'lfk' ? 1.05 : 1) * (own ? 1.03 : 1) * upm(p.up.salvage, 0.06, 1.05) * (1 + 0.04 * t('t1')) * (t('t6') ? 1.15 : 1),
     xpMul: (g === 'sgs' ? 1.08 : 1) * (1 + 0.04 * t('h5') + 0.04 * t('t5')),

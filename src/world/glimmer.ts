@@ -7,6 +7,7 @@ import { Particles, Billboards } from '../gfx/particles';
 import { U } from '../gfx/uniforms';
 import { rng } from '../noise';
 import { merge, paint } from '../gfx/geo';
+import { magnetPull } from './magnet';
 
 interface G {
   x: number; z: number; kind: 0 | 1;
@@ -47,6 +48,8 @@ export class Glimmer {
   private glow: Billboards;
   private R = rng(123);
   count = 0;
+  /** Anziehungsradius der Magnetspule (wird jedes Bild gesetzt) */
+  magnet = 12;
   onCollect?: (kind: number, x: number, y: number, z: number) => void;
 
   /** laufender Glimmerschwarm (für Seekarte und Hinweise) */
@@ -117,7 +120,7 @@ export class Glimmer {
       const a = this.R() * Math.PI * 2, r = initial ? 12 + Math.sqrt(this.R()) * 170 : 50 + Math.sqrt(this.R()) * 170;
       const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
       if (this.hm.heightAt(x, z) > -1.5) continue;
-      if (!initial && Math.hypot(x - avoidX, z - avoidZ) < 45) continue;
+      if (!initial && Math.hypot(x - avoidX, z - avoidZ) < Math.max(45, this.magnet + 8)) continue;
       g.x = x; g.z = z; g.state = 'alive'; g.pull = 0; g.fade = initial ? 1 : 0;
       return;
     }
@@ -166,8 +169,8 @@ export class Glimmer {
       const dx = shipX - g.x, dz = shipZ - g.z;
       const dist = Math.hypot(dx, dz);
       // Magnet: nahe Glimmer treiben zum Schiff
-      if (g.state === 'alive' && dist < 11 && dist > 0.01) {
-        const pullS = (1 - dist / 11) * 9 * dt;
+      if (g.state === 'alive' && dist < this.magnet && dist > 0.01) {
+        const pullS = Math.min(dist, magnetPull(dist, this.magnet, 11, 9) * dt);
         g.x += (dx / dist) * pullS; g.z += (dz / dist) * pullS;
       }
       if (g.state === 'alive' && dist < 4.5) { g.state = 'pull'; g.pull = 0; }

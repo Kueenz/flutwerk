@@ -50,6 +50,8 @@ export class Explore {
   private bottle: THREE.Group;
   private bottleAt: { x: number; z: number; life: number } | null = null;
   private bottleT = 70 + R() * 60;
+  /** Anziehungsradius der Magnetspule (wird jedes Bild gesetzt) */
+  magnet = 12;
   // Schatzkiste
   private chest: THREE.Group;
   private chestRd: Riddle | null = null;
@@ -209,7 +211,8 @@ export class Explore {
         this.hooks.bottle();
       } else {
         // langsam zum Schiff hin, wenn nah (wie Glimmer)
-        if (d < 22) { b.x += ((ship.x - b.x) / d) * dt * 6; b.z += ((ship.z - b.z) / d) * dt * 6; }
+        const reach = Math.max(22, this.magnet + 10);
+        if (d < reach) { const v = Math.min(d, dt * 6 * reach / 22); b.x += ((ship.x - b.x) / d) * v; b.z += ((ship.z - b.z) / d) * v; }
         this.bottle.visible = true;
         this.bottle.position.set(b.x, waveHeight(b.x, b.z, t) + 0.15, b.z);
         this.bottle.rotation.set(Math.sin(t * 1.3) * 0.25, t * 0.4, Math.sin(t * 1.7) * 0.15);

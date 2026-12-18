@@ -462,7 +462,7 @@ details p { font-size: 14px; color: var(--paper); }
 .up-pay { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
 .cmp { display: inline-flex; align-items: baseline; gap: 6px; padding: 5px 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.28); border: 1px solid rgba(255, 255, 255, 0.06); font-variant-numeric: tabular-nums; }
 .cmp small { font: 600 12px/1 'Barlow Condensed', sans-serif; color: var(--paper-d); margin-right: 2px; }
-.cmp b { font: 800 18px/1 'Barlow Condensed', sans-serif; }
+.cmp b { font: 800 18px/1 'Barlow Condensed', sans-serif; white-space: nowrap; }
 .cmp i { font-style: normal; color: var(--brass-hi); }
 .cmp .nx { color: #b8ffd4; text-shadow: 0 0 10px rgba(111, 232, 160, 0.5); }
 .up.can { border-color: rgba(214, 178, 106, 0.45); }

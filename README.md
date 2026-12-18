@@ -92,6 +92,7 @@ Die Bestenliste (Logbuch → Ruhm) liest aus demselben Speicher.
 
 - **Aussenposten:** In jedem Meer liegen drei kleine Schutzzonen (Steg, Hütte, grüne Lampe). Dort wird nicht geschossen, man taucht nach dem Sinken am nächsten auf, und Talente lassen sich zurücksetzen.
 - **Ausbau bis Stufe 25:** Stufen 1–10 wie bisher, ab 11 braucht es Kryolith, Mangan und Neodym. Rumpf, Kanonen, Harpune und Bergungsnetz wachsen ab 11 multiplikativ. Grosse Zahlen werden als «1,4 Mio» usw. angezeigt.
+- **Magnetspule (Werft):** zieht Glimmer, Beute und Flaschenpost heran. Radius 12 m ohne Ausbau, 37 m auf Stufe 10, 58 m voll ausgebaut; grosse Schiffe ziehen entsprechend ihrem grösseren Sichtfeld weiter (bis ×1,75). Wrackgut aus PvP bleibt beim festen Greifradius, damit umkämpfte Kisten fair bleiben.
 - **Grosse Schiffe:** Dampffregatte (Stufe 18), Panzerkreuzer (24), Leviathan (32), Glimmer-Titan (42) – schneller, mehr Rumpf, mehr Kanonen, deutlich teurer.
 - **Talente:** fünf Bäume (Kanonier, Harpunier, Navigator, Chemiker, Händler) mit je sechs Talenten. Ränge pro Talent, tiefere Reihen öffnen sich mit 5, 10 und 15 Punkten im Baum, ganz unten ein Schlussstein. Zurücksetzen kostet Gold.
 - **Balance prüfen:** `npx tsx scripts/balance.ts` zeigt für typische Ausbaustände Rumpf, Schaden pro Sekunde, Zeit bis zum Sieg und Überlebens-Index je Meer.

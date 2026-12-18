@@ -141,6 +141,7 @@ export function iconUp(k: string) {
     harpoonCd: `<circle cx="32" cy="34" r="20" ${s}/><path d="M32 22 V34 L40 40" ${s}/><path d="M26 8 H38" ${s}/>`,
     pumps: `<path d="M20 56 V22 H38 V56" ${s}/><path d="M29 22 V10 H46" ${s}/><path d="M46 10 V16" ${s}/><path d="M38 34 H50 Q56 34 56 42 V48" ${s}/><path d="M53 52 q3 4 0 6 q-3 -2 0 -6" fill="#f4ead2"/>`,
     salvage: `<path d="M8 14 Q32 26 56 14" ${s}/><path d="M10 16 L18 52 H46 L54 16" ${s}/><path d="M14 30 H50 M16 42 H48 M24 18 L26 52 M32 20 V52 M40 18 L38 52" stroke="#f4ead2" stroke-width="1.6" fill="none"/>`,
+    magnet: `<path d="M18 10 V32 A14 14 0 0 0 46 32 V10" ${s}/><path d="M12 10 H24 M40 10 H52" ${s}/><path d="M12 18 H24 M40 18 H52" stroke="#f4ead2" stroke-width="2"/><path d="M26 54 l3 -5 M32 56 v-6 M38 54 l-3 -5" stroke="#f4ead2" stroke-width="2" stroke-linecap="round"/>`,
     powder: `<path d="M22 14 H42 L46 22 Q54 30 52 44 Q48 56 32 56 Q16 56 12 44 Q10 30 18 22 Z" ${s}/><path d="M26 8 H38 V14 H26 Z" ${s}/><path d="M24 40 l4 -6 l4 6 l4 -6 l4 6" ${s}/>`,
   };
   return svg('0 0 64 64', m[k] ?? '');

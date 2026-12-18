@@ -6,6 +6,7 @@ import { flatMat } from '../gfx/materials';
 import { waveHeight } from '../gfx/waves';
 import { Particles, Billboards } from '../gfx/particles';
 import { GRAB_R } from '../shared/pvp';
+import { magnetPull } from '../world/magnet';
 
 export interface LootContent { gold: number; fire: number; glimmer: number; res?: Partial<Record<ResKey, number>>; trophy?: string; trophyN?: number; tier?: 'elite' | 'ghost' | 'boss' | 'wreck' | 'gold' }
 /** netId: geteilte Kiste vom Server (Wrackgut, Schatztruhe) – wird nicht eingesaugt, der Server entscheidet, wer sie bekommt */
@@ -13,6 +14,8 @@ interface Drop { x: number; z: number; vx: number; vz: number; content: LootCont
 const BEAM: Record<string, string> = { ghost: '#6fffe0', boss: '#ff7a4a', elite: '#ffd24a', wreck: '#ff4a3a', gold: '#ffc23a' };
 
 export class Loot {
+  /** Anziehungsradius der Magnetspule (wird jedes Bild gesetzt); Wrackgut vom Server bleibt beim festen Greifradius */
+  magnet = 14;
   readonly group = new THREE.Group();
   private drops: Drop[] = [];
   private crateGeo: THREE.BufferGeometry;
@@ -102,8 +105,8 @@ export class Loot {
       d.x += d.vx * dt; d.z += d.vz * dt;
       d.vx *= Math.exp(-dt * 1.2); d.vz *= Math.exp(-dt * 1.2);
       const dx = shipX - d.x, dz = shipZ - d.z, dist = Math.hypot(dx, dz);
-      if (shipAlive && dist < 14 && dist > 0.01) {
-        const k = (1 - dist / 14) * 12 * dt;
+      if (shipAlive && dist < this.magnet && dist > 0.01) {
+        const k = Math.min(dist, magnetPull(dist, this.magnet, 14, 12) * dt);
         d.x += (dx / dist) * k; d.z += (dz / dist) * k;
       }
       let y = waveHeight(d.x, d.z, t) + 0.15;

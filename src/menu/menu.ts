@@ -24,8 +24,9 @@ const UP_SHOW: Record<UpKey, (s: Stats) => string> = {
   cannons: (s) => fmt(34 * 3 * s.dmgMul), reload: (s) => `${s.reload.toFixed(2)} s`, range: (s) => `${s.range.toFixed(1)} m`,
   harpoonDmg: (s) => fmt(120 * s.harpoonMul), harpoonHold: (s) => `${s.harpoonHold.toFixed(1)} s`, harpoonCd: (s) => `${s.harpoonCd.toFixed(1)} s`,
   pumps: (s) => `${(s.seaRegen * 100).toFixed(2)} %/s`, salvage: (s) => `+${Math.round((s.resMul - 1) * 100)} %`, powder: (s) => `${Math.round(s.crit * 100)} %`,
+  magnet: (s) => `${Math.round(s.magnet)} m`,
 };
-const UP_LABEL: Record<UpKey, string> = { hull: 'Rumpf', armor: 'Panzerung', sails: 'Tempo', cannons: 'Breitseite', reload: 'Nachladen', range: 'Reichweite', harpoonDmg: 'Harpune', harpoonHold: 'Haltezeit', harpoonCd: 'Abklingzeit', pumps: 'Selbstreparatur', salvage: 'Mehr Beute', powder: 'Volltreffer' };
+const UP_LABEL: Record<UpKey, string> = { hull: 'Rumpf', armor: 'Panzerung', sails: 'Tempo', cannons: 'Breitseite', reload: 'Nachladen', range: 'Reichweite', harpoonDmg: 'Harpune', harpoonHold: 'Haltezeit', harpoonCd: 'Abklingzeit', pumps: 'Selbstreparatur', salvage: 'Mehr Beute', powder: 'Volltreffer', magnet: 'Anziehung' };
 
 export interface MenuDeps {
   prog: Progress;
@@ -302,7 +303,7 @@ export class Menu {
     const ships = harbor ? SHIP_ORDER.filter((k) => !p.ships.includes(k) && k !== 'irrlicht' && !SHIPS[k].retired && !SHIPS[k].album && p.level >= SHIPS[k].level && this.canShip(SHIPS[k])).length
       + ((p.trophies.nebelmarke ?? 0) >= 10 && !p.ships.includes('irrlicht') ? 1 : 0) : 0;
     return {
-      kapitaen: talentPoints(p), werft: upOk(['hull', 'armor', 'sails', 'pumps', 'salvage']) + ships, waffen: upOk(['cannons', 'reload', 'range', 'powder', 'harpoonDmg', 'harpoonHold', 'harpoonCd']),
+      kapitaen: talentPoints(p), werft: upOk(['hull', 'armor', 'sails', 'pumps', 'salvage', 'magnet']) + ships, waffen: upOk(['cannons', 'reload', 'range', 'powder', 'harpoonDmg', 'harpoonHold', 'harpoonCd']),
       auftraege: p.quests.filter(questDone).length,
       labor: res, gilde: !p.guild && GUILDS.some((g) => p.level >= g.minLevel) ? 1 : 0,
       sammlung: claimable(p),
@@ -762,7 +763,7 @@ export class Menu {
   private vWerft() {
     const p = this.p;
     return `${this.banner('werft', 'Werft', 'Planken, Bleche und Tuch – und neue Schiffe, wenn die Stufe stimmt.')}
-      <div class="stack">${(['hull', 'armor', 'sails', 'pumps', 'salvage'] as UpKey[]).map((k) => this.upCard(k)).join('')}</div>
+      <div class="stack">${(['hull', 'armor', 'sails', 'pumps', 'salvage', 'magnet'] as UpKey[]).map((k) => this.upCard(k)).join('')}</div>
       ${this.head('Flotte', 'Wähle ein Schiff, um es anzusehen. Jedes hat eigene Werte, Kanonen und Kojen.')}
       ${this.showcase()}
       <div class="grid fleet">${SHIP_ORDER.map((k) => {

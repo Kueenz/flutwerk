@@ -1137,6 +1137,9 @@ async function start(saved: Saved = {}) {
     const lw = ship.lanternWorld();
     U.uLantern.value.set(lw.x, lw.z, mood.lamps * 0.32, 0);
     wake.update(dt, ship.x, ship.z, ship.heading, ship.speed / ship.maxSpeed, ship.sternOffset);
+    // Magnetspule: Radius wächst mit dem Ausbau und mit dem Sichtfeld grosser Schiffe
+    const magR = combat.stats.magnet * rig.size;
+    glimmer.magnet = magR; combat.loot.magnet = magR + 2; explore.magnet = magR;
     glimmer.update(dt, t, ship.x, ship.z, mood.night, sparks);
     town.update(t, mood.lamps);
     marks.update(t, mood.lamps, ship.x, ship.z);
