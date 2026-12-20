@@ -34,7 +34,7 @@ npm start
 Dann http://localhost:2567 öffnen – für einen Test zwei Fenster nebeneinander. Unten rechts auf das Personen-Symbol klicken, Namen eingeben, «In See stechen».
 
 - Freunde im selben WLAN: `http://<IP deines Rechners>:2567`
-- Übers Internet: Das Repository enthält `render.yaml` – bei Render.com «New → Blueprint» wählen, fertig. Der kostenlose Plan schläft nach ein paar Minuten ohne Besucher ein und braucht beim ersten Aufruf rund eine Minute.
+- Übers Internet: Das Repository enthält `render.yaml` – bei Render.com «New → Blueprint» wählen, fertig. Der kostenlose Plan schläft nach 15 Minuten ohne Besucher ein und braucht beim ersten Aufruf rund eine Minute. Das Spiel fängt das ab: Solange es in einem sichtbaren Tab offen ist, klopft es alle 9 Minuten kurz an (`/health`), damit der Server wach bleibt; beim Öffnen des Mehrspieler-Fensters weckt es ihn im Hintergrund, und Anmelden, Konto erstellen und Verbinden warten bis zu 90 Sekunden mit der Anzeige «Server wacht auf …». Ein einzelner Dienst bleibt so auch dauernd wach unter den 750 Gratis-Stunden pro Monat.
 - Im Claude-Artefakt geht kein Mehrspieler (die Seite darf keine Verbindung zu einem Spielserver aufbauen).
 - Entwickeln: `npm run server` und `npm run dev` parallel; das Spiel auf Port 5173 verbindet sich mit dem Server auf 2567.
 

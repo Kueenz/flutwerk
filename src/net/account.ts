@@ -33,6 +33,12 @@ export class Account {
   /** Stand im Konto, auf dem dieser Spielstand aufbaut (savedAt im Konto beim letzten Abgleich) */
   private base = 0;
   private busy = false;
+  /** wann der Server zuletzt geantwortet hat (für welche Adresse) */
+  private awakeAt = 0;
+  private awakeBase = '';
+  private wakeP: Promise<boolean> | null = null;
+  private wakeFor = '';
+  private wakeT0 = 0;
 
   constructor() {
     try { const s = JSON.parse(localStorage.getItem(KEY) ?? 'null'); if (s?.token && s?.name && s?.base) { this.st = s; this.status = 'ok'; this.base = Number(s.at) || 0; } } catch { /* kein Speicher */ }
@@ -44,7 +50,7 @@ export class Account {
   /** Stand, auf dem dieser Spielstand aufbaut */
   get syncedAt() { return this.base; }
 
-  private async call(base: string, path: string, body?: unknown, auth = false, ms = 8000): Promise<{ code: number; data: Record<string, unknown> }> {
+  private async call(base: string, path: string, body?: unknown, auth = false, ms = 8000): Promise<{ code: number; data: Record<string, unknown>; timeout?: boolean }> {
     try {
       const r = await fetch(`${base}/api/${path}`, {
         method: body === undefined ? 'GET' : 'POST',
@@ -53,15 +59,54 @@ export class Account {
         signal: AbortSignal.timeout(ms),
       });
       const data = await r.json().catch(() => ({}));
+      this.awakeAt = Date.now(); this.awakeBase = base;
       if (typeof data.store === 'string') this.store = data.store;
       return { code: r.status, data };
-    } catch { return { code: 0, data: { err: 'Server nicht erreichbar' } }; }
+    } catch (e) { return { code: 0, data: { err: 'Server nicht erreichbar' }, timeout: (e as Error)?.name === 'TimeoutError' }; }
+  }
+
+  /** Der Gratis-Server schläft nach 15 Minuten ohne Besuch ein und braucht bis zu einer Minute zum Aufwachen:
+   *  anklopfen, bis er antwortet. Mehrere Aufrufer teilen sich dasselbe Anklopfen. */
+  wake(base: string, maxMs = 90_000, fresh = false): Promise<boolean> {
+    if (!base) return Promise.resolve(false);
+    if (!fresh && base === this.awakeBase && Date.now() - this.awakeAt < 2 * 60_000) return Promise.resolve(true);
+    if (this.wakeP && this.wakeFor === base) return this.wakeP;
+    this.wakeFor = base; this.wakeT0 = Date.now();
+    const p = (async () => {
+      const t0 = Date.now();
+      while (Date.now() - t0 < maxMs) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+        try {
+          const r = await fetch(`${base}/health`, { cache: 'no-store', signal: AbortSignal.timeout(Math.max(2000, Math.min(20_000, maxMs - (Date.now() - t0)))) });
+          const d = await r.json().catch(() => null) as { ok?: boolean } | null;
+          if (r.ok && d?.ok) { this.awakeAt = Date.now(); this.awakeBase = base; return true; }
+        } catch { /* schläft noch oder nicht erreichbar */ }
+        await new Promise((res) => setTimeout(res, 2000));
+      }
+      return false;
+    })();
+    this.wakeP = p;
+    void p.finally(() => { if (this.wakeP === p) this.wakeP = null; });
+    return p;
+  }
+  /** klopfen wir schon länger als 1,5 s an? (für die Anzeige «Server wacht auf») */
+  get waking() { return !!this.wakeP && Date.now() - this.wakeT0 > 1500; }
+  /** Anmelden/Registrieren: erst wecken, dann fragen. Kam gar keine Verbindung zustande (nicht: zu lange gewartet),
+   *  ist der Server inzwischen wohl eingeschlafen – noch einmal wecken und nochmal fragen. */
+  private async callAwake(base: string, path: string, body: unknown) {
+    const no = { code: 0, data: { err: 'Server antwortet nicht – gleich nochmal versuchen' } as Record<string, unknown> };
+    if (!await this.wake(base)) return no;
+    const r = await this.call(base, path, body, false, 30_000);
+    if (r.code !== 0 || r.timeout) return r;
+    this.awakeAt = 0;
+    if (!await this.wake(base)) return no;
+    return this.call(base, path, body, false, 30_000);
   }
 
   /** neues Konto – der Spielstand auf diesem Gerät wird sein erster Spielstand */
   async register(base: string, name: string, pass: string) {
     const save = readSave();
-    const r = await this.call(base, 'register', { name, pass, save, savedAt: saveSummary(save)?.savedAt ?? 0 });
+    const r = await this.callAwake(base, 'register', { name, pass, save, savedAt: saveSummary(save)?.savedAt ?? 0 });
     if (r.code !== 200) return String(r.data.err ?? 'Fehler');
     this.st = { name: String(r.data.name), token: String(r.data.token), base };
     this.pushed = this.base = Number(r.data.savedAt) || 0;
@@ -70,7 +115,7 @@ export class Account {
   }
   /** anmelden – gibt den Spielstand im Konto zurück (oder null) */
   async login(base: string, name: string, pass: string): Promise<{ err: string; save?: string | null; savedAt?: number }> {
-    const r = await this.call(base, 'login', { name, pass });
+    const r = await this.callAwake(base, 'login', { name, pass });
     if (r.code !== 200) return { err: String(r.data.err ?? 'Fehler') };
     this.st = { name: String(r.data.name), token: String(r.data.token), base };
     this.keep(); this.set('ok');
