@@ -1,5 +1,6 @@
 // Mörser: Bomben fliegen im hohen Bogen, glimmen an der Zündschnur und explodieren je nach Chemie anders.
 import * as THREE from 'three';
+import { LIGHTS } from '../gfx/lights';
 import { Particles } from '../gfx/particles';
 import type { BombKey } from '../game/progress';
 
@@ -16,12 +17,10 @@ export class Bombs {
   private geo = new THREE.SphereGeometry(0.55, 12, 9);
   private mats: Record<BombKey, THREE.MeshStandardMaterial>;
   private ringGeo = new THREE.RingGeometry(0.86, 1, 48).rotateX(-Math.PI / 2);
-  private light = new THREE.PointLight('#ffb060', 0, 60, 1.6);
 
   constructor(private fx: { sparks: Particles; smoke: Particles; spray: Particles }) {
     const m = (c: string, e = '#000000', ei = 0) => new THREE.MeshStandardMaterial({ color: c, emissive: e, emissiveIntensity: ei, roughness: 0.5, metalness: 0.4 });
     this.mats = { splitter: m('#2b2e33'), thermit: m('#8a4a2a', '#ff5a1a', 0.5), natrium: m('#d8d4c8', '#ffd040', 0.25), phosphor: m('#f4f8e8', '#c8ffb0', 0.4) };
-    this.group.add(this.light);
   }
 
   /** Bombe werfen; onBoom wird beim Aufschlag aufgerufen (Schaden rechnet der Aufrufer) */
@@ -57,15 +56,12 @@ export class Bombs {
       const a = Math.random() * Math.PI * 2, rr = Math.random() * r * 0.7;
       smoke.emit({ x: x + Math.cos(a) * rr, y: 1 + Math.random() * 2, z: z + Math.sin(a) * rr, vx: Math.cos(a) * 1.5, vy: 1.5 + Math.random() * 2, vz: Math.sin(a) * 1.5, max: 3 + Math.random() * 2, s0: 3, s1: 9, r: grey, g: grey, b: grey * 0.98, a: 0.65, fadeIn: 0.1 });
     }
-    this.light.color.set(COLOR[kind]);
-    this.light.position.set(x, 4, z);
-    this.light.intensity = 260;
+    LIGHTS.flash(x, 5, z, `#${new THREE.Color(COLOR[kind]).getHexString()}`, 40, r * 2.6 + 18, 0.8);
   }
 
   get flying() { return this.flights.length; }
 
   update(dt: number) {
-    this.light.intensity *= Math.exp(-dt * 7);
     for (const f of [...this.flights]) {
       f.t += dt;
       if (f.t < 0) continue;
@@ -73,6 +69,7 @@ export class Bombs {
       const x = f.x0 + (f.x1 - f.x0) * k, z = f.z0 + (f.z1 - f.z0) * k, y = 2 + f.h * 4 * k * (1 - k);
       f.mesh.visible = true;
       f.mesh.position.set(x, y, z);
+      LIGHTS.push(x, y, z, '#ffb050', 2.2, 16);
       f.mesh.rotation.x += dt * 6;
       // Zündschnur sprüht Funken
       this.fx.sparks.emit({ x, y: y + 0.5, z, vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random(), vz: (Math.random() - 0.5) * 2, grav: 4, max: 0.35, s0: 0.5, s1: 0.1, r: 3, g: 2, b: 0.6, a: 1, fadeIn: 0.01 });
@@ -89,6 +86,7 @@ export class Bombs {
       (b.ring.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k) + (LEN[b.kind] > 2 ? 0.25 * Math.max(0, 1 - b.t / LEN[b.kind]) : 0);
       // Thermit glüht nach, Phosphor qualmt weiter
       b.smokeT -= dt;
+      if (b.kind === 'thermit' && b.t < LEN[b.kind]) LIGHTS.push(b.x, 2.5, b.z, '#ff7a28', 6 * (1 - b.t / LEN[b.kind]), b.r * 2.4);
       if (b.t < LEN[b.kind] && b.smokeT <= 0 && b.t > 0.4) {
         b.smokeT = b.kind === 'phosphor' ? 0.12 : 0.08;
         const a = Math.random() * Math.PI * 2, rr = Math.random() * b.r * 0.7;

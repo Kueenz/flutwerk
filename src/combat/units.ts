@@ -7,7 +7,8 @@ import { Heightmap } from '../world/heightmap';
 import { Particles } from '../gfx/particles';
 import { Wake } from '../gfx/wake';
 import { waveHeight } from '../gfx/waves';
-import { flatMat } from '../gfx/materials';
+import { flatMat, addWorldFX } from '../gfx/materials';
+import { LIGHTS } from '../gfx/lights';
 import { merge, paint, place, ico } from '../gfx/geo';
 import { clamp } from '../config';
 import { besidePoint } from '../shared/rules';
@@ -403,12 +404,12 @@ export class Jelly extends Enemy {
     this.gold = [15, 30];
     this.aimY = 0.8;
     this.remember();
-    this.bellMat = new THREE.MeshStandardMaterial({ color: '#f3a6d6', emissive: '#ff5ab8', emissiveIntensity: 0.35, transparent: true, opacity: 0.72, roughness: 0.2, flatShading: true });
+    this.bellMat = addWorldFX(new THREE.MeshStandardMaterial({ color: '#f3a6d6', emissive: '#ff4ab0', emissiveIntensity: 0.35, transparent: true, opacity: 0.8, roughness: 0.18, depthWrite: false }), { jelly: true });
     this.tintMat = this.bellMat;
-    this.bell = new THREE.Mesh(new THREE.SphereGeometry(2.1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), this.bellMat);
+    this.bell = new THREE.Mesh(new THREE.SphereGeometry(2.1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), this.bellMat);
     this.bell.scale.y = 0.75;
     this.object3d.add(this.bell);
-    this.core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.85, 1), new THREE.MeshStandardMaterial({ color: '#ffe0f4', emissive: '#ff86d0', emissiveIntensity: 1.6, flatShading: true }));
+    this.core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.85, 1), new THREE.MeshStandardMaterial({ color: '#ffe0f4', emissive: '#ff6ac8', emissiveIntensity: 1.2, flatShading: true }));
     this.core.position.y = 0.55;
     this.object3d.add(this.core);
     // Fransen am Rand
@@ -428,7 +429,7 @@ export class Jelly extends Enemy {
   update(dt: number, ctx: EnemyCtx) {
     const t = ctx.t;
     this.flashT = Math.max(0, this.flashT - dt);
-    this.bellMat.emissiveIntensity = 0.35 + ctx.lamps * 1.4 + (this.flashT / 0.16) ** 2 * 2.5;
+    this.bellMat.emissiveIntensity = 0.4 + ctx.lamps * 0.75 + (this.flashT / 0.16) ** 2 * 2.5;
     if (!this.alive) {
       this.deathT += dt;
       const k = Math.max(0, 1 - this.deathT / 1.6);
@@ -469,7 +470,8 @@ export class Jelly extends Enemy {
     this.bell.scale.set(1 + pulse * 0.08, 0.75 - pulse * 0.08, 1 + pulse * 0.08);
     this.core.rotation.y += dt * (0.8 + this.warn * 8);
     this.core.scale.setScalar(1 + this.warn * (0.25 + Math.sin(t * 40) * 0.08));
-    (this.core.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.6 + this.warn * 4;
+    (this.core.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.9 + ctx.lamps * 0.8 + this.warn * 4;
+    LIGHTS.push(this.x, 2.2, this.z, `#${this.bellMat.emissive.getHexString()}`, (0.5 + ctx.lamps * 2.4 + this.warn * 3) * this.size, 15 * this.size);
     this.object3d.position.set(this.x, waveHeight(this.x, this.z, t) - 0.3, this.z);
     this.object3d.rotation.y = this.heading;
   }

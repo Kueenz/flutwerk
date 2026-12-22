@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Heightmap } from './heightmap';
 import { waveHeight } from '../gfx/waves';
 import { Particles, Billboards } from '../gfx/particles';
-import { U } from '../gfx/uniforms';
+import { U, MAX_GLIM } from '../gfx/uniforms';
 import { rng } from '../noise';
 import { merge, paint } from '../gfx/geo';
 import { magnetPull } from './magnet';
@@ -43,6 +43,7 @@ function crystalGeometry() {
 export class Glimmer {
   readonly group = new THREE.Group();
   private items: G[] = [];
+  private near: { d: number; g: G }[] = [];
   private meshes: THREE.InstancedMesh[] = [];
   private beams: THREE.InstancedMesh[] = [];
   private glow: Billboards;
@@ -227,8 +228,13 @@ export class Glimmer {
       if (g.kind) this.glow.set(gi++, g.x, y + 0.4, g.z, 0.15, 0.75, 1.0, gl, 4.2);
       else this.glow.set(gi++, g.x, y + 0.4, g.z, 1.0, 0.6, 0.18, gl, 3.6);
       // Licht und Ringe auf dem Wasser (Wasser-Shader)
-      if (i < 48) U.uGlim.value[i].set(g.x, g.z, g.kind, g.state === 'alive' ? g.fade * (g.kind ? 1.1 : 0.9) : 0);
+      if (vis && g.state === 'alive') { const d = (g.x - shipX) ** 2 + (g.z - shipZ) ** 2; if (d < 14400) this.near.push({ d, g }); }
     });
+    this.near.sort((a, b) => a.d - b.d);
+    const nn = Math.min(MAX_GLIM, this.near.length);
+    for (let k = 0; k < nn; k++) { const g = this.near[k].g; U.uGlim.value[k].set(g.x, g.z, g.kind, g.fade * (g.kind ? 1.1 : 0.9)); }
+    U.uGlimN.value = nn;
+    this.near.length = 0;
     for (let k = 0; k < 2; k++) {
       this.meshes[k].count = counts[k];
       this.meshes[k].instanceMatrix.needsUpdate = true;

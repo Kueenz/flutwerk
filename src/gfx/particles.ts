@@ -1,6 +1,8 @@
 // Partikel als Billboards (Vierecke, die immer zur Kamera zeigen): Funken, Rauch, Gischt, Leuchten.
 import * as THREE from 'three';
-import { U } from './uniforms';
+import { U, MAX_LIGHTS } from './uniforms';
+import { LIGHTS_GLSL } from './lights';
+import { TILE_GLSL } from './tiles';
 
 export class Billboards {
   readonly mesh: THREE.Mesh;
@@ -22,28 +24,40 @@ export class Billboards {
     geo.instanceCount = 0;
     this.geo = geo;
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uFogColor: U.uFogColor, uFogDensity: U.uFogDensity },
+      uniforms: { uFogColor: U.uFogColor, uFogDensity: U.uFogDensity, uLgtPos: U.uLgtPos, uLgtCol: U.uLgtCol, uLgtN: U.uLgtN, uAmbient: U.uAmbient, uSunColor: U.uSunColor, uSunDir: U.uSunDir, uTile: U.uTile, uFlash: U.uFlash },
       vertexShader: /* glsl */ `
         attribute vec3 aOff; attribute vec4 aCol; attribute float aSize;
-        varying vec4 vCol; varying vec2 vUv; varying float vDist;
+        varying vec4 vCol; varying vec2 vUv; varying float vDist; varying vec3 vLit; varying vec2 vSun; varying vec2 vSeed;
+        ${additive ? '' : LIGHTS_GLSL}
+        uniform vec3 uAmbient; uniform vec3 uSunColor; uniform vec3 uSunDir; uniform float uFlash;
         void main(){
-          vCol = aCol; vUv = position.xy * 2.0;
+          vCol = aCol; vUv = position.xy * 2.0; vLit = vec3(1.0); vSun = vec2(0.0);
+          vSeed = fract(aOff.xz * 0.013 + aCol.rg * 0.7);
+          ${additive ? '' : `
+          vLit = uAmbient * 0.36 + uFlash * 1.2;
+          vSun = (viewMatrix * vec4(uSunDir, 0.0)).xy;
+          for (int i = 0; i < ${MAX_LIGHTS}; i++) { if (i >= uLgtN) break; vec3 d = uLgtPos[i].xyz - aOff; vLit += uLgtCol[i].rgb * lgtAtt(dot(d, d), uLgtPos[i].w) * 0.8; }`}
           vec4 mv = viewMatrix * vec4(aOff, 1.0);
           mv.xy += position.xy * aSize;
           vDist = -mv.z;
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
-        uniform vec3 uFogColor; uniform float uFogDensity;
-        varying vec4 vCol; varying vec2 vUv; varying float vDist;
+        uniform vec3 uFogColor; uniform float uFogDensity; uniform vec3 uSunColor;
+        varying vec4 vCol; varying vec2 vUv; varying float vDist; varying vec3 vLit; varying vec2 vSun; varying vec2 vSeed;
+        ${additive ? '' : TILE_GLSL}
         void main(){
           float d = length(vUv);
+          ${additive ? '' : `
+          // ausgefranster Ballen: die Kachel stanzt Fransen in den Rand
+          vec3 tx = texture2D(uTile, vUv * 0.055 + vSeed).rgb;
+          d += (tx.b - 0.3) * 0.55 * d + tx.r * 0.05;`}
           float a = pow(max(1.0 - d, 0.0), ${sharp.toFixed(1)});
           float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
           ${additive
             ? 'gl_FragColor = vec4(vCol.rgb * a * vCol.a * (1.0 - fog), 1.0);'
-            : 'gl_FragColor = vec4(mix(vCol.rgb, uFogColor, fog), a * vCol.a);'}
-          #include <colorspace_fragment>
+            : `float sd = clamp(0.55 + dot(vUv, vSun) * 0.55 + tx.g * 0.06, 0.0, 1.2);
+          gl_FragColor = vec4(mix(vCol.rgb * (vLit + uSunColor * 0.3 * sd), uFogColor, fog), clamp(a * vCol.a * 1.25, 0.0, 1.0));`}
         }`,
       transparent: true,
       depthWrite: false,

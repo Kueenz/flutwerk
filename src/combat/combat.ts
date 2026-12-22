@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Ship } from '../world/ship';
 import { Heightmap } from '../world/heightmap';
 import { Particles } from '../gfx/particles';
+import { LIGHTS } from '../gfx/lights';
 import { U } from '../gfx/uniforms';
 import { Projectiles, Impact, leadAim } from './projectiles';
 import { Loot, LootContent } from './loot';
@@ -39,6 +40,9 @@ interface Pending { at: number; fn: () => void }
 
 // Gegner und Boss kommen aus dem aktiven Seegebiet (world/zones.ts)
 
+/** Markierungen auf dem Wasser: etwas zur Kamera hin versetzt, damit Wellen sie nicht zerschneiden */
+const OVER = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -9000 } as const;
+
 export class Combat {
   readonly group = new THREE.Group();
   readonly player: PlayerUnit;
@@ -54,9 +58,8 @@ export class Combat {
   repairing = 0;
   private pending: Pending[] = [];
   private time = 0;
-  private flash: THREE.PointLight;
   private ring: THREE.Mesh;
-  private ringMat: THREE.MeshBasicMaterial;
+  private ringMat: THREE.ShaderMaterial;
   private arcs: THREE.Group;
   private arcMats: THREE.ShaderMaterial[] = [];
   private splashI = 0;
@@ -136,12 +139,26 @@ export class Combat {
     }
     ship.fire = fx.sparks;
     // Mündungsblitz
-    this.flash = new THREE.PointLight('#ffb060', 0, 30, 1.6);
-    this.group.add(this.flash);
     // Zielring
-    this.ringMat = new THREE.MeshBasicMaterial({ color: '#ff6a4a', transparent: true, opacity: 0.85, depthWrite: false });
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.14, 12, 1, 0.18, Math.PI / 2 - 0.36), this.ringMat);
-    for (let k = 1; k < 4; k++) this.ring.add(new THREE.Mesh(new THREE.RingGeometry(1.0, 1.14, 12, 1, k * (Math.PI / 2) + 0.18, Math.PI / 2 - 0.36), this.ringMat));
+    this.ringMat = new THREE.ShaderMaterial({
+      uniforms: { uC: { value: new THREE.Color('#ff5a3a') }, uA: { value: 0.8 }, uR: { value: 5 }, uT: { value: 0 } },
+      vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: /* glsl */ `varying vec2 vP; uniform vec3 uC; uniform float uA; uniform float uR; uniform float uT;
+        // dünne Linie in Metern, unabhängig von der Ringgrösse
+        float ln(float d, float w){ return 1.0 - smoothstep(w * 0.55, w, abs(d) * uR); }
+        void main(){
+          float r = length(vP), a = atan(vP.y, vP.x);
+          float q = abs(fract(a / 1.5707963 + 0.5) - 0.5) * 2.0;
+          float seg = smoothstep(0.2, 0.26, q);
+          float outer = ln(r - 1.0, 0.16) * seg;
+          float tick = step(q, 0.06) * smoothstep(0.86, 0.88, r) * (1.0 - smoothstep(1.06, 1.08, r));
+          float inner = ln(r - 0.9, 0.07) * step(0.5, fract(a * 6.3662 - uT * 0.8)) * 0.7;
+          float haze = smoothstep(0.55, 1.0, r) * (1.0 - smoothstep(1.0, 1.02, r)) * 0.16;
+          gl_FragColor = vec4(uC * 1.7, clamp(outer + tick + inner + haze, 0.0, 1.0) * uA);
+        }`,
+      transparent: true, depthWrite: false, ...OVER,
+    });
+    this.ring = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 2.3), this.ringMat);
     this.ring.rotation.x = -Math.PI / 2;
     this.ring.renderOrder = 41;
     this.ring.visible = false;
@@ -162,7 +179,7 @@ export class Combat {
             gl_FragColor = vec4(uColor, (body + edge * 1.6) * uA);
             #include <colorspace_fragment>
           }`,
-        transparent: true, depthWrite: false,
+        transparent: true, depthWrite: false, ...OVER,
       });
       this.arcMats.push(mat);
       const m = new THREE.Mesh(g, mat);
@@ -493,9 +510,9 @@ export class Combat {
           this.fx.smoke.emit({ x: mp.x, y: mp.y, z: mp.z, vx: out.x * sp + (this.R() - 0.5) * 1.5 + ship.velX * 0.5, vy: 0.6 + this.R(), vz: out.z * sp + (this.R() - 0.5) * 1.5 + ship.velZ * 0.5,
             drag: 1.6, max: 1.8 + this.R(), s0: 1.0, s1: 3.8, r: 0.86, g: 0.85, b: 0.82, a: 0.5, fadeIn: 0.03 });
         }
-        this.flash.position.copy(mp);
-        this.flash.intensity = 70;
+        this.muzzle(mp, out, ship, isPlayer ? 1 : this.volumeAt(mp.x, mp.z));
         if (i === 0) {
+          this.turretFire(ship, isPlayer ? 1 : this.volumeAt(mp.x, mp.z));
           ship.kick(-side);
           this.ev.sound('cannon', isPlayer ? 1 : this.volumeAt(mp.x, mp.z));
           if (isPlayer) this.ev.shake(0.12);
@@ -516,9 +533,10 @@ export class Combat {
       this.pending.push({ at: this.time + i * 0.07, fn: () => {
         this.fx.sparks.emit({ x: mp.x, y: mp.y, z: mp.z, vx: out.x * 6, vz: out.z * 6, max: 0.14, s0: 3.2, s1: 1.2, r: 3, g: 1.8, b: 0.6, a: 1, fadeIn: 0.01 });
         for (let k = 0; k < 4; k++) this.fx.smoke.emit({ x: mp.x, y: mp.y, z: mp.z, vx: out.x * (3 + this.R() * 4), vy: 0.6 + this.R(), vz: out.z * (3 + this.R() * 4), drag: 1.6, max: 2, s0: 1, s1: 3.8, r: 0.86, g: 0.85, b: 0.82, a: 0.5, fadeIn: 0.03 });
-        this.flash.position.copy(mp); this.flash.intensity = 70;
+        this.muzzle(mp, out, ship, 1);
       } });
     });
+    this.turretFire(ship, 1);
     ship.kick(-side);
     this.ev.sound('cannon');
     this.ev.shake(0.12);
@@ -590,7 +608,7 @@ export class Combat {
   /** Mehrspieler: Treffer an einem anderen Spieler zeigen */
   remoteHit(u: Unit, dmg: number, mine: boolean, x: number, z: number) {
     this.splinters(x, u.aimY + 0.6, z);
-    this.fx.sparks.emit({ x, y: u.aimY + 0.8, z, max: 0.18, s0: 2.6, s1: 0.6, r: 3, g: 1.6, b: 0.5, a: 1, fadeIn: 0.01 });
+    this.burst(x, u.aimY + 0.8, z, 0.9);
     (u as { ship?: Ship }).ship?.hitFlash();
     if (mine) { this.ev.number(x, u.aimY + 2.5, z, `-${big(dmg)}`, 'dmg'); this.prog.stats.hits++; }
     this.ev.sound('hit', mine ? 0.8 : 0.4 * this.volumeAt(x, z) + 0.1);
@@ -668,7 +686,7 @@ export class Combat {
       if (s.faction === 'player') this.prog.stats.hits++;
       if (u.isCreature) this.ichor(u, i.x, u.aimY + 0.5, i.z, 12);
       else this.splinters(i.x, u.aimY + 0.6, i.z);
-      this.fx.sparks.emit({ x: i.x, y: u.aimY + 0.8, z: i.z, max: 0.18, s0: 2.6, s1: 0.6, r: 3, g: 1.6, b: 0.5, a: 1, fadeIn: 0.01 });
+      this.burst(i.x, u.aimY + 0.8, i.z, u === this.player ? 1.1 : 0.9);
       this.ev.sound('hit', u === this.player ? 1 : 0.7 * this.volumeAt(i.x, i.z) + 0.3);
     } else {
       this.splash(i.x, i.z, s.kind === 'spit' ? 0.7 : 1);
@@ -676,7 +694,49 @@ export class Combat {
     }
   }
 
+  /** Mündungsfeuer: Lichtblitz auf Wasser und Rumpf, Flammenzunge, Funken und Druckwelle im Wasser */
+  private muzzle(mp: THREE.Vector3, out: THREE.Vector3, ship: Ship, near: number) {
+    LIGHTS.flash(mp.x + out.x * 2.2, mp.y + 0.6, mp.z + out.z * 2.2, '#ff9c48', 8, 25, 0.24);
+    if (near < 0.05) return;
+    for (let k = 0; k < 3; k++) this.fx.sparks.emit({ x: mp.x + out.x * k * 0.7, y: mp.y, z: mp.z + out.z * k * 0.7, vx: out.x * 9 + ship.velX, vz: out.z * 9 + ship.velZ, max: 0.12 + k * 0.03, s0: 2.6 - k * 0.6, s1: 0.8, r: 4, g: 2.2 - k * 0.4, b: 0.7 - k * 0.2, a: 1, fadeIn: 0.005 });
+    for (let k = 0; k < 6; k++) { const sp = 12 + this.R() * 14; this.fx.sparks.emit({ x: mp.x, y: mp.y, z: mp.z, vx: out.x * sp + (this.R() - 0.5) * 5, vy: this.R() * 4, vz: out.z * sp + (this.R() - 0.5) * 5, grav: 9, drag: 2.2, max: 0.35 + this.R() * 0.3, s0: 0.32, s1: 0.08, r: 4, g: 2, b: 0.5, a: 1, fadeIn: 0.005 }); }
+  }
+
+  /** Geschütztürme grosser Schiffe feuern sichtbar mit (der Schaden steckt schon in der Breitseite) */
+  private turretFire(ship: Ship, near: number) {
+    if (near < 0.05) return;
+    ship.turretMuzzles().forEach((m, i) => this.pending.push({ at: this.time + 0.1 + i * 0.16, fn: () => {
+      const mp = ship.turretMuzzles()[i] ?? m, a = ship.aim, l = a ? Math.hypot(a.x - mp.x, a.z - mp.z) || 1 : 1;
+      const out = a ? new THREE.Vector3((a.x - mp.x) / l, 0, (a.z - mp.z) / l) : new THREE.Vector3(ship.forwardX, 0, ship.forwardZ);
+      this.muzzle(mp, out, ship, near);
+      for (let k = 0; k < 6; k++) { const sp = 4 + this.R() * 7; this.fx.smoke.emit({ x: mp.x, y: mp.y, z: mp.z, vx: out.x * sp, vy: 0.8 + this.R(), vz: out.z * sp, drag: 1.5, max: 2.4, s0: 1.4, s1: 5.4, r: 0.8, g: 0.79, b: 0.77, a: 0.5, fadeIn: 0.03 }); }
+    } }));
+  }
+
+  /** Untergang: Feuerball, Druckwelle, Qualmsäule – je grösser der Gegner, desto mehr */
+  private sinkBlast(x: number, z: number, k: number, creature: boolean) {
+    LIGHTS.flash(x, 5, z, creature ? '#7affd0' : '#ff8030', 34 * k, 48 * Math.sqrt(k), 0.9);
+    U.uSplash.value[this.splashI].set(x, z, U.uTime.value, 1.6);
+    this.splashI = (this.splashI + 1) % U.uSplash.value.length;
+    if (creature) return;
+    for (let w = 0; w < Math.ceil(3 * k); w++) this.pending.push({ at: this.time + w * 0.16, fn: () => {
+      const bx = x + (this.R() - 0.5) * 6 * k, bz = z + (this.R() - 0.5) * 6 * k;
+      LIGHTS.flash(bx, 4, bz, '#ff9a40', 22, 34, 0.4);
+      for (let n = 0; n < 7; n++) this.fx.sparks.emit({ x: bx + (this.R() - 0.5) * 2, y: 1 + this.R() * 2, z: bz + (this.R() - 0.5) * 2, vx: (this.R() - 0.5) * 4, vy: 2 + this.R() * 4, vz: (this.R() - 0.5) * 4, drag: 2, max: 0.35 + this.R() * 0.3, s0: 1.5, s1: 5.5, r: 3.6, g: 1.5, b: 0.35, a: 0.85, fadeIn: 0.02 });
+      for (let n = 0; n < 5; n++) this.fx.smoke.emit({ x: bx, y: 2 + n * 0.5, z: bz, vx: (this.R() - 0.5) * 2, vy: 3 + this.R() * 3, vz: (this.R() - 0.5) * 2, drag: 0.7, max: 3.2 + this.R() * 1.5, s0: 2, s1: 8, r: 0.16, g: 0.14, b: 0.14, a: 0.62, fadeIn: 0.12 });
+    } });
+  }
+
+  /** Einschlag: Feuerball mit Licht, Funkenregen */
+  private burst(x: number, y: number, z: number, k = 1) {
+    LIGHTS.flash(x, y + 1.5, z, '#ff8a3a', 6 * k, 18 + 9 * k, 0.3);
+    for (let n = 0; n < 4; n++) this.fx.sparks.emit({ x: x + (this.R() - 0.5) * k, y: y + this.R() * 0.8, z: z + (this.R() - 0.5) * k, vy: 1.5, max: 0.2 + this.R() * 0.14, s0: 1.2 * k, s1: 3.4 * k, r: 3.4, g: 1.5, b: 0.4, a: 0.9, fadeIn: 0.01 });
+    for (let n = 0; n < 9 * k; n++) { const a = this.R() * 6.283, sp = 5 + this.R() * 9; this.fx.sparks.emit({ x, y, z, vx: Math.cos(a) * sp, vy: 3 + this.R() * 7, vz: Math.sin(a) * sp, grav: 13, drag: 1, max: 0.5 + this.R() * 0.4, s0: 0.34, s1: 0.06, r: 4, g: 2.2, b: 0.7, a: 1, fadeIn: 0.005 }); }
+  }
+
   private splash(x: number, z: number, k: number) {
+    // Wassersäule: schmal und hoch, dann fällt sie als Schleier zurück
+    for (let n = 0; n < 7 * k; n++) this.fx.spray.emit({ x: x + (this.R() - 0.5) * 0.5, y: 0.2 + n * 0.12, z: z + (this.R() - 0.5) * 0.5, vx: (this.R() - 0.5) * 0.7, vy: 9 + this.R() * 5 * k, vz: (this.R() - 0.5) * 0.7, grav: 15, drag: 0.5, max: 1.25, s0: 0.9, s1: 2.1, r: 0.95, g: 0.99, b: 1, a: 0.6, fadeIn: 0.02 });
     for (let n = 0; n < 16 * k; n++) {
       const a = this.R() * Math.PI * 2, sp = this.R() * 1.6;
       this.fx.spray.emit({ x: x + Math.cos(a) * 0.3, y: 0.2, z: z + Math.sin(a) * 0.3, vx: Math.cos(a) * sp, vy: 4 + this.R() * 5 * k, vz: Math.sin(a) * sp,
@@ -783,6 +843,7 @@ export class Combat {
     this.ev.number(e.x, 4, e.z, `+${big(xp)} EP`, 'xp');
     this.ev.sound('kill', this.volumeAt(e.x, e.z));
     // Effekt
+    this.sinkBlast(e.x, e.z, e.boss || e.galleon || kraken ? 2.4 : e.elite || e.legend ? 1.5 : 1, e.isCreature);
     for (let k = 0; k < 40; k++) {
       const a = this.R() * Math.PI * 2, sp = 3 + this.R() * 8;
       this.fx.sparks.emit({ x: e.x, y: 1, z: e.z, vx: Math.cos(a) * sp, vy: 3 + this.R() * 7, vz: Math.sin(a) * sp, grav: 9, drag: 1.2,
@@ -894,7 +955,6 @@ export class Combat {
     const due = this.pending.filter((q) => q.at <= now);
     this.pending = this.pending.filter((q) => q.at > now);
     for (const q of due) q.fn();
-    this.flash.intensity *= Math.exp(-dt * 22);
 
     // Reparatur und Hafen
     if (p.alive && this.repairing > 0) {
@@ -1029,15 +1089,18 @@ export class Combat {
     this.projectiles.update(dt, [p, ...this.enemies.filter((e) => !e.puppet)], (i) => this.onImpact(i));
     this.loot.update(dt, t, p.x, p.z, p.alive, this.fx.sparks);
 
-    // Zielring und Feuerfächer
+    // Zielring und Feuerfächer, Geschütztürme drehen mit
     const tg = this.target;
+    p.ship.aim = tg;
+    for (const e of this.enemies) if (e instanceof Raider) e.ship.aim = e.aggro && e.alive ? p : null;
     this.ring.visible = !!tg;
     if (tg) {
       const r = (tg as Enemy).kind === 'raider' || (tg as { netId?: number }).netId ? 7.5 : tg.radius * 1.5 + 0.8;
       this.ring.position.set(tg.x, 0.35, tg.z);
       this.ring.scale.setScalar(r);
       this.ring.rotation.z = t * 0.8;
-      this.ringMat.opacity = 0.7 + 0.2 * Math.sin(t * 5);
+      this.ringMat.uniforms.uA.value = 0.7 + 0.2 * Math.sin(t * 5);
+      this.ringMat.uniforms.uR.value = r; this.ringMat.uniforms.uT.value = t;
     }
     this.arcs.visible = !!tg && p.alive;
     if (this.arcs.visible) {
@@ -1105,7 +1168,7 @@ export class Combat {
     let r = this.rings.get(e.id);
     if (!r) {
       const mk = (geo: THREE.BufferGeometry, color: string) => {
-        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
+        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending, ...OVER }));
         m.rotation.x = -Math.PI / 2; m.renderOrder = 40; m.visible = false;
         this.group.add(m);
         return m;

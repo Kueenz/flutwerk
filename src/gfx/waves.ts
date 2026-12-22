@@ -44,7 +44,13 @@ const RIPPLES = [
 export const NOISE_GLSL = /* glsl */ `
 float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec2 hash22(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
+uniform sampler2D uNoise;
+// ein Lesezugriff statt vier Hashes: die Grafikkarte mischt die Nachbarn selbst
 float vnoise(vec2 p){
+  vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f);
+  return textureLod(uNoise, (i + f + 0.5) / 256.0, 0.0).r;
+}
+float vnoiseHash(vec2 p){
   vec2 i = floor(p), fr = fract(p);
   vec2 u = fr * fr * (3.0 - 2.0 * fr);
   float a = hash12(i), b = hash12(i + vec2(1.0, 0.0)), c = hash12(i + vec2(0.0, 1.0)), d = hash12(i + vec2(1.0, 1.0));

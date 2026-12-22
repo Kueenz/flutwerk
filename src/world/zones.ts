@@ -3,6 +3,7 @@
 import { Island, Sandbar, ISLANDS, SANDBARS, HARBOR, SHIP_SPAWN, RUIN_CRANE } from './layout';
 import type { ShipKind } from '../shared/rules';
 import { expandZone, ringOf } from './worldgen';
+import type { BedKind } from '../gfx/seabed';
 
 export type ZoneId = 'bucht' | 'leucht' | 'rost' | 'schwefel' | 'eis' | 'abgrund' | 'mahlstrom';
 export type FoeType = 'jelly' | 'serpent' | 'raider' | 'crab' | 'worm';
@@ -11,6 +12,19 @@ export type PoiKind = 'hafen' | 'leuchtturm' | 'ruinen' | 'wrack' | 'turm' | 'ri
 export interface Outpost { x: number; z: number; r: number; name: string }
 /** benannter Ort auf der Seekarte (Ziel für Aufträge, Rätsel, Erkundung) */
 export interface Poi { id: string; name: string; kind: PoiKind; x: number; z: number }
+
+export interface ZoneLook {
+  /** Meeresgrund (siehe gfx/seabed.ts): zwei Farben und Sichtbarkeit */
+  bed: { kind: BedKind; a: string; b: string; vis: number };
+  /** Teiltonung: Farbe der Schatten und der Lichter */
+  shadow: string; light: string; contrast: number; sat: number;
+  /** treibender Dunst 0..1 und seine Farbe */
+  mist: number; mistColor: string;
+  /** Hitzeflimmern */
+  heat?: number;
+  /** schwebende Teilchen: Glut, Schnee, Sporen, Sternenstaub, Irrlichter */
+  motes?: 'glut' | 'schnee' | 'sporen' | 'sterne' | 'irrlicht' | 'asche';
+}
 
 export interface ZoneDef {
   id: ZoneId; name: string; level: number;
@@ -29,6 +43,8 @@ export interface ZoneDef {
   tier: { lvl: number; hp: number; dmg: number; reward: number };
   /** Farben: Wasser (tief, mittel, flach), Dunst, Boden */
   palette: { water?: [string, string, string]; fog?: string; mix: number; sand?: string[]; grass?: string[]; rock?: string[]; glow?: number; crystal?: [string, string] };
+  /** Grafik: Meeresgrund unter der Tiefsee und Farbstimmung des Gebiets */
+  look: ZoneLook;
   veg: 'palmen' | 'karg' | 'leucht' | 'eis';
   /** Glimmer: Anzahl und Anteil blauer */
   glimmer: { n: number; blue: number };
@@ -63,6 +79,7 @@ const bucht: ZoneDef = {
   boss: { name: 'Kapitän Rostzahn', design: 'fregatte', x: RUIN_CRANE.x - 30, z: RUIN_CRANE.z + 40, level: 8, hp: 4200, dmgMul: 1.5, xp: 900, gold: [450, 650] },
   tier: { lvl: 0, hp: 1, dmg: 1, reward: 1 },
   palette: { mix: 0 },
+  look: { bed: { kind: 'stadt', a: '#7ba6a4', b: '#ffc070', vis: 0.6 }, shadow: '#e4f0ff', light: '#fff8ec', contrast: 1.1, sat: 1.2, mist: 0.03, mistColor: '#d6ecf4' },
   veg: 'palmen',
   glimmer: { n: 34, blue: 0.22 },
   debris: [],
@@ -97,6 +114,7 @@ const leucht: ZoneDef = {
   boss: { name: 'Admiralin Nesselfang', design: 'schoner', x: 180, z: -150, level: 10, hp: 6000, dmgMul: 2.0, xp: 1600, gold: [700, 1000] },
   tier: { lvl: 3, hp: 1.6, dmg: 1.3, reward: 1.8 },
   palette: { water: ['#02143a', '#073a78', '#18b0b8'], fog: '#5070c8', mix: 0.7, sand: ['#f2e2c0', '#f6e8c8', '#eadab4'], grass: ['#4fae7a', '#45a06e', '#5fbc86', '#3f9466'], glow: 1 },
+  look: { bed: { kind: 'adern', a: '#18d8ff', b: '#7a6bff', vis: 1 }, shadow: '#dce4ff', light: '#f4f8ff', contrast: 1.08, sat: 1.16, mist: 0.22, mistColor: '#9fd0ff', motes: 'sporen' },
   veg: 'leucht',
   glimmer: { n: 44, blue: 0.4 },
   debris: [],
@@ -131,7 +149,8 @@ const rost: ZoneDef = {
   ],
   boss: { name: 'Der Schrottkönig', design: 'panzerbarke', x: 250, z: -200, level: 13, hp: 9000, dmgMul: 2.4, xp: 2600, gold: [1100, 1500] },
   tier: { lvl: 5, hp: 2.2, dmg: 1.6, reward: 2.6 },
-  palette: { water: ['#2a1408', '#7a3c18', '#c07a3a'], fog: '#b07850', mix: 0.85, sand: ['#b08a68', '#a07a5a', '#c09a74'], grass: ['#7a6a3a', '#6a5a32', '#8a7a44', '#5a4a2a'], rock: ['#8a5a3a', '#7a4a30', '#9a6a48'] },
+  palette: { water: ['#3a1c0e', '#8a4822', '#d08a48'], fog: '#b07850', mix: 0.85, sand: ['#b08a68', '#a07a5a', '#c09a74'], grass: ['#7a6a3a', '#6a5a32', '#8a7a44', '#5a4a2a'], rock: ['#8a5a3a', '#7a4a30', '#9a6a48'] },
+  look: { bed: { kind: 'fabrik', a: '#b07a50', b: '#ff9a3a', vis: 0.7 }, shadow: '#e8dcdc', light: '#fff0dc', contrast: 1.13, sat: 1.12, mist: 0.12, mistColor: '#e0b890', motes: 'asche' },
   veg: 'karg',
   glimmer: { n: 30, blue: 0.25 },
   debris: [{ x: 30, z: 20, r: 20, n: 10 }, { x: 150, z: 40, r: 18, n: 8 }, { x: -60, z: 60, r: 16, n: 6 }, { x: 110, z: -120, r: 16, n: 6 }],
@@ -165,7 +184,8 @@ const schwefel: ZoneDef = {
   ],
   boss: { name: 'Die Schwefelhexe', design: 'irrlicht', x: 220, z: 200, level: 16, hp: 14000, dmgMul: 3.0, xp: 4500, gold: [1800, 2400] },
   tier: { lvl: 9, hp: 3.2, dmg: 2.1, reward: 4 },
-  palette: { water: ['#142008', '#4a6010', '#c8c838'], fog: '#9a9a48', mix: 0.85, sand: ['#4a4038', '#3e362f', '#56493e'], grass: ['#6a6a2a', '#5a5a24', '#7a7a30', '#4a4a20'], rock: ['#3a3430', '#2e2a26', '#4a423a'] },
+  palette: { water: ['#16260c', '#56701a', '#cfd040'], fog: '#9a9a48', mix: 0.85, sand: ['#4a4038', '#3e362f', '#56493e'], grass: ['#6a6a2a', '#5a5a24', '#7a7a30', '#4a4a20'], rock: ['#3a3430', '#2e2a26', '#4a423a'] },
+  look: { bed: { kind: 'risse', a: '#1e2a10', b: '#a8d018', vis: 0.42 }, shadow: '#e6f0d8', light: '#fffbe0', contrast: 1.12, sat: 1.12, mist: 0.26, mistColor: '#d8dc8a', motes: 'asche', heat: 0.4 },
   veg: 'karg',
   glimmer: { n: 30, blue: 0.35 },
   debris: [],
@@ -202,6 +222,7 @@ const eis: ZoneDef = {
   boss: { name: 'Der Eiskaiser', design: 'dampffregatte', x: 240, z: 250, level: 26, hp: 90000, dmgMul: 14, xp: 14000, gold: [5500, 7500] },
   tier: { lvl: 15, hp: 9, dmg: 11, reward: 12 },
   palette: { water: ['#0c2a3c', '#347c96', '#b4f0f8'], fog: '#b6cee0', mix: 0.85, sand: ['#e8f0f6', '#dce8f0', '#f4f8fb'], grass: ['#f2f6fa', '#e4edf4', '#ffffff', '#d6e2ec'], rock: ['#6e7e8e', '#5e6e7e', '#8494a4'], crystal: ['#bfefff', '#f0fcff'] },
+  look: { bed: { kind: 'eis', a: '#2f86b0', b: '#c8f0ff', vis: 0.62 }, shadow: '#dcecff', light: '#ffffff', contrast: 1.1, sat: 1.1, mist: 0.16, mistColor: '#e6f4ff', motes: 'schnee' },
   veg: 'eis',
   glimmer: { n: 34, blue: 0.5 },
   debris: [],
@@ -237,7 +258,8 @@ const abgrund: ZoneDef = {
   ],
   boss: { name: 'Die Tiefenmutter', design: 'panzerkreuzer', x: 230, z: 240, level: 34, hp: 450000, dmgMul: 130, xp: 50000, gold: [20000, 26000] },
   tier: { lvl: 23, hp: 50, dmg: 100, reward: 45 },
-  palette: { water: ['#010106', '#0c0e30', '#3a2a80'], fog: '#1c1236', mix: 0.92, sand: ['#2c2834', '#24202c', '#34303c'], grass: ['#3c2c50', '#342646', '#46345c', '#2c2040'], rock: ['#1e1c24', '#18161e', '#26242c'], glow: 1, crystal: ['#b070ff', '#6af0ff'] },
+  palette: { water: ['#060726', '#141650', '#4a38a8'], fog: '#2a1c52', mix: 0.92, sand: ['#2c2834', '#24202c', '#34303c'], grass: ['#3c2c50', '#342646', '#46345c', '#2c2040'], rock: ['#1e1c24', '#18161e', '#26242c'], glow: 1, crystal: ['#b070ff', '#6af0ff'] },
+  look: { bed: { kind: 'adern', a: '#b04aff', b: '#38e0ff', vis: 1.25 }, shadow: '#e2d8ff', light: '#f6f0ff', contrast: 1.06, sat: 1.18, mist: 0.3, mistColor: '#8a70d8', motes: 'sporen' },
   veg: 'leucht',
   glimmer: { n: 40, blue: 0.6 },
   debris: [{ x: -60, z: -40, r: 18, n: 8 }],
@@ -273,7 +295,8 @@ const mahlstrom: ZoneDef = {
   ],
   boss: { name: 'Admiral Mahlstrom', design: 'leviathan', x: 250, z: -250, level: 44, hp: 2000000, dmgMul: 700, xp: 150000, gold: [60000, 80000] },
   tier: { lvl: 31, hp: 210, dmg: 560, reward: 140 },
-  palette: { water: ['#06090e', '#233240', '#5a7686'], fog: '#46505c', mix: 0.9, sand: ['#5a5a5e', '#4e4e54', '#66666a'], grass: ['#3e4a44', '#36403a', '#46524a', '#2e3832'], rock: ['#3a3c42', '#2e3036', '#46484e'], crystal: ['#ff5a7a', '#ffd06a'] },
+  palette: { water: ['#0c2230', '#2c5664', '#7ab4bc'], fog: '#5a6e7a', mix: 0.9, sand: ['#5a5a5e', '#4e4e54', '#66666a'], grass: ['#3e4a44', '#36403a', '#46524a', '#2e3832'], rock: ['#3a3c42', '#2e3036', '#46484e'], crystal: ['#ff5a7a', '#ffd06a'] },
+  look: { bed: { kind: 'stadt', a: '#8fb0bc', b: '#ffb458', vis: 0.7 }, shadow: '#dce8f4', light: '#f4f6ff', contrast: 1.12, sat: 1.05, mist: 0.18, mistColor: '#a8b8c4' },
   veg: 'karg',
   glimmer: { n: 30, blue: 0.5 },
   debris: [{ x: 60, z: -20, r: 22, n: 10 }, { x: -40, z: 80, r: 18, n: 8 }],

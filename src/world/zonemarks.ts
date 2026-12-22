@@ -6,6 +6,7 @@ import { box, cyl, merge, paint, place } from '../gfx/geo';
 import { flatMat, addWorldFX } from '../gfx/materials';
 import { hullGeometry, hullTexture } from './hull';
 import { Particles } from '../gfx/particles';
+import { LIGHTS } from '../gfx/lights';
 import { rng } from '../noise';
 import type { Obstacle } from './heightmap';
 
@@ -31,6 +32,7 @@ export function buildZoneMarks(hm: Heightmap, zn: ZoneDef, fx: { smoke?: Particl
       solid.push(cyl(0.12, 0.12, 2.4, 6, '#3a3a3a', { x, y: 1.6, z }));
       solid.push(place(paint(new THREE.ConeGeometry(0.4, 0.7, 6), red ? '#c94a32' : '#f2ede2', 0), { x, y: 3.0, z }));
       lamps.push(place(new THREE.SphereGeometry(0.22, 8, 6), { x, y: 3.5, z }));
+      LIGHTS.add(x, 3.6, z, '#ffb060', 1.7, 14);
     }
   };
   // Ankerplatz: Bojenkreis um den sicheren Bereich
@@ -42,6 +44,7 @@ export function buildZoneMarks(hm: Heightmap, zn: ZoneDef, fx: { smoke?: Particl
     for (const dx of [-3, 3]) for (const dz of [-1.2, 1.2]) solid.push(cyl(0.18, 0.18, 2.4, 6, '#4a3220', { x: cx + dx, y: -0.4, z: cz + dz }));
     solid.push(cyl(0.1, 0.1, 3, 6, '#2b2e33', { x: cx + 2.6, y: 2, z: cz }));
     lamps.push(place(new THREE.SphereGeometry(0.35, 10, 8), { x: cx + 2.6, y: 3.6, z: cz }));
+    LIGHTS.add(cx + 2.6, 4.2, cz, '#ffb060', 3.4, 22);
     obstacles.push({ x: cx, z: cz, r: 4, foam: 0.45 });
   }
   // Aussenposten: Schwimmponton mit Hütte, Kran und Leuchtmast – Werft, Labor und Kneipe im Kleinen
@@ -57,6 +60,8 @@ export function buildZoneMarks(hm: Heightmap, zn: ZoneDef, fx: { smoke?: Particl
     // Leuchtmast mit Laterne und Wimpel
     solid.push(cyl(0.14, 0.18, 8, 6, '#2b2e33', { x: cx + 3.4, y: 4.3, z: cz + 2.2 }));
     lamps.push(place(new THREE.SphereGeometry(0.5, 10, 8), { x: cx + 3.4, y: 8.6, z: cz + 2.2 }));
+    LIGHTS.add(cx + 3.4, 7.5, cz + 2.2, '#ffb868', 6, 36);
+    LIGHTS.add(cx - 2, 2.4, cz + 2.4, '#ff9a40', 2.2, 14);
     solid.push(place(paint(new THREE.ConeGeometry(0.6, 2.2, 3), '#2aa86a', 0), { x: cx + 4.4, y: 7.4, z: cz + 2.2, rz: Math.PI / 2 }));
     // kleiner Ladekran
     solid.push(box(0.4, 5, 0.4, '#c9a23a', { x: cx + 3.6, y: 2.8, z: cz - 2.4 }));
@@ -78,6 +83,8 @@ export function buildZoneMarks(hm: Heightmap, zn: ZoneDef, fx: { smoke?: Particl
         glow.push(place(paint(new THREE.CylinderGeometry(0.12 * s, 0.35 * s, h, 6), col, 0.15), { x, y: h / 2 - 0.6, z, rz: (R() - 0.5) * 0.5, rx: (R() - 0.5) * 0.5 }));
         glow.push(place(paint(new THREE.SphereGeometry(0.4 * s, 7, 5), col, 0.1), { x, y: h - 0.4, z }));
       }
+      LIGHTS.add(m.x + 2 * s, 2.5, m.z, '#4af0ff', 3.4 * s, 24 * s, 0.75);
+      LIGHTS.add(m.x - 2.5 * s, 2, m.z + 2 * s, '#ff6ad0', 2.6 * s, 20 * s, 0.75);
       obstacles.push({ x: m.x, z: m.z, r: 6 * s });
     } else if (m.kind === 'wreck') {
       // halb versunkenes, rostiges Schiff
@@ -102,6 +109,7 @@ export function buildZoneMarks(hm: Heightmap, zn: ZoneDef, fx: { smoke?: Particl
       solid.push(place(paint(new THREE.ConeGeometry(6 * s, 9 * s, 9, 1, true), '#2e2a26', 0.12), { x: m.x, y: top - 4.5 * s, z: m.z }));
       glow.push(place(paint(new THREE.CylinderGeometry(1.6 * s, 1.2 * s, 0.4, 10), '#ff8a20', 0), { x: m.x, y: top - 0.4, z: m.z }));
       vents.push({ x: m.x, y: top, z: m.z, s });
+      LIGHTS.add(m.x, top + 3, m.z, '#ff7a20', 9 * s, 46 * s, 0.5);
     } else if (m.kind === 'platform') {
       // verlassene Bohrinsel: vier Beine, Deck, Kran, Fackel – Rost überall
       const rot = m.r ?? 0, ca = Math.cos(rot), sa = Math.sin(rot);
@@ -132,6 +140,7 @@ export function buildZoneMarks(hm: Heightmap, zn: ZoneDef, fx: { smoke?: Particl
       solid.push(cyl(0.3, 0.45, 12 * s, 6, '#4a3a30', { x: fl.x, y: 5.6 + 6 * s, z: fl.z, rz: 0.12 }, 0.05));
       glow.push(place(paint(new THREE.ConeGeometry(0.9 * s, 2.6 * s, 7), '#ff9a2a', 0), { x: fl.x + 0.7 * s, y: 5.6 + 12.6 * s, z: fl.z }));
       vents.push({ x: fl.x + 0.7 * s, y: 5.6 + 13 * s, z: fl.z, s: 0.5 });
+      LIGHTS.add(fl.x + 0.7 * s, 5.6 + 12 * s, fl.z, '#ff8a30', 8 * s, 44 * s, 0.55);
 
     } else if (m.kind === 'crystal') {
       // gelbe Schwefelkristalle, die aus dem Wasser ragen
@@ -139,6 +148,7 @@ export function buildZoneMarks(hm: Heightmap, zn: ZoneDef, fx: { smoke?: Particl
         const a = R() * Math.PI * 2, r = R() * 4 * s, x = m.x + Math.cos(a) * r, z = m.z + Math.sin(a) * r, h = (2 + R() * 4) * s;
         glow.push(place(paint(new THREE.CylinderGeometry(0.01, 0.5 * s, h, 6), k % 3 ? crys[0] : crys[1], 0.1), { x, y: h / 2 - 0.8, z, rx: (R() - 0.5) * 0.6, rz: (R() - 0.5) * 0.6 }));
       }
+      LIGHTS.add(m.x, 3, m.z, crys[0], 3.6 * s, 26 * s, 0.7);
       obstacles.push({ x: m.x, z: m.z, r: 4 * s });
     } else if (m.kind === 'ice') {
       // Packeis: flache Schollen rundherum, in der Mitte ein Eisberg

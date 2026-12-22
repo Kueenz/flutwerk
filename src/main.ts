@@ -1,7 +1,7 @@
 import { big } from './shared/num';
 import './style.css';
 import * as THREE from 'three';
-import { U } from './gfx/uniforms';
+import { U, MAX_LIGHTS } from './gfx/uniforms';
 import { Heightmap } from './world/heightmap';
 import { buildTerrain } from './world/terrain';
 import { buildVegetation } from './world/vegetation';
@@ -38,7 +38,12 @@ import type { Enemy } from './combat/units';
 import type { PlayerInfo } from './shared/protocol';
 import { inSafe, PVP_MIN_LEVEL } from './shared/rules';
 import { AMMO_DEFS } from './game/progress';
-import { Rain } from './gfx/rain';
+import { Storm } from './gfx/storm';
+import { Motes } from './gfx/motes';
+import { LIGHTS } from './gfx/lights';
+import { bakeTiles } from './gfx/tiles';
+import { BED } from './gfx/seabed';
+import { skyEnvironment } from './gfx/materials';
 import { SEA } from './gfx/waves';
 import { Menu } from './menu/menu';
 import { HARBOR } from './world/layout';
@@ -80,14 +85,18 @@ async function start(saved: Saved = {}) {
   const step = async (pct: number, text: string) => { bar.style.width = `${pct}%`; sub.textContent = text; await nextFrame(); };
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('shot') });
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = THREE.NoToneMapping; // Tonwerte macht die Nachbearbeitung
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   let quality: 'hoch' | 'mittel' = 'hoch';
-  const dpr = () => (quality === 'hoch' ? Math.min(window.devicePixelRatio || 1, 1.5) : 1);
+  /** gleitende Auflösung: sinkt unmerklich, bevor Effekte wegfallen */
+  let resScale = 1;
+  const dpr = () => (quality === 'hoch' ? Math.min(window.devicePixelRatio || 1, 1.75) : Math.min(window.devicePixelRatio || 1, 1.2)) * resScale;
+  bakeTiles(renderer);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#b6dcf2');
+  scene.environment = skyEnvironment(renderer);
 
   // Seegebiet: aus dem Spielstand (Reisen über die Seekarte) oder ?zone= zum Testen
   const zn = setZone(params.get('zone') ?? loadProgress0().zone);
@@ -139,8 +148,13 @@ async function start(saved: Saved = {}) {
   scene.add(life.group);
   const debris = new Particles(300, false);
   scene.add(debris.points);
-  const rain = new Rain();
+  const rain = new Storm();
   scene.add(rain.group);
+  const motes = zn.look.motes ? new Motes(zn.look.motes) : null;
+  if (motes) scene.add(motes.mesh);
+  // Meeresgrund und Farbstimmung des Seegebiets
+  U.uBedKind.value = BED[zn.look.bed.kind];
+  U.uBedA.value.set(zn.look.bed.a); U.uBedB.value.set(zn.look.bed.b); U.uBedVis.value = zn.look.bed.vis;
 
   const dayNight = new DayNight(scene);
   dayNight.hour = saved.hour ?? num('hour') ?? 16.8;
@@ -151,6 +165,9 @@ async function start(saved: Saved = {}) {
   if (num('yaw') !== undefined) rig.yaw = rig.yawGoal = num('yaw')!;
   if (params.has('tx')) ship.setTarget(num('tx')!, num('tz')!);
   const post = new Post(renderer, scene, rig.camera);
+  Object.assign(post.look, { contrast: zn.look.contrast, sat: zn.look.sat, mist: zn.look.mist });
+  post.look.shadow.set(zn.look.shadow).convertLinearToSRGB(); post.look.light.set(zn.look.light).convertLinearToSRGB(); post.look.mistColor.set(zn.look.mistColor);
+  post.heat = zn.look.heat ?? 0;
 
   // Zielmarkierung
   const marker = new THREE.Group();
@@ -224,6 +241,7 @@ async function start(saved: Saved = {}) {
   // --- Kampf ---
   const combatHud = new Hud();
   let soundRef: Sound | null = null;
+  const postRef = post;
   const prog = loadProgress();
   if (params.has('fresh')) Object.assign(prog, (await import('./game/progress')).newProgress());
   if (params.has('demo')) {
@@ -277,6 +295,7 @@ async function start(saved: Saved = {}) {
     died: () => { combatHud.setDead(true); stopHolding(); barks.say('sunk'); },
     respawned: () => { combatHud.setDead(false); toast('Wieder flott – die Werft hat dein Schiff repariert'); },
     hurt: (k) => {
+      postRef.hit(k);
       const el = $('hurtFx');
       if (el.classList.contains('low')) return;
       el.style.setProperty('--a', String(Math.min(0.9, 0.3 + k * 6)));
@@ -863,7 +882,9 @@ async function start(saved: Saved = {}) {
   btnQuality.addEventListener('click', () => {
     quality = quality === 'hoch' ? 'mittel' : 'hoch';
     btnQuality.textContent = `Grafik: ${quality === 'hoch' ? 'Hoch' : 'Mittel'}`;
-    post.grade.uniforms.uTilt.value = quality === 'hoch' ? 1 : 0;
+    post.tilt = quality === 'hoch' ? 1 : 0;
+    post.setQuality(quality === 'hoch');
+    LIGHTS.max = quality === 'hoch' ? MAX_LIGHTS : 6;
     U.uQuality.value = quality === 'hoch' ? 1 : 0;
     dayNight.sun.shadow.mapSize.setScalar(quality === 'hoch' ? 2048 : 1024);
     dayNight.sun.shadow.map?.dispose();
@@ -994,7 +1015,7 @@ async function start(saved: Saved = {}) {
     gold: combat.gold, level: combat.player.level, xp: combat.xp, fire: combat.fireAmmo }));
 
   // Hilfen für automatische Tests und Screenshots
-  window.__fw = { zone: zn.id, barks, net, ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), navigate: (x: number, z: number) => navigate(x, z, 'Test'), pois: zn.pois, route: () => route, __routeTick: routeTick, chart, explore, riddleDlg, prog, pvp, account, ready: false };
+  window.__fw = { storm: rain, post, zone: zn.id, barks, net, ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), navigate: (x: number, z: number) => navigate(x, z, 'Test'), pois: zn.pois, route: () => route, __routeTick: routeTick, chart, explore, riddleDlg, prog, pvp, account, ready: false };
 
   await step(100, 'Leinen los!');
   let t = Number(params.get('t') ?? 0);
@@ -1072,7 +1093,7 @@ async function start(saved: Saved = {}) {
     dayNight.storm = storm;
     rain.amount = storm;
     combat.storm = storm;
-    dayNight.flash = Math.max(0, dayNight.flash - dt * 4);
+    dayNight.flash = Math.max(0, dayNight.flash - dt * (dayNight.flash > 0.5 ? 2 : 3.4));
     if (storm > 0.6 && (boltT -= dt) <= 0) {
       boltT = 3 + Math.random() * 7;
       const a = Math.random() * Math.PI * 2, r = 70 + Math.random() * 90;
@@ -1134,8 +1155,6 @@ async function start(saved: Saved = {}) {
     wasAliveNet = ship.alive;
     U.uShip.value.set(ship.x, ship.z, ship.heading, ship.speed / ship.maxSpeed);
     U.uShipDim.value.set(ship.halfB + 0.1, ship.halfL);
-    const lw = ship.lanternWorld();
-    U.uLantern.value.set(lw.x, lw.z, mood.lamps * 0.32, 0);
     wake.update(dt, ship.x, ship.z, ship.heading, ship.speed / ship.maxSpeed, ship.sternOffset);
     // Magnetspule: Radius wächst mit dem Ausbau und mit dem Sichtfeld grosser Schiffe
     const magR = combat.stats.magnet * rig.size;
@@ -1145,7 +1164,10 @@ async function start(saved: Saved = {}) {
     marks.update(t, mood.lamps, ship.x, ship.z);
     life.update(dt, t, mood.night, ship.x, ship.z, spray);
     sparks.update(dt); smoke.update(dt); spray.update(dt); debris.update(dt);
-    rain.update(dt, t, rig.target);
+    rain.update(dt, t, rig.target, rig.camera.position, 0.35 + 0.65 * (1 - mood.night) + dayNight.flash);
+    motes?.update(rig.target, mood.night);
+    LIGHTS.update(dt, t, mood.lamps, rig.target.x, rig.target.z, Math.max(70, rig.viewDist * 1.05));
+    dayNight.setReach(Math.round(clamp(rig.viewDist * 1.15, 70, 170) / 10) * 10);
     // Regentropfen spritzen auf dem Wasser rund ums Schiff
     if (storm > 0.2) for (let k = 0; k < Math.floor(storm * 6); k++) {
       const a = Math.random() * Math.PI * 2, r = Math.random() * 40;
@@ -1179,6 +1201,9 @@ async function start(saved: Saved = {}) {
   const warp = num('warp') ?? 0;
   for (let k = 0; k < warp * 30; k++) simulate(1 / 30);
 
+  /** Frühnebel zwischen fünf und halb neun */
+  const mistMorning = (h: number) => Math.max(0, 1 - Math.abs(h - 6.7) / 1.9);
+  let scaleT = 0;
   const frame = (now: number) => {
     const real = (now - last) / 1000;
     const dt = Math.min(real, 0.05);
@@ -1186,10 +1211,14 @@ async function start(saved: Saved = {}) {
     if (menu.isOpen) { requestAnimationFrame(frame); return; }
     const mood = simulate(dt);
 
-    renderer.toneMappingExposure = mood.exposure;
-    post.bloom.strength = quality === 'hoch' ? mood.bloom : mood.bloom * 0.6;
-    post.grade.uniforms.uTint.value.copy(mood.tint);
+    // Himmelsspiegelung der Metalle folgt der Tageszeit
+    scene.environmentIntensity = 0.12 + 0.34 * (1 - mood.night) * (1 - storm * 0.5);
+    post.exposure = mood.exposure;
+    post.bloom = 0.28 + mood.bloom * 0.62;
+    post.tint.copy(mood.tint);
+    post.look.mist = Math.min(1, zn.look.mist + storm * 0.3 + mistMorning(dayNight.hour) * 0.3);
     post.render(dt);
+    dayNight.shareShadow();
 
     routeTick();
     explore.update(dt, t, { x: ship.x, z: ship.z, speed: ship.speed, alive: ship.alive });
@@ -1233,8 +1262,13 @@ async function start(saved: Saved = {}) {
       fpsEl.textContent = `${Math.round(fps)} fps`;
       fpsAcc = 0; fpsN = 0;
       // Läuft es auf diesem Gerät zu langsam, einmal automatisch auf "Mittel" schalten
+      // zuerst Auflösung senken (kaum sichtbar), bei Luft wieder anheben
+      if (!params.has('shot') && t > 4 && (scaleT += 1) >= 4) {
+        const want = fps < 42 ? Math.max(0.6, resScale - 0.13) : fps > 57 && resScale < 1 ? Math.min(1, resScale + 0.08) : resScale;
+        if (want !== resScale) { resScale = want; scaleT = fps < 42 ? 0 : -8; resize(); }
+      }
       if (!params.has('shot') && quality === 'hoch' && !autoDone) {
-        slowTime = fps < 32 ? slowTime + 0.5 : 0;
+        slowTime = fps < 34 && resScale < 0.75 ? slowTime + 0.5 : 0;
         if (slowTime >= 3) { autoDone = true; btnQuality.click(); toast('Grafik auf Mittel gestellt – läuft flüssiger'); }
       }
     }

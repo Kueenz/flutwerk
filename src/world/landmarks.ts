@@ -1,5 +1,6 @@
 // Leuchtturm, versunkene Hochhäuser, rostiger Kran und ein Wrack.
 import * as THREE from 'three';
+import { LIGHTS } from '../gfx/lights';
 import { box, cyl, beam, ico, merge, paint, canvasTexture } from '../gfx/geo';
 import { flatMat, addWorldFX } from '../gfx/materials';
 import { rng } from '../noise';
@@ -255,9 +256,7 @@ export function buildLandmarks(hm: Heightmap): Landmarks {
     beamPivot.add(mesh);
   }
   group.add(beamPivot);
-  const lampLight = new THREE.PointLight('#ffd9a0', 0, 40, 1.5);
-  lampLight.position.set(lh.x, lampY, lh.z);
-  group.add(lampLight);
+  LIGHTS.add(lh.x, lampY - 3, lh.z, '#ffc880', 9, 46);
 
   const land = new THREE.Mesh(merge(parts), flatMat());
   land.castShadow = true;
@@ -270,7 +269,6 @@ export function buildLandmarks(hm: Heightmap): Landmarks {
     beamMat.uniforms.uI.value = lamps * 0.2;
     const k = 0.7 + lamps * 7;
     glassMat.color.setRGB(1 * k, 0.92 * k, 0.72 * k);
-    lampLight.intensity = lamps * 24;
     // Richtung des Lichtkegels für den Wasser-Shader (x/z-Ebene)
     U.uLighthouse.value.set(lh.x, lh.z, ang, lamps);
   };

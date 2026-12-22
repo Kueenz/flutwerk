@@ -1,5 +1,6 @@
 // Ankerstadt: Hafen mit Stegen, Häusern, Werft, Labor, Kran und Lichterketten.
 import * as THREE from 'three';
+import { LIGHTS } from '../gfx/lights';
 import { box, cyl, beam, ico, merge, paint } from '../gfx/geo';
 import { flatMat } from '../gfx/materials';
 import { rng } from '../noise';
@@ -305,10 +306,11 @@ export function buildTown(hm: Heightmap): Town {
   group.add(bulbMesh);
 
   // Warmes Licht in der Nacht
-  const lights = [new THREE.PointLight('#ffb35c', 0, 38, 1.4), new THREE.PointLight('#ffb35c', 0, 38, 1.4)];
-  lights[0].position.set(shoreX(14) + 3, DECK + 5, 14);
-  lights[1].position.set(shoreX(34) + 3, DECK + 5, 34);
-  group.add(...lights);
+  LIGHTS.add(shoreX(14) + 3, DECK + 5, 14, '#ff9e48', 5, 34);
+  LIGHTS.add(shoreX(34) + 3, DECK + 5, 34, '#ff9e48', 5, 34);
+  // Laternen der Stege: jede dritte, damit Platz für andere Lichter bleibt
+  bulbs.forEach((b, i) => { if (i % 3 === 0) LIGHTS.add(b.x, b.y + 0.4, b.z, '#ffa550', 1.8, 15); });
+  buoys.forEach((b) => LIGHTS.add(b.x, 3, b.z, b.red ? '#ff4030' : '#40ff70', 1.8, 14));
 
   const exclude = (x: number, z: number) => zones.some((zn) => x > zn.x0 && x < zn.x1 && z > zn.z0 && z < zn.z1);
 
@@ -317,7 +319,6 @@ export function buildTown(hm: Heightmap): Town {
     bulbMat.color.setRGB(1.0 * k, 0.6 * k, 0.26 * k);
     litMat.emissiveIntensity = lamps * 2.2;
     domeMat.emissiveIntensity = 0.05 + lamps * 0.9;
-    for (const l of lights) l.intensity = lamps * 22;
     for (const b of boats) {
       const damp = depthDamp(-H(b.x, b.z));
       b.g.position.y = waveHeight(b.x, b.z, t, damp) - 0.05;

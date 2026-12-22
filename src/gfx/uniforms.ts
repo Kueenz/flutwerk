@@ -2,7 +2,25 @@
 import * as THREE from 'three';
 import { WORLD } from '../config';
 
+/** Lichter, die gleichzeitig wirken (siehe lights.ts) */
+export const MAX_LIGHTS = 14;
+/** Glimmer, die das Wasser erhellen */
+export const MAX_GLIM = 14;
+
+/** Zufallswerte 256×256 für vnoise() – siehe waves.ts */
+function noiseTexture() {
+  const d = new Uint8Array(256 * 256);
+  let s = 90210;
+  for (let i = 0; i < d.length; i++) { s = (Math.imul(s, 1664525) + 1013904223) | 0; d[i] = (s >>> 16) & 255; }
+  const t = new THREE.DataTexture(d, 256, 256, THREE.RedFormat, THREE.UnsignedByteType);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
 export const U = {
+  uNoise: { value: noiseTexture() },
   uTime: { value: 0 },
   uHM: { value: null as THREE.Texture | null },
   uWorldSize: { value: WORLD },
@@ -27,7 +45,24 @@ export const U = {
   uStorm: { value: 0 }, // 0 = ruhig, 1 = Sturm
   uShipDim: { value: new THREE.Vector2(2.3, 6.3) }, // halbe Breite, halbe Länge des Spielerschiffs
   uSplash: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -99, 0)) }, // x, z, Startzeit, Stärke
-  uGlim: { value: Array.from({ length: 48 }, () => new THREE.Vector4(0, 0, 0, 0)) }, // x, z, Art, Stärke
-  uLantern: { value: new THREE.Vector4(0, 0, 0, 0) }, // x, z, Intensität
+  uGlim: { value: Array.from({ length: MAX_GLIM }, () => new THREE.Vector4(0, 0, 0, 0)) }, // x, z, Art, Stärke
+  uGlimN: { value: 0 },
+  uLgtPos: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4(0, 0, 0, 1)) }, // x, y, z, Radius
+  uLgtCol: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4(0, 0, 0, 0)) }, // Farbe × Stärke
+  uLgtN: { value: 0 },
+  /** Kachel aus tiles.ts: Wellennormale (rg), Schaumspitze (b), Lichtmuster (a) */
+  uTile: { value: null as THREE.Texture | null },
+  /** Schattenkarte der Sonne, damit auch das Wasser echte Schatten bekommt */
+  uShadowMap: { value: null as THREE.Texture | null },
+  uShadowMat: { value: new THREE.Matrix4() },
+  uShadowOn: { value: 0 },
+  uShadowTexel: { value: 1 / 2048 },
+  /** Meeresgrund: Art (seabed.ts), zwei Farben, Sichtbarkeit */
+  uBedKind: { value: 0 },
+  uBedA: { value: new THREE.Color('#5a7c88') },
+  uBedB: { value: new THREE.Color('#ffb060') },
+  uBedVis: { value: 0.5 },
+  /** Aufleuchten bei Blitz (0..1) */
+  uFlash: { value: 0 },
   uLighthouse: { value: new THREE.Vector4(0, 0, 0, 0) }, // x, z, Winkel, Intensität
 };

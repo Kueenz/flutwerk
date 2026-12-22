@@ -1,6 +1,7 @@
 // Geschosse: Kanonenkugeln (ballistisch), Brandkugeln, Harpunen, Nesselkugeln der Quallen.
 // Getroffen wird, wo die Kugel ankommt – wer rechtzeitig wendet, weicht aus.
 import * as THREE from 'three';
+import { LIGHTS } from '../gfx/lights';
 import { Unit, Faction, DamageKind } from './types';
 import { Particles } from '../gfx/particles';
 import { flatMat } from '../gfx/materials';
@@ -58,7 +59,7 @@ export class Projectiles {
     this.spits = new THREE.InstancedMesh(new THREE.SphereGeometry(0.42, 12, 10), new THREE.MeshStandardMaterial({ color: '#c8fff8', emissive: '#30ffd8', emissiveIntensity: 2.6, transparent: true, opacity: 0.9 }), MAX);
     for (const im of [this.balls, this.fireballs, this.spits]) { im.count = 0; im.frustumCulled = false; this.group.add(im); }
     const mg = new THREE.RingGeometry(0.78, 1.0, 28).rotateX(-Math.PI / 2);
-    this.marks = new THREE.InstancedMesh(mg, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), MAX);
+    this.marks = new THREE.InstancedMesh(mg, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -9000 }), MAX);
     this.marks.setColorAt(0, new THREE.Color('#ff4a2a'));
     this.marks.count = 0; this.marks.frustumCulled = false; this.marks.renderOrder = 39;
     this.group.add(this.marks);
@@ -142,6 +143,10 @@ export class Projectiles {
         else if (s.kind === 'fire') this.sparks.emit({ x: s.pos.x, y: s.pos.y, z: s.pos.z, vy: 0.6, max: 0.35, s0: 0.9, s1: 0.2, r: 2.6, g: 1.1, b: 0.3, a: 1, fadeIn: 0.01 });
         else if (s.kind === 'spit') this.sparks.emit({ x: s.pos.x, y: s.pos.y, z: s.pos.z, max: 0.4, s0: 1.0, s1: 0.2, r: 0.4, g: 2.2, b: 2.0, a: 1, fadeIn: 0.01 });
       }
+      // glühende Geschosse beleuchten das Wasser unter sich
+      if (s.kind === 'fire') LIGHTS.push(s.pos.x, s.pos.y, s.pos.z, '#ff7a28', 4.2, 17);
+      else if (s.kind === 'spit') LIGHTS.push(s.pos.x, s.pos.y, s.pos.z, '#2affd0', 3, 14);
+      else if (s.tint && s.tint !== 'iron') { const c = this.tintColor(s.tint); LIGHTS.push(s.pos.x, s.pos.y, s.pos.z, `#${c.getHexString()}`, 2, 12); }
       // Darstellung
       if (s.kind === 'harpoon') {
         const h = this.harpoons[nh], rope = this.ropes[nh];
