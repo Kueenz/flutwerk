@@ -3,12 +3,13 @@
 Browser-Schiffs-MMO (Prototyp) in einer versunkenen Welt nach der «Grossen Flut».
 Alles ist aus Code gebaut: Three.js (3D im Browser), TypeScript, Vite.
 
-**Stand:** Ausbaurunde – Konten mit Cloud-Spielstand, sieben Meere bis Stufe 45, Aussenposten als Schutzzonen, Talentbäume mit Rängen und Schlusssteinen, Ausbau bis Stufe 25 und vier grosse Dampf- und Elektroschiffe. Mehrspieler mit gemeinsamer Welt und Seegefechten.
+**Stand:** Grafik- und Inhaltsrunde – neues Licht, versunkene Welt unter dem Wasser, Blitze und Feuer als echte Lichtquellen; zehn Meere bis Stufe 60, Sturmrochen und Glutdrachen, Bosse mit Sperrfeuer, Flutschild, Blitzspule, Ausbau bis Stufe 35 und vier neue Schiffe. Konten mit Cloud-Spielstand. Mehrspieler mit gemeinsamer Welt und Seegefechten.
 
 - Breitseiten-Kampf gegen Schlammaale, Leuchtquallen und Plünderer; Harpune; fünf Munitionsarten mit eigener Chemie
+- Angriffe mit Ansage: Kreise und Kegel auf dem Wasser zeigen, wo Blitz, Feuer oder Granaten einschlagen
 - Warnzeichen vor gegnerischen Angriffen, Einschlagsmarken zum Ausweichen, Volltreffer, Rammen (Panzerbarke mit Stahlbug)
 - Elite-Gegner (goldene Aura), Nebelfahrer (Geisterschiff, nachts), Zwischenboss Kapitän Rostzahn mit Verstärkung
-- Über 15 Schiffsklassen mit eigenen 3D-Modellen – vom Treibholz-Floss bis zum Glimmer-Titan mit drei Schornsteinen
+- 21 Schiffsklassen mit eigenen 3D-Modellen – vom Treibholz-Floss bis zum Sternenkoloss mit Reaktor und Tesla-Spulen
 - Logbuch: Kapitän & Talente, Aufträge (Kopfgeld-Brett), Laderaum mit Seltenheiten und Chemie, Werft mit 3D-Vorschau, Waffenkammer, Labor, Crew, Gilde, Bestiarium, Seekarte, Einstellungen
 - Aufträge mit Anzeige im HUD, Crew-Sprüche, Glimmerschwarm, Sturm mit Regen und Blitzen
 - Generative Musik (Lo-Fi auf See, Boom-Bap im Kampf) und Klänge – alles aus Code
@@ -86,14 +87,20 @@ Die Bestenliste (Logbuch → Ruhm) liest aus demselben Speicher.
 | Leuchtalgen-Meer | 4 | Quallen, Admiralin Nesselfang |
 | Rostsee | 6 | Rostkrebse, Der Schrottkönig |
 | Schwefelgraben | 10 | Säurewürmer, Die Schwefelhexe |
+| Nebelmeer | 13 | dichter Nebel, Schiffsfriedhof am Grund, Sturmrochen, Silber, Die Graue Kapitänin |
 | Eismeer | 16 | Packeis, Eisberge, Kryolith, Der Eiskaiser |
 | Der Abgrund | 24 | fast dunkel, Mangan, Die Tiefenmutter |
 | Der Mahlstrom | 32 | Dauersturm, Strudel, Neodym, Admiral Mahlstrom |
+| Die Glutsee | 40 | Lava unter dem Kiel, Glutdrachen, Titan, Der Schlackenfürst |
+| Das Sternenmeer | 50 | Sternenhimmel im Wasser, Rochen und Drachen, Iridium, Der Sternenfresser |
 
 - **Aussenposten:** In jedem Meer liegen drei kleine Schutzzonen (Steg, Hütte, grüne Lampe). Dort wird nicht geschossen, man taucht nach dem Sinken am nächsten auf, und Talente lassen sich zurücksetzen.
-- **Ausbau bis Stufe 25:** Stufen 1–10 wie bisher, ab 11 braucht es Kryolith, Mangan und Neodym. Rumpf, Kanonen, Harpune und Bergungsnetz wachsen ab 11 multiplikativ. Grosse Zahlen werden als «1,4 Mio» usw. angezeigt.
+- **Ausbau bis Stufe 35:** ab Stufe 11 braucht es Kryolith, ab 16 Mangan, ab 21 Neodym, ab 26 Titan, ab 31 Iridium. Rumpf, Kanonen, Harpune und Bergungsnetz wachsen ab 11 multiplikativ. Grosse Zahlen werden als «1,4 Mio» usw. angezeigt.
 - **Magnetspule (Werft):** zieht Glimmer, Beute und Flaschenpost heran. Radius 12 m ohne Ausbau, 37 m auf Stufe 10, 58 m voll ausgebaut; grosse Schiffe ziehen entsprechend ihrem grösseren Sichtfeld weiter (bis ×1,75). Wrackgut aus PvP bleibt beim festen Greifradius, damit umkämpfte Kisten fair bleiben.
-- **Grosse Schiffe:** Dampffregatte (Stufe 18), Panzerkreuzer (24), Leviathan (32), Glimmer-Titan (42) – schneller, mehr Rumpf, mehr Kanonen, deutlich teurer.
+- **Flutschild (Werft):** fängt Schaden vor dem Rumpf ab. Lädt sich neu, sobald 7 Sekunden kein Treffer kam. Der blaue Streifen über dem Rumpfbalken zeigt den Stand.
+- **Blitzspule (Waffenkammer):** schleudert alle 4 Sekunden von selbst einen Kettenblitz auf kämpfende Gegner im Umkreis von 32 m. **Schwerkern** macht Volltreffer wuchtiger.
+- **Neue Gegner:** Der Sturmrochen ruft Blitze auf deinen Kurs (Tempo oder Richtung ändern), der Glutdrache speit einen Feuerkegel nach vorn (hinter ihn fahren, Frost wirkt fast doppelt). Bosse ab Stufe 14 schiessen Sperrfeuer, unter halbem Rumpf dichter.
+- **Grosse Schiffe:** Sturmrufer (Stufe 16), Dampffregatte (18), Drachenboot (20, braucht 30 Drachenschuppen), Panzerkreuzer (24), Leviathan (32), Glimmer-Titan (42), Glutbrecher (50), Sternenkoloss (60) – schneller, mehr Rumpf, mehr Kanonen, deutlich teurer.
 - **Talente:** fünf Bäume (Kanonier, Harpunier, Navigator, Chemiker, Händler) mit je sechs Talenten. Ränge pro Talent, tiefere Reihen öffnen sich mit 5, 10 und 15 Punkten im Baum, ganz unten ein Schlussstein. Zurücksetzen kostet Gold.
 - **Balance prüfen:** `npx tsx scripts/balance.ts` zeigt für typische Ausbaustände Rumpf, Schaden pro Sekunde, Zeit bis zum Sieg und Überlebens-Index je Meer.
 
@@ -130,6 +137,7 @@ node scripts/to-artifact.cjs
 - `scripts/mppvp.cjs`: zwei Spieler im Seegefecht – Kopfgeld, Wrackgut bergen, Serie, «Gesucht», Rache (Server mit `FW_EVENT=goldflotte`)
 - `scripts/galleontest.ts`: Goldgaleone ohne Browser (Route, Geleitschiffe, Truhe) und die PvP-Belohnungsformeln (`npx tsx scripts/galleontest.ts`)
 - `scripts/coop.cjs`: zwei Spieler jagen gemeinsam einen Server-Gegner – gleiche Position, Treffer, Beute für beide, Uhr synchron (`ZONE=mahlstrom KIND=raider`)
+- `scripts/marktest.cjs`: Angriffe mit Ansage, Flutschild und Kettenblitz im Mehrspieler (`ZONE=glut KIND=drake DEMO='end&lvl=42'`)
 - `scripts/accounttest.cjs`: Konto erstellen, auf zweitem Gerät anmelden, Stand übernehmen, Konflikt, Abmelden
 - `scripts/zonefight.cjs`: Gefecht in jedem Meer (`BASE=http://localhost:2567/ DEMO='end&lvl=32' CASES=mahlstrom:raider`)
 - `scripts/balance.ts`: Balance-Tabelle ohne Browser
@@ -143,7 +151,8 @@ node scripts/to-artifact.cjs
 
 ## Aufbau
 
-- `src/gfx/` – Wasser, Kielwasser, Wellen, Partikel, Tag/Nacht, Nachbearbeitung, Kamera
+- `docs/ART_DIRECTION.md` – Leitfaden für die Grafik (Licht, Farben, Regeln, Leistungsbudget)
+- `src/gfx/` – Wasser, versunkene Welt (`seabed.ts`), Lichter, Blitze und Regen, Partikel, Tag/Nacht, Nachbearbeitung, Kamera
 - `src/world/` – Höhenkarte, Gelände, Vegetation, Hafenstadt, Wahrzeichen, Schiff, Glimmer, Leben
 - `src/combat/` – Kampfsystem, Geschosse, Gegner (KI), Beute
 - `src/game/` – Fortschritt, Wirtschaft, Kosten, abgeleitete Kampfwerte, Speichern

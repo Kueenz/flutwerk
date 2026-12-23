@@ -25,8 +25,9 @@ const UP_SHOW: Record<UpKey, (s: Stats) => string> = {
   harpoonDmg: (s) => fmt(120 * s.harpoonMul), harpoonHold: (s) => `${s.harpoonHold.toFixed(1)} s`, harpoonCd: (s) => `${s.harpoonCd.toFixed(1)} s`,
   pumps: (s) => `${(s.seaRegen * 100).toFixed(2)} %/s`, salvage: (s) => `+${Math.round((s.resMul - 1) * 100)} %`, powder: (s) => `${Math.round(s.crit * 100)} %`,
   magnet: (s) => `${Math.round(s.magnet)} m`,
+  shield: (s) => s.shield ? fmt(s.shield) : 'keiner', tesla: (s) => s.zap ? `${fmt(s.zap)} × ${s.zapN}` : 'keine', critDmg: (s) => `×${s.critMul.toFixed(2)}`,
 };
-const UP_LABEL: Record<UpKey, string> = { hull: 'Rumpf', armor: 'Panzerung', sails: 'Tempo', cannons: 'Breitseite', reload: 'Nachladen', range: 'Reichweite', harpoonDmg: 'Harpune', harpoonHold: 'Haltezeit', harpoonCd: 'Abklingzeit', pumps: 'Selbstreparatur', salvage: 'Mehr Beute', powder: 'Volltreffer', magnet: 'Anziehung' };
+const UP_LABEL: Record<UpKey, string> = { hull: 'Rumpf', armor: 'Panzerung', sails: 'Tempo', cannons: 'Breitseite', reload: 'Nachladen', range: 'Reichweite', harpoonDmg: 'Harpune', harpoonHold: 'Haltezeit', harpoonCd: 'Abklingzeit', pumps: 'Selbstreparatur', salvage: 'Mehr Beute', powder: 'Volltreffer', magnet: 'Anziehung', shield: 'Schildpunkte', tesla: 'Schaden × Ziele', critDmg: 'Wucht der Volltreffer' };
 
 export interface MenuDeps {
   prog: Progress;
@@ -79,7 +80,7 @@ const MOD_TEXT: [keyof EventMods, (v: number | boolean) => string | null][] = [
   ['galleon', (v) => v ? 'Goldgaleone' : null], ['pvp', (v) => v !== 1 ? `Kopfgeld und Ruhm ×${v}` : null],
 ];
 
-const RES_ORDER: ResKey[] = ['schwefel', 'kalk', 'salz', 'schrott', 'algen', 'perlmutt', 'kupfer', 'salpeter', 'kryolith', 'mangan', 'neodym'];
+const RES_ORDER: ResKey[] = ['schwefel', 'kalk', 'salz', 'schrott', 'algen', 'perlmutt', 'kupfer', 'salpeter', 'silber', 'kryolith', 'mangan', 'neodym', 'titan', 'iridium'];
 // Chemie hinter jedem Gegenstand (Formel und ein Satz dazu)
 const CHEM: Record<string, [string, string]> = {
   schwefel: ['S₈', 'Gelbe Kristalle aus ringförmigen Molekülen mit acht Schwefelatomen. Schmilzt bei 115 °C.'],
@@ -93,6 +94,11 @@ const CHEM: Record<string, [string, string]> = {
   kryolith: ['Na₃AlF₆', 'Hall-Héroult-Verfahren: Geschmolzener Kryolith löst Aluminiumoxid schon bei rund 960 °C statt über 2000 °C – erst dadurch wird Aluminium-Elektrolyse bezahlbar.'],
   mangan: ['MnO₂ · Fe-Mn-Oxide', 'Manganknollen wachsen auf dem Tiefseeboden nur wenige Millimeter pro Million Jahre. Mit 12 % Mangan wird Stahl zum Hartmanganstahl: Er härtet sich bei Schlägen selbst.'],
   neodym: ['Nd₂Fe₁₄B', 'Neodym-Eisen-Bor: Das tetragonale Kristallgitter richtet die magnetischen Momente fest aus – die stärksten Dauermagnete der Welt, Herz von Elektromotoren.'],
+  silber: ['4 Ag + 2 H₂S + O₂ → 2 Ag₂S + 2 H₂O', 'Der beste elektrische Leiter aller Metalle. Es läuft schwarz an, weil es mit Schwefelwasserstoff aus der Luft Silbersulfid bildet.'],
+  titan: ['TiCl₄ + 2 Mg → Ti + 2 MgCl₂', 'Kroll-Verfahren: Magnesium entreisst dem Titan das Chlor. Fest wie Stahl, aber fast halb so schwer – eine hauchdünne TiO₂-Haut schützt es vor Salzwasser.'],
+  iridium: ['Ir', 'Dichte 22,6 g/cm³, korrosionsfester als Gold. Auf der Erde extrem selten, in Meteoriten häufiger: Eine iridiumreiche Tonschicht verriet den Einschlag vor 66 Millionen Jahren.'],
+  zitterorgan: ['Na⁺ / K⁺', 'Tausende Zellen, jede liefert rund 0,15 Volt. Hintereinandergeschaltet addieren sich die Spannungen – wie Batterien in einer Taschenlampe.'],
+  drachenschuppe: ['C₆H₆O₂ + H₂O₂ → C₆H₄O₂ + 2 H₂O', 'Hydrochinon und Wasserstoffperoxid: getrennt gelagert harmlos, mit Enzymen gemischt kochend heiss. So schiesst der Bombardierkäfer – und der Glutdrache.'],
   'ammo-iron': ['Fe', 'Dichte 7,9 g/cm³ – schwer und billig.'],
   'ammo-fire': ['S + O₂ → SO₂', 'Exotherm: Die Verbrennung setzt Wärme frei.'],
   'ammo-acid': ['H₂SO₄', 'Schwefelsäure, über SO₂ → SO₃ aus Schwefel gewonnen.'],
@@ -131,6 +137,14 @@ const BEASTS = [
     t1: 'Hält Abstand und spuckt ätzende Säure. Kommst du zu nah, beisst er zu. Fahr auf ihn zu, statt ihn zu umkreisen.',
     t2: 'Kalkkugeln neutralisieren seine Säure – und treffen ihn schwer. Frost bremst ihn aus.',
     t3: 'Neutralisation: Ca(OH)₂ + H₂SO₄ → CaSO₄ + 2 H₂O. Aus Säure und Lauge entstehen Gips und Wasser – darum hilft Kalk.' },
+  { kind: 'ray', name: 'Sturmrochen', level: 13, zone: 'Nebelmeer, Mahlstrom, Sternenmeer',
+    t1: 'Kreist schnell um dich und ruft Blitze auf deinen Kurs. Blaue Kreise zeigen, wo es einschlägt – wer Tempo oder Richtung ändert, entkommt.',
+    t2: 'Er leitet Strom ab: Die Blitzspule kitzelt ihn nur. Kanonen und Harpune wirken normal, er hat wenig Rumpf.',
+    t3: 'Zitterrochen gibt es wirklich. Ihre Elektrozyten sind wie kleine Batterien gestapelt: je rund 0,15 Volt aus Na⁺- und K⁺-Gefälle, zusammen bis über 200 Volt.' },
+  { kind: 'drake', name: 'Glutdrache', level: 14, zone: 'Schwefelgraben, Glutsee, Sternenmeer',
+    t1: 'Bäumt sich auf, dann speit er einen Feuerkegel nach vorn. Raus aus dem Kegel, am besten hinter ihn – dort trifft er dich nicht.',
+    t2: 'Feuer macht ihm nichts aus. Frostkugeln wirken fast doppelt.',
+    t3: 'Vorbild ist der Bombardierkäfer: Hydrochinon und Wasserstoffperoxid reagieren in einer Kammer mit Enzymen – das Gemisch schiesst mit rund 100 °C heraus.' },
 ];
 const ZONES: (ZoneInfo & { pvp: string; foes: string; chem: string })[] = [
   { id: 'anker', name: 'Ankerstadt', x: 170, y: 250, r: 55, color: '#3fb7b0', danger: 'Sicher', level: 1, open: true, pvp: 'Kein PvP', foes: 'Händler, Werft, Labor', chem: '–' },
@@ -138,9 +152,12 @@ const ZONES: (ZoneInfo & { pvp: string; foes: string; chem: string })[] = [
   { id: 'leucht', name: 'Leuchtalgen-Meer', x: 470, y: 120, r: 70, color: '#4a7aff', danger: 'Mittel', level: 4, open: false, pvp: 'Offen', foes: 'Quallenschwärme, Plünderer · Boss: Admiralin Nesselfang', chem: 'Biolumineszenz' },
   { id: 'rost', name: 'Rostsee', x: 560, y: 290, r: 70, color: '#c2562f', danger: 'Mittel bis hoch', level: 6, open: false, pvp: 'Offen', foes: 'Rostkrebse, Plünderer-Flotten · Boss: Der Schrottkönig', chem: 'Eisenoxid, Korrosion' },
   { id: 'schwefel', name: 'Schwefelgraben', x: 420, y: 390, r: 60, color: '#e0b02a', danger: 'Hoch · gesetzlos', level: 10, open: false, pvp: 'Offen, kein Schutz', foes: 'Säurewürmer, Rostkrebse, schwere Plünderer · Boss: Die Schwefelhexe', chem: 'Säure, pH-Wert' },
+  { id: 'nebel', name: 'Nebelmeer', x: 262, y: 408, r: 58, color: '#7a9aa8', danger: 'Hoch · keine Sicht', level: 13, open: false, pvp: 'Offen, kein Schutz', foes: 'Sturmrochen, Geisterflotten, Quallen · Boss: Die Graue Kapitänin', chem: 'Nebel, Silber, Elektrozyten' },
   { id: 'eis', name: 'Eismeer', x: 590, y: 420, r: 62, color: '#9ad8f0', danger: 'Sehr hoch', level: 16, open: false, pvp: 'Offen, kein Schutz', foes: 'Frostquallen, Packeiskrebse, Eispiraten · Boss: Der Eiskaiser', chem: 'Gefrierpunkt, Kryolith' },
   { id: 'abgrund', name: 'Der Abgrund', x: 700, y: 250, r: 60, color: '#6a3aaa', danger: 'Extrem', level: 24, open: false, pvp: 'Offen, kein Schutz', foes: 'Tiefseewürmer, Abgrundquallen, Korsaren · Boss: Die Tiefenmutter', chem: 'Druck, Chemosynthese, Mangan' },
   { id: 'mahlstrom', name: 'Der Mahlstrom', x: 670, y: 95, r: 64, color: '#8a9aaa', danger: 'Tödlich · ewiger Sturm', level: 32, open: false, pvp: 'Offen, kein Schutz', foes: 'Kaperflotten, Strudelkrebse · Boss: Admiral Mahlstrom', chem: 'Blitze, Ozon, Neodym-Magnete' },
+  { id: 'glut', name: 'Die Glutsee', x: 868, y: 168, r: 66, color: '#e0501e', danger: 'Tödlich · Feuer', level: 40, open: false, pvp: 'Offen, kein Schutz', foes: 'Glutdrachen, Schlackenkrebse, Glutbrecher · Boss: Der Schlackenfürst', chem: 'Magma, Schwarze Raucher, Titan' },
+  { id: 'sternen', name: 'Das Sternenmeer', x: 878, y: 372, r: 68, color: '#6a4aff', danger: 'Jenseits aller Karten', level: 50, open: false, pvp: 'Offen, kein Schutz', foes: 'Glutdrachen, Sturmrochen, Sternenflotten · Boss: Der Sternenfresser', chem: 'Meteoriten, Iridium' },
 ];
 const MEMBERS = [['Kapitänin Rhea', 'Admiralin', 1], ['Torge Salzbart', 'Offizier', 1], ['Mila Funkenflug', 'Offizierin', 0], ['Jasper Dunst', 'Matrose', 1], ['Ylva Tang', 'Matrosin', 0], ['Okko Wellenreiter', 'Matrose', 1], ['Nele Kompass', 'Rekrutin', 0]] as const;
 const CHAT = [['Torge Salzbart', 'Konvoi um 20 Uhr ab Ankerstadt – wer kommt mit?'], ['Mila Funkenflug', 'Hab 3 Säurekugeln übrig, falls wer gegen Plünderer will.'], ['Kapitänin Rhea', 'Willkommen an Bord! Der Gildenauftrag läuft diese Woche.'], ['Jasper Dunst', 'Im Delta treiben grad zwei Blauglimmer, schnell sein!']] as const;
@@ -303,7 +320,7 @@ export class Menu {
     const ships = harbor ? SHIP_ORDER.filter((k) => !p.ships.includes(k) && k !== 'irrlicht' && !SHIPS[k].retired && !SHIPS[k].album && p.level >= SHIPS[k].level && this.canShip(SHIPS[k])).length
       + ((p.trophies.nebelmarke ?? 0) >= 10 && !p.ships.includes('irrlicht') ? 1 : 0) : 0;
     return {
-      kapitaen: talentPoints(p), werft: upOk(['hull', 'armor', 'sails', 'pumps', 'salvage', 'magnet']) + ships, waffen: upOk(['cannons', 'reload', 'range', 'powder', 'harpoonDmg', 'harpoonHold', 'harpoonCd']),
+      kapitaen: talentPoints(p), werft: upOk(['hull', 'armor', 'sails', 'pumps', 'salvage', 'magnet', 'shield']) + ships, waffen: upOk(['cannons', 'reload', 'range', 'powder', 'critDmg', 'tesla', 'harpoonDmg', 'harpoonHold', 'harpoonCd']),
       auftraege: p.quests.filter(questDone).length,
       labor: res, gilde: !p.guild && GUILDS.some((g) => p.level >= g.minLevel) ? 1 : 0,
       sammlung: claimable(p),
@@ -716,7 +733,7 @@ export class Menu {
         { k: 'gold', name: 'Gold', n: fmt(p.gold), icon: iconGold(), desc: 'Das Zahlungsmittel von Ankerstadt.', from: 'Beute aus Kämpfen', use: 'Werft, Labor, Crew, Gilde', rar: 'gold' },
         { k: 'glimmer', name: 'Glimmer', n: fmt(this.gl()), icon: iconGlimmer(), desc: 'Leuchtende Kristalle aus den versunkenen Laboren. Blauglimmer zählen dreifach.', from: 'Treibt auf dem Wasser, Beute', use: 'Forschung, Segel, Lafetten', rar: 'gold' },
       ]],
-      ['Rohstoffe', RES_ORDER.map((r) => ({ k: r, name: RES[r].name, n: fmt(p.res[r]), icon: iconRes(r), desc: RES[r].desc, from: RES[r].from, use: uses(r), rar: r === 'algen' ? 'uncommon' : ['kryolith', 'mangan', 'neodym'].includes(r) ? 'epic' : ['perlmutt', 'kupfer', 'salpeter'].includes(r) ? 'rare' : 'common' }))],
+      ['Rohstoffe', RES_ORDER.map((r) => ({ k: r, name: RES[r].name, n: fmt(p.res[r]), icon: iconRes(r), desc: RES[r].desc, from: RES[r].from, use: uses(r), rar: r === 'algen' ? 'uncommon' : ['titan', 'iridium'].includes(r) ? 'legend' : ['kryolith', 'mangan', 'neodym'].includes(r) ? 'epic' : ['perlmutt', 'kupfer', 'salpeter', 'silber'].includes(r) ? 'rare' : 'common' }))],
       ['Munition', AMMO_ORDER.map((a) => ({ k: `ammo-${a}`, name: AMMO_DEFS[a].name, n: a === 'iron' ? '∞' : fmt(p.ammo[a]), icon: iconAmmo(a), desc: `${AMMO_DEFS[a].desc}`, from: a === 'iron' ? 'Immer an Bord' : 'Labor, Beute', use: AMMO_DEFS[a].effect, dim: !p.research[a], rar: a === 'iron' ? 'common' : a === 'fire' ? 'uncommon' : 'rare' }))],
       ['Bomben', BOMB_ORDER.map((b) => ({ k: `bomb-${b}`, name: BOMB_DEFS[b].name, n: fmt(p.bombs[b]), icon: iconBomb(b), desc: BOMB_DEFS[b].desc, from: 'Labor (Mörser)', use: `Mörser · Taste ${['7', '8', '9', '0'][BOMB_ORDER.indexOf(b)]}, werfen mit G`, dim: !p.bombResearch[b], rar: b === 'splitter' ? 'uncommon' : 'rare' }))],
       ['Trophäen', Object.values(ITEMS).filter((it) => it.group !== 'relikte').map((it) => ({ k: it.id, name: it.name, n: fmt(p.trophies[it.id] ?? 0), icon: iconTrophy(it.id), desc: it.desc, from: it.from,
@@ -753,8 +770,8 @@ export class Menu {
     return `<div class="up card ${max ? 'max' : ''} ${ok ? 'can' : ''}">
       <div class="up-icon"><span class="up-lv">${lvl}</span>${iconUp(k)}</div>
       <div class="up-main"><h4>${d.name}</h4><p>${d.desc}</p>
-        <div class="pips">${Array.from({ length: d.max }, (_, i) => `<i class="${i < lvl ? 'on' : ''} ${i >= 10 ? 'r2' : i >= 5 ? 'r' : ''}"></i>`).join('')}<span>${lvl >= 10 && d.per3 ? d.per3 : lvl >= 5 && d.per2 ? d.per2 : d.per} pro Stufe</span></div>
-        ${!max && lvl >= 4 ? (() => { const hi: ResKey = lvl < 9 ? d.rare : lvl < 14 ? 'kryolith' : lvl < 19 ? 'mangan' : 'neodym'; const from = lvl < 9 ? 6 : lvl < 14 ? 11 : lvl < 19 ? 16 : 21; return `<p class="rare-note">Ab Stufe ${from} braucht es ${RES[hi].name} · ${RES[hi].from.replace(/ \(.*\)/, '')}</p>`; })() : ''}</div>
+        <div class="pips">${Array.from({ length: d.max }, (_, i) => `<i class="${i < lvl ? 'on' : ''} ${i >= 25 ? 'r3' : i >= 10 ? 'r2' : i >= 5 ? 'r' : ''}"></i>`).join('')}<span>${lvl >= 10 && d.per3 ? d.per3 : lvl >= 5 && d.per2 ? d.per2 : d.per} pro Stufe</span></div>
+        ${!max && lvl >= 4 ? (() => { const hi: ResKey = lvl < 9 ? d.rare : lvl < 14 ? 'kryolith' : lvl < 19 ? 'mangan' : lvl < 24 ? 'neodym' : lvl < 29 ? 'titan' : 'iridium'; const from = lvl < 9 ? 6 : lvl < 14 ? 11 : lvl < 19 ? 16 : lvl < 24 ? 21 : lvl < 29 ? 26 : 31; return `<p class="rare-note">Ab Stufe ${from} braucht es ${RES[hi].name} · ${RES[hi].from.replace(/ \(.*\)/, '')}</p>`; })() : ''}</div>
       <div class="up-buy">${cmp}${max ? '<span class="maxed">Voll ausgebaut</span>' : `<div class="up-pay">${this.costChips(c)}<button class="btn-brass" data-act="up" data-k="${k}" ${ok ? '' : 'disabled'} ${this.harborLock()}>${locked ? `Ab Stufe ${need}` : 'Ausbauen'}</button></div>`}</div>
     </div>`;
   }
@@ -763,14 +780,14 @@ export class Menu {
   private vWerft() {
     const p = this.p;
     return `${this.banner('werft', 'Werft', 'Planken, Bleche und Tuch – und neue Schiffe, wenn die Stufe stimmt.')}
-      <div class="stack">${(['hull', 'armor', 'sails', 'pumps', 'salvage', 'magnet'] as UpKey[]).map((k) => this.upCard(k)).join('')}</div>
+      <div class="stack">${(['hull', 'armor', 'shield', 'sails', 'pumps', 'salvage', 'magnet'] as UpKey[]).map((k) => this.upCard(k)).join('')}</div>
       ${this.head('Flotte', 'Wähle ein Schiff, um es anzusehen. Jedes hat eigene Werte, Kanonen und Kojen.')}
       ${this.showcase()}
       <div class="grid fleet">${SHIP_ORDER.map((k) => {
         const s = SHIPS[k], own = p.ships.includes(k), active = p.ship === k, picked = this.pickedShip() === k;
         const tag = s.retired ? '<span class="badge">Erinnerung</span>' : active ? '<span class="badge on">Aktiv</span>' : own ? '<span class="badge">Im Hafen</span>'
           : k === 'irrlicht' ? `<span class="badge event">${p.trophies.nebelmarke ?? 0}/10 Marken</span>`
-          : s.need && count(p, s.need.item) < s.need.n ? `<span class="badge event">${fmt(count(p, s.need.item))}/${fmt(s.need.n)} Marken</span>`
+          : s.need && count(p, s.need.item) < s.need.n ? `<span class="badge event">${fmt(count(p, s.need.item))}/${fmt(s.need.n)} ${k === 'drachenboot' ? 'Schuppen' : 'Marken'}</span>`
           : s.album ? '<span class="badge event">Album</span>'
           : s.trophies && !Object.entries(s.trophies).every(([t, n]) => (p.trophies[t] ?? 0) >= n) && s.event ? `<span class="badge event">${Object.entries(s.trophies).map(([t, n]) => `${p.trophies[t] ?? 0}/${n}`).join(' ')} ${ITEMS[Object.keys(s.trophies)[0]]?.name ?? ''}</span>`
           : p.level < s.level ? `<span class="badge lock">Ab Stufe ${s.level}</span>` : this.canShip(s) ? '<span class="badge gold">Kaufbar</span>' : '<span class="badge lock">Zu teuer</span>';
@@ -809,10 +826,10 @@ export class Menu {
     else if (s.need && count(p, s.need.item) < s.need.n) {
       const n = count(p, s.need.item);
       action = `<div class="need-bar"><span><i style="width:${Math.min(100, (n / s.need.n) * 100)}%"></i></span><b>${fmt(n)} / ${fmt(s.need.n)} ${ITEMS[s.need.item]?.name ?? s.need.item}n gesammelt</b></div>
-        <span class="tagline">Gezählt wird alles, was du je gesammelt hast – auch Marken, die du schon fürs Irrlicht ausgegeben hast. Der Nebelfahrer kommt nachts und während der Nebelnacht.</span>`;
+        <span class="tagline">${k === 'drachenboot' ? 'Gezählt wird jede Schuppe, die du je erbeutet hast. Glutdrachen jagen im äussersten Ring des Schwefelgrabens, in der Glutsee und im Sternenmeer.' : 'Gezählt wird alles, was du je gesammelt hast – auch Marken, die du schon fürs Irrlicht ausgegeben hast. Der Nebelfahrer kommt nachts und während der Nebelnacht.'}</span>`;
     }
     else if (p.level < s.level) action = `<span class="badge lock big">Ab Stufe ${s.level} · du bist Stufe ${p.level}</span>`;
-    else action = `${this.costChips(s.cost)}${this.trophyChips(s.trophies)}<button class="btn-brass" data-act="buyship" data-k="${k}" ${this.canShip(s) && this.d.inHarbor() ? '' : 'disabled'}>${s.need ? 'Rufen' : 'Kaufen'}</button>`;
+    else action = `${this.costChips(s.cost)}${this.trophyChips(s.trophies)}<button class="btn-brass" data-act="buyship" data-k="${k}" ${this.canShip(s) && this.d.inHarbor() ? '' : 'disabled'}>${GHOSTS.has(k) ? 'Rufen' : 'Kaufen'}</button>`;
     if (s.trophies?.bosskrone && !own && p.level >= s.level) action += `<span class="tagline">Herrscherkronen erbeutest du von den Bossen der Seegebiete – vom Leuchtalgen-Meer bis zum Mahlstrom.</span>`;
     if (s.trophies?.kalmartinte && !own) action += `<span class="tagline">Kalmartinte bekommst du nur vom Tiefenkalmar – er taucht täglich um ${this.localHour(18)} und ${this.localHour(20)} Uhr auf.</span>`;
     const row = (label: string, v: number, c: number, max: number, show: string, inv = false) => {
@@ -845,7 +862,7 @@ export class Menu {
         <div class="lives">${live('Schaden pro Eisenkugel', big(34 * st.dmgMul))}${live('Breitseite (3 Kugeln)', big(34 * 3 * st.dmgMul))}${live('Nachladen', `${st.reload.toFixed(2)} s`)}${live('Reichweite', `${st.range} m`)}${live('Volltreffer', `${Math.round(st.crit * 100)} %`)}</div>
       </div>
       <h4 class="sub">Breitseite</h4>
-      <div class="stack">${(['cannons', 'reload', 'range', 'powder'] as UpKey[]).map((k) => this.upCard(k)).join('')}</div>
+      <div class="stack">${(['cannons', 'reload', 'range', 'powder', 'critDmg', 'tesla'] as UpKey[]).map((k) => this.upCard(k)).join('')}</div>
       <div class="arm-hero card">
         <div class="arm-art">${iconUp('harpoonDmg')}</div>
         <div class="lives">${live('Harpune gegen Wesen', big(120 * st.harpoonMul))}${live('gegen Schiffe', big(55 * st.harpoonMul))}${live('Haltezeit', `${st.harpoonHold.toFixed(1)} s`)}${live('Abklingzeit', `${st.harpoonCd.toFixed(1)} s`)}</div>
@@ -990,7 +1007,7 @@ export class Menu {
   private vBestiarium() {
     const p = this.p;
     const known = BEASTS.filter((b) => p.kills[b.kind as 'jelly'] > 0).length + ((p.stats.ghosts ?? 0) > 0 ? 1 : 0) + (p.kills.kraken > 0 ? 1 : 0);
-    return `${this.banner('bestiarium', 'Bestiarium', 'Je öfter du ein Wesen besiegst, desto mehr verrät es. Ab 10 Siegen kennst du es so gut, dass du +5 % Schaden machst.', `<div class="vban-chips"><span class="badge">${known} von ${BEASTS.length + 2} Wesen entdeckt</span><span class="badge">${Object.values(LEGENDS).filter((l) => count(p, l.trophy) > 0).length} von 4 Legenden</span></div>`)}
+    return `${this.banner('bestiarium', 'Bestiarium', 'Je öfter du ein Wesen besiegst, desto mehr verrät es. Ab 10 Siegen kennst du es so gut, dass du +5 % Schaden machst.', `<div class="vban-chips"><span class="badge">${known} von ${BEASTS.length + 2} Wesen entdeckt</span><span class="badge">${Object.values(LEGENDS).filter((l) => count(p, l.trophy) > 0).length} von ${Object.keys(LEGENDS).length} Legenden</span></div>`)}
       <div class="grid beasts">${BEASTS.map((b) => {
         const n = p.kills[b.kind as 'jelly'], tier = bestiaryTier(n);
         const row = (need: number, label: string, text: string) => `<li class="${tier >= need ? 'open' : ''}"><span>${label}</span><p>${tier >= need ? text : `Nach ${[0, 1, 5, 10][need]} Sieg${need > 1 ? 'en' : ''} sichtbar`}</p></li>`;

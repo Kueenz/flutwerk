@@ -182,17 +182,16 @@ dd { margin: 0; }
 .up-icon { width: 64px; height: 64px; border-radius: 16px; display: grid; place-items: center; background: linear-gradient(160deg, #2a8a87, #12404a); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15); }
 .up-icon svg { width: 40px; height: 40px; }
 .up-main p { color: var(--paper-d); font-size: 14px; margin-top: 2px; }
-.pips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; }
-.pips i { width: 22px; height: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.1); }
-.pips i.on { background: linear-gradient(90deg, var(--brass), var(--brass-hi)); box-shadow: 0 0 8px rgba(214, 178, 106, 0.6); }
-.pips i.r { width: 16px; outline: 1px solid rgba(111, 255, 224, 0.35); outline-offset: 1px; }
-.pips i.r.on { background: linear-gradient(90deg, #3fd8c0, #6fffe0); box-shadow: 0 0 8px rgba(111, 255, 224, 0.6); }
-.pips i:nth-child(6) { margin-left: 6px; }
-.pips i.r2 { width: 8px; outline: 1px solid rgba(194, 168, 255, 0.4); outline-offset: 1px; }
-.pips i.r2.on { background: linear-gradient(90deg, #a888ff, #e0c8ff); box-shadow: 0 0 8px rgba(194, 168, 255, 0.7); }
-.pips i:nth-child(11) { margin-left: 6px; }
+.pips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 3px; margin-top: 8px; }
+.pips i { flex: 1 1 0; min-width: 3px; max-width: 11px; height: 8px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); }
+.pips i:nth-of-type(5n + 1):not(:first-child) { margin-left: 4px; }
+.pips i.on { background: linear-gradient(180deg, var(--brass-hi), var(--brass)); box-shadow: 0 0 7px rgba(214, 178, 106, 0.5); }
+.pips i.r.on { background: linear-gradient(180deg, #9ffff0, #3fd8c0); box-shadow: 0 0 7px rgba(111, 255, 224, 0.5); }
+.pips i.r2.on { background: linear-gradient(180deg, #e0c8ff, #a888ff); box-shadow: 0 0 7px rgba(194, 168, 255, 0.6); }
+.pips i.r3.on { background: linear-gradient(180deg, #ffd0a0, #ff7a2a); box-shadow: 0 0 7px rgba(255, 140, 60, 0.65); }
+.pips i.r3:not(.on) { background: rgba(255, 150, 80, 0.14); }
+.pips span { flex: 1 0 100%; margin-left: 0; font: 600 14px/1 'Barlow Condensed', sans-serif; color: #b8ffd4; }
 .rare-note { margin-top: 6px; font: 600 13px/1.2 'Barlow Condensed', sans-serif; color: #8ff0e0; }
-.pips span { margin-left: 8px; font: 600 14px/1 'Barlow Condensed', sans-serif; color: #b8ffd4; }
 .up-buy { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .maxed { font: 700 15px/1 'Barlow Condensed', sans-serif; color: var(--brass-hi); }
 .up.max { border-color: rgba(214, 178, 106, 0.5); background: linear-gradient(180deg, rgba(214, 178, 106, 0.12), rgba(214, 178, 106, 0.03)); }
@@ -307,8 +306,8 @@ details p { font-size: 14px; color: var(--paper); }
 /* Seekarte */
 .wchart { padding: 8px; }
 .world-chart { width: 100%; height: auto; border-radius: 12px; display: block; }
-.world-chart .zl { font: 700 17px 'Barlow Condensed', sans-serif; fill: #f4ead2; paint-order: stroke; stroke: #08243a; stroke-width: 4px; }
-.world-chart .zs { font: 600 13px 'Barlow Condensed', sans-serif; fill: #d6b26a; paint-order: stroke; stroke: #08243a; stroke-width: 3px; }
+.world-chart .zl { font: 700 21px 'Barlow Condensed', sans-serif; fill: #f4ead2; paint-order: stroke; stroke: #08243a; stroke-width: 4px; }
+.world-chart .zs { font: 600 16px 'Barlow Condensed', sans-serif; fill: #d6b26a; paint-order: stroke; stroke: #08243a; stroke-width: 3px; }
 .world-chart .zone.locked .zl { fill: #9fb4c4; }
 .zones { margin-top: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); }
 .zone { border-left: 4px solid var(--zc); }
@@ -487,7 +486,7 @@ details p { font-size: 14px; color: var(--paper); }
 .badge.big { height: 34px; font-size: 15px; padding: 0 14px; }
 .badge.gold { background: rgba(255, 210, 120, 0.16); border-color: rgba(255, 210, 120, 0.6); color: #ffe7a8; }
 button.ship { appearance: none; font: inherit; color: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
-.ship-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ship-row { display: flex; justify-content: space-between; align-items: center; gap: 8px;  flex-wrap: wrap; row-gap: 4px; }
 .ship-row b { font: 700 19px/1.1 'Barlow Condensed', sans-serif; }
 .fleet { grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
 .fleet .ship-art { height: 96px; }

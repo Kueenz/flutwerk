@@ -244,7 +244,8 @@ void main(){
   shoreAmt = max(shoreAmt, smoothstep(0.35, 0.98, swash) * (1.0 - smoothstep(0.1, 2.6, depth)) * 0.72);
   // Hindernisse: Ring + nach aussen laufende Wellen
   float ob = hm.g;
-  float obAmt = smoothstep(0.55, 0.95, ob) * 0.85 + smoothstep(0.45, 0.95, sin(ob * 9.0 - t * 1.7)) * smoothstep(0.1, 0.55, ob) * 0.42;
+  // innen nur lockere Gischt: ein voller weisser Teller verdeckt Wracks und Kristalle
+  float obAmt = smoothstep(0.5, 0.86, ob) * mix(0.72, 0.16, smoothstep(0.86, 0.98, ob)) + smoothstep(0.45, 0.95, sin(ob * 9.0 - t * 1.7)) * smoothstep(0.1, 0.55, ob) * 0.42;
   // Schaumkronen auf hoher See: folgen den Kämmen und ziehen Fahnen hinter sich her
   float patchN = vnoise(p * 0.03 + vec2(t * 0.02, t * 0.012));
   float ch = crestH + (r1.x + r2.y) * 0.035;

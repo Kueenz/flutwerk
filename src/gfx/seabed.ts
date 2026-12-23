@@ -124,7 +124,8 @@ float seabed(vec2 p, vec3 V, vec3 N, float t, float night, out vec3 col, out vec
     col = uBedA * (0.5 + a.y * 0.5) * (0.7 + 0.5 * vnoise(q * 0.7));
     glow = uBedB * (pow(crack, 2.2) * 2.6 + hair * 0.55 + exp(-a.x * 9.0) * 0.28 * heat) * pulse;
     glow += (uBedB * 0.6 + 0.4) * pow(crack, 9.0) * 1.5 * heat;
-    glow *= 0.5 + night * 0.5;
+    // ruhige, dunkle Flächen zwischen den Glutfeldern: sonst geht jedes Schiff darin unter
+    glow *= (0.5 + night * 0.4) * (0.22 + 0.78 * smoothstep(0.36, 0.62, fbm2(q * 0.0085 + 31.0)));
     return 0.92;
   }
   if (uBedKind < 3.5) {
@@ -156,7 +157,9 @@ float seabed(vec2 p, vec3 V, vec3 N, float t, float night, out vec3 col, out vec
   // Sternensee: Nebelbänder und Sterne in drei Tiefen
   vec2 q = p + off * 30.0;
   float neb = fbm2(q * 0.011 + vec2(t * 0.004, 0.0)), n2 = fbm2(q * 0.019 - 7.0);
-  float band = exp(-pow((dot(q, vec2(0.62, 0.78)) * 0.006 + (neb - 0.5) * 1.6 - 1.3 * floor((dot(q, vec2(0.62, 0.78)) * 0.006 + 0.65) / 1.3)), 2.0) * 9.0);
+  // Milchstrassen-Band, wiederholt sich alle 1.3 Einheiten (Verzerrung vor dem Runden, sonst entsteht eine Kante)
+  float bx = dot(q, vec2(0.62, 0.78)) * 0.006 + (neb - 0.5) * 1.6; bx -= 1.3 * floor(bx / 1.3 + 0.5);
+  float band = exp(-bx * bx * 9.0);
   glow = (uBedA * smoothstep(0.35, 0.85, neb) * 0.5 + uBedB * smoothstep(0.45, 0.9, n2) * 0.42) * (0.45 + band) + mix(uBedA, vec3(1.0), 0.4) * band * 0.16;
   for (int k = 0; k < 3; k++) {
     float fk = float(k), sc = 0.16 + fk * 0.13; vec2 s = (p + off * (14.0 + fk * 26.0)) * sc, c = floor(s), f = fract(s) - 0.5;
@@ -165,7 +168,7 @@ float seabed(vec2 p, vec3 V, vec3 N, float t, float night, out vec3 col, out vec
     float dd = dot(f, f);
     glow += mix(vec3(0.75, 0.86, 1.0), mix(uBedB, vec3(1.0, 0.85, 0.6), h.x), h.y * 0.7) * (exp(-dd * 420.0) * 2.4 + exp(-dd * 60.0) * 0.16) * m * tw * (0.4 + h.x);
   }
-  glow *= 0.5 + night * 0.6;
+  glow *= 0.55 + night * 0.35;
   col = vec3(0.0);
   return 0.55;
 }

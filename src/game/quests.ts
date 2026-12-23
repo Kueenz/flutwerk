@@ -24,6 +24,8 @@ const FOE = {
   crab: { one: 'Rostkrebs', many: 'Rostkrebse' },
   worm: { one: 'Säurewurm', many: 'Säurewürmer' },
   kraken: { one: 'Tiefenkalmar', many: 'Tiefenkalmare' },
+  ray: { one: 'Sturmrochen', many: 'Sturmrochen' },
+  drake: { one: 'Glutdrache', many: 'Glutdrachen' },
 } as const;
 
 type Tpl = (lvl: number, r: () => number) => Omit<Quest, 'id' | 'have'> | null;
@@ -61,6 +63,20 @@ const TEMPLATES: Tpl[] = [
     return { kind: 'kill', foe: 'worm', need: n, title: 'Säure im Graben', short: `${n} Säurewürmer besiegen`, seal: '#b8b020',
       text: `Prof. Q will wissen, wie die Würmer ihre Säure herstellen. Besiege ${n} und bring Proben mit – Kalk neutralisiert ihre Spucke.`,
       reward: { gold: 300 + lvl * 70, xp: 240 + lvl * 65, res: { schwefel: 4 }, glimmer: 4 } };
+  },
+  (lvl, r) => {
+    if (lvl < 13) return null;
+    const n = 3 + Math.floor(r() * 2);
+    return { kind: 'kill', foe: 'ray', need: n, title: 'Gewitter unter Wasser', short: `${n} Sturmrochen besiegen`, seal: '#3a7ab8',
+      text: `Im Nebelmeer schlagen Blitze ein, obwohl kein Gewitter steht. Besiege ${n} Sturmrochen – und bleib nie auf geradem Kurs.`,
+      reward: { gold: 420 + lvl * 90, xp: 340 + lvl * 85, res: { silber: 3, kupfer: 2 }, glimmer: 5 } };
+  },
+  (lvl, r) => {
+    if (lvl < 16) return null;
+    const n = 2 + Math.floor(r() * 2);
+    return { kind: 'kill', foe: 'drake', need: n, title: 'Drachenjagd', short: `${n} Glutdrachen besiegen`, seal: '#c2401e',
+      text: `Ein Bergungsschiff kam verkohlt zurück. Besiege ${n} Glutdrachen. Ganz hinten im Schwefelgraben jagen die ersten – Frostkugeln mitnehmen.`,
+      reward: { gold: 600 + lvl * 120, xp: 480 + lvl * 110, res: { schwefel: 6, salpeter: 3 }, glimmer: 8 } };
   },
   (lvl) => ({ kind: 'elite', need: 1, title: 'Goldener Schrecken', short: '1 Elite-Gegner besiegen', seal: '#c9932a',
     text: 'Ein golden umrandeter Gegner wurde gesichtet. Besiege einen Elite-Gegner – nachts zeigen sie sich häufiger.',
@@ -120,9 +136,12 @@ const MEASURE: Record<string, { what: string; why: string; res: Partial<Record<R
   leucht: { what: 'die Dichte der Leuchtalgen', why: 'Die Algen leuchten durch Biolumineszenz – Prof. Q sucht die Stelle mit den meisten.', res: { algen: 4, perlmutt: 1 } },
   rost: { what: 'den Eisengehalt', why: 'Rostbraunes Wasser heisst gelöstes Eisen(III). Prof. Q will den Gehalt messen.', res: { schrott: 3, kupfer: 1 } },
   schwefel: { what: 'den pH-Wert', why: 'Im Schwefelgraben ist das Wasser sauer. Wie sauer genau? Prof. Q braucht Messwerte.', res: { schwefel: 4, salpeter: 1 } },
+  nebel: { what: 'die Luftfeuchte', why: 'Nebel entsteht, wenn feuchte Luft unter den Taupunkt abkühlt: Wasser kondensiert an winzigen Salzkörnern. Prof. Q will wissen, wie viele es sind.', res: { salz: 4, silber: 1 } },
   eis: { what: 'den Gefrierpunkt', why: 'Salzwasser gefriert erst bei etwa −1,9 °C – gelöste Ionen stören das Eisgitter. Prof. Q will wissen, wie salzig das Eismeer ist.', res: { salz: 6, kryolith: 1 } },
   abgrund: { what: 'den Druck', why: 'Alle 10 m Wassertiefe kommt 1 bar dazu. Prof. Q lässt ein Messgerät in den Graben hinab.', res: { schrott: 6, mangan: 1 } },
   mahlstrom: { what: 'die Leitfähigkeit', why: 'Blitze schlagen ins Meer – Salzwasser leitet Strom über seine Ionen. Prof. Q misst, wie gut.', res: { kupfer: 4, neodym: 1 } },
+  glut: { what: 'die Temperatur', why: 'Am Meeresboden kocht Wasser erst weit über 100 °C, weil der Druck so hoch ist. Prof. Q will wissen, wie heiss es an den Rissen wird.', res: { schwefel: 8, titan: 1 } },
+  sternen: { what: 'den Iridiumgehalt', why: 'Meteoriten bringen Iridium mit, das auf der Erde fast fehlt. Prof. Q sucht den Krater.', res: { silber: 4, iridium: 1 } },
 };
 const zoneScale = (zn: ZoneDef, x: number, z: number) => zn.tier.reward * (1 + 0.4 * ringOf(x, z));
 /** eine Stelle im Wasser (Gegner-Reviere liegen immer im tiefen Wasser), möglichst ausserhalb des Kerns */

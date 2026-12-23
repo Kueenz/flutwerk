@@ -5,6 +5,8 @@ import { ZoneDef, tierAt } from '../src/world/zones';
 import { HALF } from '../src/config';
 import { ShipKind, SHIP_DIMS, CANNONS, inSafe, hullHit, lead, toLocal, broadsideAim, BALL_SPEED, besidePoint } from '../src/shared/rules';
 import { FoeKind, FOE_CODE, FoeFlag } from '../src/shared/protocol';
+import { Mark, RAY, DRAKE, BARRAGE, rayMarks, drakeMark, barrageMarks, markHits, bossFx, escortDesign } from '../src/shared/attacks';
+import { ZAP } from '../src/game/progress';
 import { Rank, RANK_MOD, rollRank, rankName } from '../src/shared/collect';
 import { EventMods, NO_MODS, eventMods, krakenSpotFor, galleonRoute, SLOT, EVENTS, EventId } from '../src/shared/events';
 import { cellOf } from '../src/world/grid';
@@ -20,7 +22,9 @@ export interface Sailor { id: number; x: number; z: number; h: number; vx: numbe
 /** Ereignisse, die der Raum an die Spieler weitergibt */
 export interface WorldEvents {
   shot(from: number, kind: 'ball' | 'spit', p0: [number, number, number], p1: [number, number, number], dur: number, delay: number, target: number): void;
-  hitPlayer(from: number, to: number, dmg: number, ammo: 'iron' | 'spit' | 'bite' | 'acid', x: number, z: number): void;
+  hitPlayer(from: number, to: number, dmg: number, ammo: 'iron' | 'spit' | 'bite' | 'acid' | 'blitz' | 'glut' | 'moerser', x: number, z: number): void;
+  /** Angriff mit Ansage: Markierung auf dem Wasser */
+  mark(from: number, m: Mark): void;
   hitFoe(id: number, from: number, dmg: number, crit: boolean, x: number, z: number, bomb?: boolean): void;
   killFoe(f: Foe, by: number[], killer: number): void;
   say(text: string): void;
@@ -34,7 +38,7 @@ export interface Foe {
   spawnX: number; spawnZ: number; respawnT: number; deathT: number;
   aggro: boolean; tgt: number | null; dmgMul: number; size: number;
   xp: number; gold: [number, number];
-  burn: number; burnBy: number; burnTick: number; corroded: number; chilled: number; hooked: number;
+  burn: number; burnBy: number; burnTick: number; burnDps: number; corroded: number; chilled: number; hooked: number;
   warn: number; lunge: number; dash: number; dashCd: number; windup: number; windSide: number;
   shotCd: number; biteCd: number; reload: { [side: number]: number }; reloadTime: number; range: number;
   wander: number; calledHelp: boolean;
@@ -56,7 +60,11 @@ const BASE: Record<FoeKind, { hp: number; xp: number; gold: [number, number]; le
   crab: { hp: 900, xp: 110, gold: [40, 70], level: 4, r: 2.8 },
   worm: { hp: 520, xp: 95, gold: [35, 60], level: 5, r: 2.4 },
   kraken: { hp: 22000, xp: 3200, gold: [1400, 2000], level: 14, r: 6.5 },
+  ray: RAY,
+  drake: DRAKE,
 };
+/** Körperkette (Aal, Wurm, Drache): Gliederabstand und Dicke */
+const CHAIN: Partial<Record<FoeKind, { gap: number; k: number }>> = { serpent: { gap: 1.15, k: 1 }, worm: { gap: 1.15, k: 1 }, drake: { gap: DRAKE.gap, k: 1.75 * DRAKE.big } };
 
 // Gegner und Boss kommen aus der Zone (src/world/zones.ts)
 
@@ -109,9 +117,9 @@ export class World {
       id: this.nextId++, kind, design, x, z, h: R() * 6, speed: 0, maxSpeed: 12.5,
       hp: b.hp, maxHp: b.hp, alive: true, level: b.level, elite: false, ghost: false, boss: false, escort: variant === 'escort', rank: 'normal',
       spawnX: x, spawnZ: z, respawnT: 0, deathT: 0, aggro: false, tgt: null, dmgMul: 1, size: 1, xp: b.xp, gold: [...b.gold],
-      burn: 0, burnBy: 0, burnTick: 0, corroded: 0, chilled: 0, hooked: 0, warn: 0, lunge: 0, dash: 0, dashCd: 2, windup: 0, windSide: 1,
+      burn: 0, burnBy: 0, burnTick: 0, burnDps: 0, corroded: 0, chilled: 0, hooked: 0, warn: 0, lunge: 0, dash: 0, dashCd: 2, windup: 0, windSide: 1,
       shotCd: 1 + R() * 2, biteCd: 0, reload: { 1: 0, [-1]: 0 }, reloadTime: 3.8, range: 36, wander: R() * 6, calledHelp: false,
-      pts: Array.from({ length: 14 }, (_, i) => ({ x, z: z - i * 1.15 })), dmgBy: new Map(), tier: T,
+      pts: Array.from({ length: kind === 'drake' ? DRAKE.chain : 14 }, (_, i) => ({ x, z: z - i * (CHAIN[kind]?.gap ?? 1.15) })), dmgBy: new Map(), tier: T,
       galleon: false, route: null, routeI: 0, stuck: 0, follow: 0,
     };
     // Stärke des Seegebiets
@@ -160,18 +168,19 @@ export class World {
     }
     if (f.kind === 'crab') return Math.hypot(x - f.x, z - f.z) <= BASE.crab.r * f.size + pad;
     if (f.kind === 'kraken') return Math.hypot(x - f.x, z - f.z) <= BASE.kraken.r * f.size + pad;
-    if (f.kind === 'serpent' || f.kind === 'worm') {
+    const ch = CHAIN[f.kind];
+    if (ch) {
       for (let i = 0; i < f.pts.length; i += 2) {
-        const r = (i === 0 ? 1.3 : 1.15 - (i / f.pts.length) * 0.6) * f.size;
+        const r = (i === 0 ? 1.3 : 1.15 - (i / f.pts.length) * 0.6) * f.size * ch.k;
         if (Math.hypot(x - f.pts[i].x, z - f.pts[i].z) <= r + pad) return true;
       }
       return false;
     }
-    return Math.hypot(x - f.x, z - f.z) <= BASE.jelly.r * f.size + pad;
+    return Math.hypot(x - f.x, z - f.z) <= BASE[f.kind].r * f.size + pad;
   }
 
   /** Schaden eines Spielers an einem Gegner (Munitionseffekte, Volltreffer, Aggro) */
-  damage(f: Foe, from: number, dmg: number, ammo: string, x: number, z: number, burnTime = 0, hold = 0, critChance = 0.1) {
+  damage(f: Foe, from: number, dmg: number, ammo: string, x: number, z: number, burnTime = 0, hold = 0, critChance = 0.1, critMul = 1.6) {
     if (!f.alive) return;
     let n = dmg;
     if (f.corroded > 0) n *= 1.25;
@@ -179,8 +188,11 @@ export class World {
     if (ammo === 'chain' && f.kind === 'raider') n *= 1.4;
     if (ammo === 'natrium' && f.kind !== 'raider') n *= 1.3;
     if (f.kind === 'crab') n *= ammo === 'acid' ? 1.6 : ammo === 'burn' ? 1 : 0.6;
-    const crit = ammo !== 'burn' && R() < critChance;
-    if (crit) n *= 1.6;
+    // Rochen leiten Blitze ab, Drachen lachen über Feuer und fürchten Frost
+    if (f.kind === 'ray' && ammo === 'zap') n *= 0.35;
+    if (f.kind === 'drake') n *= ammo === 'frost' ? 1.7 : ammo === 'fire' || ammo === 'thermit' || ammo === 'burn' ? 0.4 : 1;
+    const crit = ammo !== 'burn' && ammo !== 'zap' && R() < critChance;
+    if (crit) n *= critMul;
     n = Math.max(1, Math.round(n));
     f.hp -= n;
     f.dmgBy.set(from, Date.now());
@@ -189,7 +201,7 @@ export class World {
     if (ammo === 'acid') f.corroded = 6;
     if (ammo === 'frost') f.chilled = 3;
     if (ammo === 'chain' && f.kind === 'raider') f.chilled = 4;
-    if (ammo === 'thermit') { f.burn = Math.max(f.burn, 8); f.burnBy = from; }
+    if (ammo === 'thermit') { f.burn = Math.max(f.burn, 8); f.burnBy = from; f.burnDps = Math.max(10, dmg / 7); }
     if (ammo === 'phosphor') { f.chilled = 6; f.corroded = 6; if (!f.boss) { f.aggro = false; f.tgt = null; f.warn = 0; } }
     if (ammo === 'harpoon') f.hooked = hold || 3;
     this.ev.hitFoe(f.id, from, n, crit, x, z, ['splitter', 'thermit', 'natrium', 'phosphor'].includes(ammo));
@@ -258,7 +270,7 @@ export class World {
         f.respawnT -= dt;
         if (f.respawnT <= 0 && !players.some((p) => Math.hypot(p.x - f.spawnX, p.z - f.spawnZ) < 60)) {
           Object.assign(f, { alive: true, x: f.spawnX, z: f.spawnZ, deathT: 0, warn: 0, windup: 0, dash: 0, calledHelp: false, corroded: 0, chilled: 0, hooked: 0, speed: 0 });
-          f.pts.forEach((pt, i) => { pt.x = f.x; pt.z = f.z - i * 1.15; });
+          f.pts.forEach((pt, i) => { pt.x = f.x; pt.z = f.z - i * (CHAIN[f.kind]?.gap ?? 1.15); });
           this.rollElite(f);
           f.hp = f.maxHp;
         }
@@ -268,7 +280,7 @@ export class World {
       f.corroded = Math.max(0, f.corroded - dt); f.chilled = Math.max(0, f.chilled - dt); f.hooked = Math.max(0, f.hooked - dt);
       if (f.burn > 0) {
         f.burn -= dt; f.burnTick += dt;
-        if (f.burnTick >= 1) { f.burnTick = 0; this.damage(f, f.burnBy, 6, 'burn', f.x, f.z); if (!f.alive) continue; }
+        if (f.burnTick >= 1) { f.burnTick = 0; this.damage(f, f.burnBy, f.burnDps || 6, 'burn', f.x, f.z); if (!f.alive) continue; }
       }
       // Nebelfahrer verschwindet bei Tag
       if (f.ghost && this.night < 0.15 && !f.aggro && !this.mods.ghosts) { this.foes.splice(this.foes.indexOf(f), 1); this.ev.say('Der Morgen vertreibt den Nebelfahrer'); continue; }
@@ -293,13 +305,16 @@ export class World {
       else if (f.kind === 'serpent') this.serpent(f, dt, p);
       else if (f.kind === 'worm') this.worm(f, dt, p);
       else if (f.kind === 'crab') this.crab(f, dt, p);
+      else if (f.kind === 'ray') this.ray(f, dt, p, players);
+      else if (f.kind === 'drake') this.drake(f, dt, p, players);
       else this.raider(f, dt, p);
+      if (f.boss && f.kind === 'raider' && f.level >= BARRAGE.level) this.barrage(f, dt, p, players);
       // Boss ruft bei halbem Rumpf Verstärkung
       if ((f.boss || f.galleon) && !f.calledHelp && f.hp < f.maxHp * 0.5) {
         f.calledHelp = true;
         for (const sgn of [-1, 1]) {
           const pos = this.deepNear(f.x + sgn * 30, f.z - sgn * 20);
-          const h = this.make('raider', pos.x, pos.z, f.galleon ? 'schoner' : 'kutter', 'escort');
+          const h = this.make('raider', pos.x, pos.z, f.galleon ? 'schoner' : escortDesign(f.level), 'escort');
           h.aggro = true; h.tgt = f.tgt;
           if (f.galleon) h.follow = f.id;
         }
@@ -310,7 +325,7 @@ export class World {
 
   /** Wahrnehmung: nächsten Spieler suchen; bleibt am Ziel, bis es flieht, sinkt oder im Hafen ist */
   private sense(f: Foe, players: Sailor[]): Sailor | null {
-    const [range, leash] = f.kind === 'kraken' ? [52, 140] : f.kind === 'jelly' ? [30, 70] : f.kind === 'serpent' || f.kind === 'worm' ? [34, 95] : f.kind === 'crab' ? [30, 80] : [46, 110];
+    const [range, leash] = f.kind === 'kraken' ? [52, 140] : f.kind === 'jelly' ? [30, 70] : f.kind === 'serpent' || f.kind === 'worm' ? [34, 95] : f.kind === 'crab' ? [30, 80] : f.kind === 'ray' ? RAY.sense : f.kind === 'drake' ? DRAKE.sense : f.boss ? [62, 150] : [46, 110];
     const home = Math.hypot(f.x - f.spawnX, f.z - f.spawnZ);
     let cur = f.tgt !== null ? players.find((p) => p.id === f.tgt) ?? null : null;
     if (f.aggro && cur) {
@@ -571,6 +586,97 @@ export class World {
     }
   }
 
+  /** Angriff mit Ansage: Markierung melden, beim Einschlag alle Schiffe in der Zone treffen */
+  private strike(f: Foe, m: Mark, dmg: number, players: Sailor[]) {
+    this.ev.mark(-f.id, m);
+    this.later(m.dur, () => {
+      if (m.fx === 'glut' && !f.alive) return;
+      for (const q of players) if (q.alive && !this.safe(q.x, q.z) && markHits(m, q.x, q.z, SHIP_DIMS[q.ship].hb)) this.ev.hitPlayer(-f.id, q.id, Math.round(dmg * (0.92 + R() * 0.16)), m.fx, q.x, q.z);
+    });
+  }
+
+  /** Sturmrochen: kreist schnell um das Schiff und ruft Blitze auf den Kurs – seltene Tiere drei hintereinander */
+  private ray(f: Foe, dt: number, p: Sailor | null, players: Sailor[]) {
+    f.shotCd -= dt; f.windup = Math.max(0, f.windup - dt);
+    f.warn = f.windup > 0 ? 1 : 0;
+    if (p) {
+      const ax = p.x - f.x, az = p.z - f.z, d = Math.hypot(ax, az) || 1;
+      let tx: number, tz: number;
+      if (d < 17) { tx = f.x - (ax / d) * 14; tz = f.z - (az / d) * 14; }
+      else if (d > 30) { tx = p.x + p.vx; tz = p.z + p.vz; }
+      else { tx = f.x - (az / d) * 14 + ax * 0.15; tz = f.z + (ax / d) * 14 + az * 0.15; }
+      this.steer(f, dt, tx, tz, RAY.speed * (f.elite ? 1.1 : 1), 2.2);
+      if (f.shotCd <= 0 && d < RAY.reach) {
+        f.shotCd = RAY.cd[0] + R() * RAY.cd[1]; f.windup = RAY.wind;
+        for (const m of rayMarks(p, f.rank !== 'normal')) this.strike(f, m, RAY.dmg * f.dmgMul, players);
+      }
+    } else {
+      f.wander += dt * 0.3;
+      this.steer(f, dt, f.spawnX + Math.cos(f.wander) * 20, f.spawnZ + Math.sin(f.wander * 1.3) * 20, 6, 1.4);
+      if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + dt * f.maxHp * 0.03);
+    }
+  }
+
+  /** Glutdrache: kommt nahe, bäumt sich auf und speit einen Feuerkegel nach vorn (dreht dabei nicht mit) */
+  private drake(f: Foe, dt: number, p: Sailor | null, players: Sailor[]) {
+    f.shotCd -= dt;
+    const breathing = f.windup > 0;
+    if (breathing) { f.windup -= dt; f.speed = 0; }
+    f.warn = f.windup > DRAKE.breath ? 1 : 0;
+    f.lunge = f.windup > 0 && f.windup <= DRAKE.breath ? 1 : 0;
+    if (p && !breathing) {
+      const d = Math.hypot(p.x - f.x, p.z - f.z);
+      const g = d < 17 ? { x: f.x - (p.x - f.x), z: f.z - (p.z - f.z) } : { x: p.x + p.vx * 0.5, z: p.z + p.vz * 0.5 };
+      this.steer(f, dt, g.x, g.z, DRAKE.speed * (d > 22 ? 1.35 : 0.8) * (f.elite ? 1.1 : 1), 1.7);
+      const want = Math.atan2(p.x + p.vx * 0.5 - f.x, p.z + p.vz * 0.5 - f.z);
+      if (f.shotCd <= 0 && d < DRAKE.reach && Math.abs(wrap(want - f.h)) < 0.5) {
+        f.h = want;
+        f.shotCd = DRAKE.cd[0] + R() * DRAKE.cd[1]; f.windup = DRAKE.wind + DRAKE.breath;
+        const m = drakeMark(f.x, f.z, f.h);
+        this.ev.mark(-f.id, m);
+        for (let k = 0; k < DRAKE.ticks; k++) this.later(m.dur + (k + 0.4) * DRAKE.breath / DRAKE.ticks, () => {
+          if (!f.alive) return;
+          for (const q of players) if (q.alive && !this.safe(q.x, q.z) && markHits(m, q.x, q.z, SHIP_DIMS[q.ship].hb)) this.ev.hitPlayer(-f.id, q.id, Math.round(DRAKE.dmg * f.dmgMul), 'glut', q.x, q.z);
+        });
+      }
+    } else if (!p) {
+      f.wander += dt * 0.16;
+      this.steer(f, dt, f.spawnX + Math.cos(f.wander) * 18, f.spawnZ + Math.sin(f.wander) * 18, 5, 1.1);
+      if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + dt * f.maxHp * 0.03);
+    }
+    const g = DRAKE.gap * f.size;
+    f.pts[0].x = f.x; f.pts[0].z = f.z;
+    for (let i = 1; i < f.pts.length; i++) {
+      const a = f.pts[i - 1], b = f.pts[i], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
+      b.x = a.x + (dx / l) * g; b.z = a.z + (dz / l) * g;
+    }
+  }
+
+  /** Bosse: Sperrfeuer auf den Kurs des Ziels, unter halbem Rumpf dichter und öfter */
+  private barrage(f: Foe, dt: number, p: Sailor | null, players: Sailor[]) {
+    if (!p) { f.dashCd = 4; return; }
+    f.dashCd -= dt;
+    if (f.dashCd > 0 || Math.hypot(p.x - f.x, p.z - f.z) > BARRAGE.reach) return;
+    const rage = f.hp < f.maxHp * 0.5;
+    f.dashCd = BARRAGE.cd * (rage ? 0.7 : 1) + R() * 2;
+    for (const m of barrageMarks(p, R, rage, bossFx(this.zn.id))) this.strike(f, m, BARRAGE.dmg * f.dmgMul, players);
+  }
+
+  /** Kettenblitz eines Spielers: springt von Gegner zu Gegner und wird dabei schwächer. Gibt die getroffenen IDs zurück */
+  zap(from: { id: number; x: number; z: number }, ids: number[], dmg: number): number[] {
+    let at = { x: from.x, z: from.z }, reach = ZAP.range + 14, n = dmg;
+    const hit: number[] = [];
+    for (const id of ids.slice(0, 6)) {
+      const f = this.foes.find((q) => q.id === id && q.alive);
+      if (!f || hit.includes(id) || Math.hypot(f.x - at.x, f.z - at.z) > reach) continue;
+      hit.push(id);
+      at = { x: f.x, z: f.z }; reach = ZAP.jump + 12;
+      this.damage(f, from.id, n, 'zap', f.x, f.z);
+      n *= ZAP.fall;
+    }
+    return hit;
+  }
+
   private raider(f: Foe, dt: number, p: Sailor | null) {
     f.reload[1] = Math.max(0, f.reload[1] - dt); f.reload[-1] = Math.max(0, f.reload[-1] - dt);
     let holding = true;
@@ -677,4 +783,4 @@ export class World {
   }
 }
 
-export const DESIGN_CODE: Record<ShipKind, number> = { floss: 0, kutter: 1, schoner: 2, fregatte: 3, panzerbarke: 4, irrlicht: 5, sturmvogel: 6, flutbrecher: 7, glimmerklipper: 8, nebelgaleone: 9, nebelkaiserin: 10, schillerschoner: 11, kalmarjaeger: 12, dampffregatte: 13, panzerkreuzer: 14, leviathan: 15, glimmertitan: 16 };
+export const DESIGN_CODE: Record<ShipKind, number> = { floss: 0, kutter: 1, schoner: 2, fregatte: 3, panzerbarke: 4, irrlicht: 5, sturmvogel: 6, flutbrecher: 7, glimmerklipper: 8, nebelgaleone: 9, nebelkaiserin: 10, schillerschoner: 11, kalmarjaeger: 12, dampffregatte: 13, panzerkreuzer: 14, leviathan: 15, glimmertitan: 16, sturmrufer: 17, drachenboot: 18, glutbrecher: 19, sternenkoloss: 20 };

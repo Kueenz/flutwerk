@@ -2,7 +2,7 @@
 import { zone, ZoneDef, safeAt } from '../world/zones';
 
 export type ShipKind = 'floss' | 'kutter' | 'schoner' | 'fregatte' | 'panzerbarke' | 'sturmvogel' | 'flutbrecher' | 'glimmerklipper' | 'irrlicht' | 'nebelgaleone' | 'nebelkaiserin' | 'schillerschoner' | 'kalmarjaeger'
-  | 'dampffregatte' | 'panzerkreuzer' | 'leviathan' | 'glimmertitan';
+  | 'dampffregatte' | 'panzerkreuzer' | 'leviathan' | 'glimmertitan' | 'sturmrufer' | 'drachenboot' | 'glutbrecher' | 'sternenkoloss';
 export type ShotAmmo = 'iron' | 'fire' | 'acid' | 'lime' | 'frost' | 'chain';
 
 /** halbe Breite und halbe Länge je Schiffsklasse (B/2 und L/2 der 3D-Baupläne in world/ship.ts) */
@@ -24,6 +24,10 @@ export const SHIP_DIMS: Record<ShipKind, { hb: number; hl: number }> = {
   panzerkreuzer: { hb: 3.7, hl: 13.5 },
   leviathan: { hb: 4.3, hl: 16.5 },
   glimmertitan: { hb: 5.0, hl: 20.0 },
+  sturmrufer: { hb: 2.7, hl: 9.5 },
+  drachenboot: { hb: 3.1, hl: 12.0 },
+  glutbrecher: { hb: 5.6, hl: 22.5 },
+  sternenkoloss: { hb: 6.2, hl: 25.5 },
 };
 
 /** Sicherer Bereich: Hafen bzw. Ankerplatz der Zone und alle Aussenposten (kein PvP, Gegner greifen nicht an) */
@@ -82,4 +86,6 @@ export const CANNONS: Record<ShipKind, number[]> = {
   nebelgaleone: [-4.4, -2.2, 0, 2.2, 4.4], nebelkaiserin: [-7.5, -5.0, -2.5, 0, 2.5, 5.0, 7.5], schillerschoner: [-2.8, -0.4, 2.0, 4.0], kalmarjaeger: [-3.2, -1.0, 1.2, 3.4],
   dampffregatte: [-6.2, -3.8, -1.4, 1.0, 3.4, 5.8], panzerkreuzer: [-9.6, -6.4, -3.2, 0, 3.2, 6.4, 9.6],
   leviathan: [-11.9, -8.5, -5.1, -1.7, 1.7, 5.1, 8.5, 11.9], glimmertitan: [-15.3, -11.9, -8.5, -5.1, -1.7, 1.7, 5.1, 8.5, 11.9, 15.3],
+  sturmrufer: [-4.2, -2.1, 0, 2.1, 4.2], drachenboot: [-6.4, -4.0, -1.6, 0.8, 3.2, 5.6],
+  glutbrecher: [-17.4, -14.2, -11.0, -7.8, -4.6, -1.4, 1.8, 5.0, 8.2, 11.4, 14.6], sternenkoloss: [-20.0, -16.6, -13.2, -9.8, -6.4, -3.0, 0.4, 3.8, 7.2, 10.6, 14.0, 17.4],
 };

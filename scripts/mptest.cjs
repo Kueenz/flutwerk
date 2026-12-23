@@ -4,12 +4,14 @@ const { chromium } = require('playwright');
 const BASE = process.env.BASE || 'http://localhost:2567/';
 
 async function main() {
-  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  // jeder Spieler bekommt einen eigenen Browser: sonst teilen sich alle Fenster einen Grafikprozess und das dritte lädt minutenlang
+  const browsers = [];
   const errors = [];
   const open = async (name, q) => {
+    const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }); browsers.push(browser);
     const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
     page.on('pageerror', (e) => errors.push(name + ': ' + e.message));
-    await page.goto(BASE + '?shot=1&paused=1&hour=14&mp=1&name=' + name + '&' + q);
+    await page.goto(BASE + '?shot=1&quality=1&paused=1&hour=14&mp=1&name=' + name + '&' + q);
     await page.waitForFunction(() => window.__fw && window.__fw.ready, null, { timeout: 120000 });
     return page;
   };
@@ -94,6 +96,6 @@ async function main() {
   await A.waitForTimeout(2000);
   console.log('nach Cleos Abschied sieht Anna:', await count(A), '(erwartet 1)');
   console.log('Fehler:', errors.length ? errors.slice(0, 6) : 'keine');
-  await browser.close();
+  await Promise.all(browsers.map((b) => b.close()));
 }
 main();

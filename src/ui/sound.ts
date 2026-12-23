@@ -173,6 +173,9 @@ export class Sound {
       case 'level': [523.3, 659.3, 784, 1046.5].forEach((f, i) => this.tone(t + i * 0.09, 0.8, f, f, 0.14 * v, 'triangle')); break;
       case 'repair': for (let k = 0; k < 4; k++) this.tone(t + k * 0.14, 0.08, 1800, 1500, 0.08 * v, 'square'); break;
       case 'sink': this.tone(t, 2.5, 160, 40, 0.3 * v, 'sawtooth'); this.burst(t, 2.5, 'lowpass', 800, 60, 0.3 * v); break;
+      case 'zap': this.burst(t, 0.28, 'highpass', 5200, 1800, 0.5 * v); this.tone(t, 0.16, 1400, 180, 0.22 * v, 'sawtooth'); this.burst(t + 0.07, 0.2, 'bandpass', 3200, 900, 0.35 * v); break;
+      case 'flame': this.burst(t, 1.15, 'lowpass', 500, 1500, 0.55 * v); this.burst(t + 0.05, 1.0, 'bandpass', 260, 700, 0.4 * v); this.tone(t, 0.9, 90, 55, 0.2 * v, 'sawtooth'); break;
+      case 'shield': this.tone(t, 0.45, 520, 180, 0.22 * v, 'triangle'); this.burst(t, 0.3, 'highpass', 6000, 2600, 0.2 * v); break;
       case 'thunder': this.burst(t, 2.8, 'lowpass', 900, 50, 0.6 * v); this.burst(t + 0.05, 0.4, 'lowpass', 2400, 300, 0.35 * v); this.tone(t, 2.2, 70, 35, 0.25 * v, 'sawtooth'); break;
       case 'crit': this.tone(t, 0.12, 1800, 2600, 0.07 * v, 'triangle'); this.burst(t, 0.15, 'highpass', 3000, 5000, 0.12 * v); break;
       case 'elite': [392, 523.3, 659.3, 784, 1046.5].forEach((f, i) => this.tone(t + i * 0.07, 0.9, f, f, 0.1 * v, 'triangle')); break;

@@ -5,8 +5,8 @@ import type { ShipKind } from '../shared/rules';
 import { expandZone, ringOf } from './worldgen';
 import type { BedKind } from '../gfx/seabed';
 
-export type ZoneId = 'bucht' | 'leucht' | 'rost' | 'schwefel' | 'eis' | 'abgrund' | 'mahlstrom';
-export type FoeType = 'jelly' | 'serpent' | 'raider' | 'crab' | 'worm';
+export type ZoneId = 'bucht' | 'leucht' | 'rost' | 'schwefel' | 'nebel' | 'eis' | 'abgrund' | 'mahlstrom' | 'glut' | 'sternen';
+export type FoeType = 'jelly' | 'serpent' | 'raider' | 'crab' | 'worm' | 'ray' | 'drake';
 export type PoiKind = 'hafen' | 'leuchtturm' | 'ruinen' | 'wrack' | 'turm' | 'riff' | 'schlot' | 'kristall' | 'plattform' | 'insel' | 'eisberg' | 'posten';
 /** Aussenposten: kleiner sicherer Liegeplatz draussen auf See (Werft, Labor, Kneipe) */
 export interface Outpost { x: number; z: number; r: number; name: string }
@@ -200,6 +200,42 @@ const schwefel: ZoneDef = {
   loc: 'im Schwefelgraben',
 };
 
+// Nebelmeer: silbergrauer Dunst über einem Schiffsfriedhof, Irrlichter, Geisterschiffe – und Rochen, die Blitze rufen
+const nebel: ZoneDef = {
+  id: 'nebel', name: 'Nebelmeer', level: 13,
+  islands: [
+    { x: -210, z: -40, r: 28, peak: 13, seed: 91 }, { x: -60, z: 190, r: 24, peak: 11, seed: 92 }, { x: 150, z: -150, r: 30, peak: 16, seed: 93 },
+    { x: 220, z: 110, r: 24, peak: 12, seed: 94 }, { x: -120, z: -220, r: 22, peak: 10, seed: 95 }, { x: 60, z: 260, r: 18, peak: 8, seed: 96 },
+  ],
+  sandbars: [{ x1: 40, z1: 70, x2: 95, z2: 95, w: 7, top: -0.9 }, { x1: -120, z1: 60, x2: -80, z2: 95, w: 6, top: -1.1 }],
+  harbor: null,
+  safe: { x: -190, z: 60, r: 40 },
+  outposts: [],
+  spawn: { x: -180, z: 70, heading: Math.PI * 0.55 },
+  foes: [
+    { kind: 'jelly', x: -70, z: 40 }, { kind: 'jelly', x: 60, z: -30 }, { kind: 'jelly', x: 110, z: 160 },
+    { kind: 'ray', x: 20, z: 90 }, { kind: 'ray', x: 150, z: 20 }, { kind: 'ray', x: -60, z: -120 }, { kind: 'crab', x: 90, z: -200 },
+    { kind: 'raider', x: -20, z: -60, design: 'irrlicht' }, { kind: 'raider', x: 190, z: -40, design: 'fregatte' }, { kind: 'raider', x: -130, z: 230, design: 'irrlicht' },
+    { kind: 'serpent', x: 230, z: 220 },
+  ],
+  boss: { name: 'Die Graue Kapitänin', design: 'nebelkaiserin', x: 220, z: -230, level: 21, hp: 60000, dmgMul: 12, xp: 7000, gold: [3000, 4200] },
+  tier: { lvl: 12, hp: 5.4, dmg: 6.5, reward: 7 },
+  palette: { water: ['#123034', '#3f7274', '#a6d8ce'], fog: '#a9c2be', mix: 0.95, sand: ['#8b9089', '#7c827c', '#999e96'], grass: ['#5b7265', '#4e6458', '#688072', '#425649'], rock: ['#5a625f', '#4c5452', '#69716e'], crystal: ['#e8fff6', '#8fe8d4'] },
+  look: { bed: { kind: 'friedhof', a: '#7fc8ba', b: '#d8fff0', vis: 0.85 }, shadow: '#dcf0ea', light: '#f6fffb', contrast: 1.05, sat: 0.92, mist: 0.62, mistColor: '#d4e8e2', motes: 'irrlicht' },
+  veg: 'karg',
+  glimmer: { n: 36, blue: 0.6 },
+  debris: [{ x: 30, z: 20, r: 24, n: 10 }, { x: 120, z: -90, r: 18, n: 8 }],
+  marks: [
+    { kind: 'wreck', x: 30, z: 20, s: 1.5, r: 0.5 }, { kind: 'wreck', x: -90, z: -40, s: 1.2, r: 2.4 }, { kind: 'wreck', x: 120, z: -90, s: 1.3, r: 4.1 },
+    { kind: 'wreck', x: 170, z: 180, s: 1.1, r: 1.6 }, { kind: 'tower', x: -30, z: -170, s: 1.1 }, { kind: 'crystal', x: 90, z: 60, s: 1.1 },
+    { kind: 'crystal', x: -130, z: 120, s: 0.9 },
+  ],
+  pois: [],
+  anchorage: true,
+  port: 'Ankerplatz im Nebel',
+  loc: 'im Nebelmeer',
+};
+
 // Eismeer: kaltes, klares Wasser, verschneite Inseln, treibendes Packeis – Frostquallen, Eisaale, Eispiraten
 const eis: ZoneDef = {
   id: 'eis', name: 'Eismeer', level: 16,
@@ -312,11 +348,80 @@ const mahlstrom: ZoneDef = {
   loc: 'im Mahlstrom',
 };
 
-// Kern bleibt, ringsum entsteht das weite Meer (src/world/worldgen.ts)
-for (const z of [bucht, leucht, rost, schwefel, eis, abgrund, mahlstrom]) expandZone(z);
+// Glutsee: ein Meer über einer offenen Spalte. Lava glüht durchs Wasser, die Luft flimmert, Drachen speien Feuer
+const glut: ZoneDef = {
+  id: 'glut', name: 'Die Glutsee', level: 40,
+  islands: [
+    { x: -220, z: -30, r: 32, peak: 26, seed: 101 }, { x: -70, z: -210, r: 28, peak: 22, seed: 102 }, { x: 170, z: -150, r: 34, peak: 30, seed: 103 },
+    { x: 220, z: 140, r: 26, peak: 20, seed: 104 }, { x: -130, z: 220, r: 26, peak: 21, seed: 105 }, { x: 60, z: 230, r: 20, peak: 14, seed: 106 },
+  ],
+  sandbars: [{ x1: 60, z1: -60, x2: 105, z2: -95, w: 6, top: -1.2 }],
+  harbor: null,
+  safe: { x: -190, z: 90, r: 40 },
+  outposts: [],
+  spawn: { x: -180, z: 100, heading: Math.PI * 0.6 },
+  foes: [
+    { kind: 'drake', x: 60, z: 60 }, { kind: 'drake', x: -40, z: -90 }, { kind: 'drake', x: 210, z: -20 }, { kind: 'jelly', x: -80, z: 40 },
+    { kind: 'jelly', x: 120, z: 130 }, { kind: 'crab', x: 20, z: 150 }, { kind: 'crab', x: 100, z: -200 }, { kind: 'worm', x: 150, z: 40 }, { kind: 'worm', x: -130, z: -130 },
+    { kind: 'raider', x: -60, z: 140, design: 'leviathan' }, { kind: 'raider', x: 240, z: -240, design: 'panzerkreuzer' }, { kind: 'raider', x: 0, z: -250, design: 'panzerkreuzer' },
+  ],
+  boss: { name: 'Der Schlackenfürst', design: 'glutbrecher', x: 240, z: 250, level: 54, hp: 30000000, dmgMul: 18000, xp: 700000, gold: [240000, 320000] },
+  tier: { lvl: 39, hp: 900, dmg: 3600, reward: 480 },
+  palette: { water: ['#1c0b0a', '#552015', '#d0622c'], fog: '#6a3626', mix: 0.92, sand: ['#312826', '#282120', '#3c3230'], grass: ['#3e332b', '#332a24', '#4a3d32', '#2a221e'], rock: ['#251e1e', '#1d1818', '#302828'], crystal: ['#ff7a2a', '#ffd45a'] },
+  look: { bed: { kind: 'risse', a: '#3a120a', b: '#ff5a14', vis: 0.52 }, shadow: '#ffe2d4', light: '#fff2e4', contrast: 1.1, sat: 1.12, mist: 0.2, mistColor: '#d08a66', heat: 0.8, motes: 'glut' },
+  veg: 'karg',
+  glimmer: { n: 34, blue: 0.35 },
+  debris: [{ x: 90, z: 0, r: 18, n: 8 }],
+  marks: [
+    { kind: 'vent', x: -220, z: -30, s: 1.6 }, { kind: 'vent', x: 170, z: -150, s: 1.8 }, { kind: 'vent', x: -130, z: 220, s: 1.2 }, { kind: 'vent', x: -70, z: -210, s: 1.3 },
+    { kind: 'crystal', x: 20, z: 10, s: 1.3 }, { kind: 'crystal', x: 130, z: 90, s: 1.1 }, { kind: 'crystal', x: -110, z: -50, s: 1 },
+    { kind: 'wreck', x: 90, z: 0, s: 1.4, r: 0.9 }, { kind: 'platform', x: -20, z: 80, s: 1, r: 2.2 },
+  ],
+  pois: [],
+  anchorage: true,
+  port: 'Ankerplatz an der Glutsee',
+  loc: 'in der Glutsee',
+};
 
-export const ZONES: Record<ZoneId, ZoneDef> = { bucht, leucht, rost, schwefel, eis, abgrund, mahlstrom };
-export const ZONE_ORDER: ZoneId[] = ['bucht', 'leucht', 'rost', 'schwefel', 'eis', 'abgrund', 'mahlstrom'];
+// Sternenmeer: spiegelglattes, nachtblaues Wasser über Einschlagkratern. Im Grund funkeln Splitter vom Himmel
+const sternen: ZoneDef = {
+  id: 'sternen', name: 'Das Sternenmeer', level: 50,
+  islands: [
+    { x: -210, z: 60, r: 28, peak: 20, seed: 111 }, { x: -110, z: -190, r: 26, peak: 18, seed: 112 }, { x: 150, z: -170, r: 30, peak: 24, seed: 113 },
+    { x: 230, z: 100, r: 24, peak: 16, seed: 114 }, { x: -40, z: 230, r: 24, peak: 17, seed: 115 }, { x: 120, z: 250, r: 18, peak: 12, seed: 116 },
+  ],
+  sandbars: [{ x1: -70, z1: 60, x2: -30, z2: 90, w: 6, top: -1.1 }],
+  harbor: null,
+  safe: { x: -200, z: -60, r: 40 },
+  outposts: [],
+  spawn: { x: -190, z: -50, heading: Math.PI * 0.45 },
+  foes: [
+    { kind: 'ray', x: 40, z: 40 }, { kind: 'ray', x: -50, z: -80 }, { kind: 'ray', x: 180, z: 20 }, { kind: 'drake', x: 90, z: -110 }, { kind: 'drake', x: 60, z: 170 },
+    { kind: 'jelly', x: -90, z: 20 }, { kind: 'jelly', x: 130, z: 90 }, { kind: 'worm', x: 10, z: -170 }, { kind: 'crab', x: -120, z: 150 },
+    { kind: 'raider', x: 220, z: -80, design: 'glimmertitan' }, { kind: 'raider', x: -10, z: 130, design: 'leviathan' }, { kind: 'raider', x: 30, z: -250, design: 'glutbrecher' },
+  ],
+  boss: { name: 'Der Sternenfresser', design: 'sternenkoloss', x: 240, z: 240, level: 64, hp: 200000000, dmgMul: 150000, xp: 3200000, gold: [900000, 1200000] },
+  tier: { lvl: 49, hp: 4000, dmg: 17000, reward: 1500 },
+  palette: { water: ['#05071f', '#1c2064', '#5f74dc'], fog: '#20205a', mix: 0.92, sand: ['#3b3a54', '#32314a', '#464562'], grass: ['#3b4c7c', '#32406c', '#46598c', '#2a365c'], rock: ['#28283e', '#202034', '#33334c'], glow: 1, crystal: ['#8ad4ff', '#ff9ae8'] },
+  look: { bed: { kind: 'sterne', a: '#5a78f0', b: '#f0a8e0', vis: 0.85 }, shadow: '#dde2ff', light: '#fbf6ff', contrast: 1.08, sat: 1.18, mist: 0.18, mistColor: '#8c94e8', motes: 'sterne' },
+  veg: 'leucht',
+  glimmer: { n: 48, blue: 0.7 },
+  debris: [{ x: -20, z: -30, r: 18, n: 7 }],
+  marks: [
+    { kind: 'crystal', x: 10, z: 20, s: 1.7 }, { kind: 'crystal', x: 110, z: -40, s: 1.4 }, { kind: 'crystal', x: -100, z: -100, s: 1.2 }, { kind: 'crystal', x: 160, z: 170, s: 1.3 },
+    { kind: 'crystal', x: -130, z: 100, s: 1.1 }, { kind: 'coral', x: 60, z: 100, s: 1.2 }, { kind: 'coral', x: -20, z: -30, s: 1.1 }, { kind: 'wreck', x: 80, z: -200, s: 1.4, r: 2.6 },
+  ],
+  pois: [],
+  anchorage: true,
+  port: 'Ankerplatz im Sternenmeer',
+  loc: 'im Sternenmeer',
+};
+
+// Kern bleibt, ringsum entsteht das weite Meer (src/world/worldgen.ts)
+for (const z of [bucht, leucht, rost, schwefel, nebel, eis, abgrund, mahlstrom, glut, sternen]) expandZone(z);
+
+export const ZONES: Record<ZoneId, ZoneDef> = { bucht, leucht, rost, schwefel, nebel, eis, abgrund, mahlstrom, glut, sternen };
+export const ZONE_ORDER: ZoneId[] = ['bucht', 'leucht', 'rost', 'schwefel', 'nebel', 'eis', 'abgrund', 'mahlstrom', 'glut', 'sternen'];
 
 /** aktives Seegebiet im Spiel (der Server übergibt die Zone direkt) */
 let active: ZoneDef = bucht;

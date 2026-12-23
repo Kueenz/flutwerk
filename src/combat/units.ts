@@ -12,6 +12,7 @@ import { LIGHTS } from '../gfx/lights';
 import { merge, paint, place, ico } from '../gfx/geo';
 import { clamp } from '../config';
 import { besidePoint } from '../shared/rules';
+import { Mark, BARRAGE, barrageMarks, bossFx } from '../shared/attacks';
 import { Rank, RANK_MOD, rankName, LEGENDS, SHINY_TINT, skinOf } from '../shared/collect';
 import { zone } from '../world/zones';
 
@@ -73,6 +74,8 @@ export interface EnemyCtx {
   bite: (from: Enemy, dmg: number) => void;
   spit: (from: Enemy, tx: number, tz: number, acid?: boolean) => void;
   broadside: (from: Raider, side: number) => void;
+  /** Angriff mit Ansage: Markierung zeigen, beim Einschlag treffen */
+  mark: (from: Enemy, m: Mark, dmg: number) => void;
   lamps: number;
 }
 
@@ -80,7 +83,7 @@ export abstract class Enemy implements Unit {
   readonly id = newId();
   readonly faction = 'enemy' as const;
   abstract name: string;
-  abstract readonly kind: 'serpent' | 'jelly' | 'raider' | 'crab' | 'worm' | 'kraken';
+  abstract readonly kind: 'serpent' | 'jelly' | 'raider' | 'crab' | 'worm' | 'kraken' | 'ray' | 'drake';
   /** Stärke des Seegebiets (Stufen-Aufschlag, Faktoren für Leben, Schaden, Beute) */
   tier = { lvl: 0, hp: 1, dmg: 1, reward: 1 };
   /** weit weg vom Spieler: wird nicht gerechnet */
@@ -674,6 +677,18 @@ export class Raider extends Enemy {
   }
   protected applySize(k: number) { this.ship.group.scale.setScalar(k); }
 
+  private barrageCd = 4;
+  /** Bosse: Sperrfeuer auf deinen Kurs, unter halbem Rumpf dichter und öfter */
+  private barrage(dt: number, ctx: EnemyCtx) {
+    const p = ctx.player;
+    if (!this.aggro) { this.barrageCd = 4; return; }
+    this.barrageCd -= dt;
+    if (this.barrageCd > 0 || !p.alive || Math.hypot(p.x - this.x, p.z - this.z) > BARRAGE.reach) return;
+    const rage = this.hp < this.maxHp * 0.5;
+    this.barrageCd = BARRAGE.cd * (rage ? 0.7 : 1) + Math.random() * 2;
+    for (const m of barrageMarks(p, Math.random, rage, bossFx(zone().id))) ctx.mark(this, m, BARRAGE.dmg * this.dmgMul);
+  }
+
   /** Wahrnehmung ohne Heimatleine (Goldgaleone, Begleitschiffe) */
   private senseFree(ctx: EnemyCtx, range: number, drop: number) {
     const p = ctx.player, d = Math.hypot(p.x - this.x, p.z - this.z);
@@ -752,7 +767,8 @@ export class Raider extends Enemy {
       if (g?.alive && !this.aggro && Math.hypot(g.x - s.x, g.z - s.z) > 160 && Math.hypot(ctx.player.x - s.x, ctx.player.z - s.z) > 180 && Math.hypot(ctx.player.x - g.x, ctx.player.z - g.z) > 180) {
         s.respawn(g.x - Math.sin(g.heading) * 34, g.z - Math.cos(g.heading) * 34, g.heading);
       }
-      const d = this.follow ? this.senseFree(ctx, 46, 100) : this.sense(ctx, 46, 110);
+      const d = this.follow ? this.senseFree(ctx, 46, 100) : this.sense(ctx, this.boss ? 62 : 46, this.boss ? 150 : 110);
+      if (this.boss && this.level >= BARRAGE.level) this.barrage(dt, ctx);
       const p = ctx.player;
       s.holding = true;
       if (this.aggro) {

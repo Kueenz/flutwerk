@@ -68,7 +68,7 @@ export class Storm {
     this.group.add(rain);
     rain.name = 'regen';
 
-    for (let k = 0; k < 4; k++) {
+    for (let k = 0; k < 9; k++) {
       const bg = new THREE.BufferGeometry();
       bg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXSEG * 6 * 3), 3));
       bg.setAttribute('aU', new THREE.BufferAttribute(new Float32Array(MAXSEG * 6 * 2), 2));
@@ -137,10 +137,11 @@ export class Storm {
   }
 
   /** Einschlag vom Himmel ins Meer */
-  strike(x: number, z: number) {
+  strike(x: number, z: number, w = 5.2) {
     const top = new THREE.Vector3(x + (Math.random() - 0.5) * 40, 105, z + (Math.random() - 0.5) * 30);
-    this.arc(top, new THREE.Vector3(x, 0, z), {});
-    LIGHTS.flash(x, 7, z, '#9ab8ff', 90, 110, 0.6);
+    this.arc(top, new THREE.Vector3(x, 0, z), w === 5.2 ? {} : { w, jag: 0.15 });
+    // nahe Einschläge (schmaler Kanal) beleuchten weniger, sonst ist das ganze Bild weiss
+    LIGHTS.flash(x, 7, z, '#9ab8ff', w < 5 ? 22 : 90, w < 5 ? 60 : 110, w < 5 ? 0.4 : 0.6);
   }
 
   update(dt: number, t: number, focus: THREE.Vector3, cam: THREE.Vector3, light: number) {

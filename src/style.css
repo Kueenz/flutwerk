@@ -162,6 +162,10 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 .lvl.enemy { background: #d9573c; color: #fff; }
 .bar { height: 10px; border-radius: 99px; background: rgba(0, 0, 0, 0.45); overflow: hidden; border: 1px solid rgba(244, 234, 210, 0.15); }
 .bar i { display: block; height: 100%; width: 100%; border-radius: inherit; transition: width 0.25s ease-out; }
+.bar.hp { position: relative; }
+.bar.hp .sh { position: absolute; inset: 0 0 auto 0; height: 4px; display: block; }
+.bar.hp .sh[hidden] { display: none; }
+.bar.hp .sh i { height: 4px; background: linear-gradient(180deg, #d8fbff, #3fc4e8); box-shadow: 0 0 6px #5ad8ff; transition: width .15s; }
 .bar.hp i { background: linear-gradient(180deg, #8ff0a8, #2fb866); }
 .bar.hp i.low { background: linear-gradient(180deg, #ffb08a, #e0482c); animation: lowhp 0.8s infinite alternate; }
 @keyframes lowhp { to { filter: brightness(1.35); } }

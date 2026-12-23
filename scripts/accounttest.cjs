@@ -4,13 +4,14 @@ const { chromium } = require('playwright');
 const BASE = process.env.BASE || 'http://localhost:2567/';
 const NAME = process.env.NAME || `Ole${Date.now() % 100000}`;
 (async () => {
-  const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const browsers = []; // je Gerät ein eigener Browser (eigener Grafikprozess)
   const errors = [];
   const dev = async (label) => {
-    const ctx = await b.newContext({ viewport: { width: 900, height: 600 } });
+    const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }); browsers.push(b);
+    const ctx = await b.newContext({ viewport: { width: 640, height: 420 } });
     const p = await ctx.newPage();
     p.on('pageerror', (e) => errors.push(label + ': ' + e.message));
-    await p.goto(BASE + '?hour=12');
+    await p.goto(BASE + '?hour=12&quality=1');
     await p.waitForFunction(() => window.__fw && window.__fw.ready, null, { timeout: 120000 });
     return p;
   };
@@ -85,5 +86,5 @@ const NAME = process.env.NAME || `Ole${Date.now() % 100000}`;
   await G.waitForFunction(() => window.__fw.net.online, null, { timeout: 120000 });
   ok((await G.evaluate(() => window.__fw.net.myName)).endsWith('(Gast)'), `Gast mit Kontonamen → «${await G.evaluate(() => window.__fw.net.myName)}»`);
   console.log('Fehler:', errors.length ? errors : 'keine');
-  await b.close();
+  await Promise.all(browsers.map((q) => q.close()));
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -113,6 +113,7 @@ const THEMES: Record<string, Theme> = {
       const v = R();
       if (v < 0.42) return Array.from({ length: 2 + Math.floor(R() * 2) }, () => ({ kind: 'worm' as FoeType }));
       if (v < 0.7) return [{ kind: 'raider', design: ring > 1 ? 'panzerbarke' : 'fregatte' }, { kind: 'worm' }];
+      if (ring > 1 && v > 0.84) return [{ kind: 'drake' }];
       return [{ kind: 'crab' }, { kind: 'worm' }, { kind: R() < 0.5 ? 'crab' : 'worm' }];
     },
   },
@@ -173,9 +174,72 @@ const THEMES: Record<string, Theme> = {
     pack: (ring, R) => {
       const v = R();
       if (v < 0.45) return [{ kind: 'raider', design: ring > 1 ? pick(R, ['panzerkreuzer', 'leviathan', 'dampffregatte'] as ShipKind[]) : pick(R, ['dampffregatte', 'flutbrecher'] as ShipKind[]) }, { kind: 'raider', design: 'fregatte' }];
-      if (v < 0.65) return Array.from({ length: 2 + Math.floor(R() * 2) }, () => ({ kind: 'crab' as FoeType }));
-      if (v < 0.85) return [{ kind: 'worm' }, { kind: 'worm' }, { kind: 'jelly' }];
+      if (v < 0.58) return Array.from({ length: 2 + Math.floor(R() * 2) }, () => ({ kind: 'crab' as FoeType }));
+      if (v < 0.8) return Array.from({ length: 1 + Math.floor(R() * 2) }, () => ({ kind: 'ray' as FoeType }));
+      if (v < 0.92) return [{ kind: 'worm' }, { kind: 'worm' }, { kind: 'jelly' }];
       return [{ kind: 'jelly' }, { kind: 'jelly' }, { kind: 'serpent' }];
+    },
+  },
+  nebel: {
+    seed: 8808, islands: 40, r: [12, 48], peak: [6, 17],
+    poi: { wrack: 6, kristall: 3, turm: 2, riff: 1 },
+    names: {
+      wrack: ['Die Verlorene Flotte', 'Wrack der Grauen Dame', 'Geisterfregatte', 'Wrack der Mondfähre', 'Der Stille Konvoi', 'Wrack der Heimkehr'],
+      kristall: ['Silbernadeln', 'Mondscherben', 'Tauspitzen'],
+      turm: ['Nebelhorn-Turm', 'Vergessenes Blinkfeuer'],
+      riff: ['Bleiches Riff'],
+    },
+    isles: ['Flüsterinsel', 'Graukuppe', 'Schemenfels', 'Nebelbank', 'Totenwacht'],
+    core: [],
+    packs: 17,
+    posts: ['Posten Nebelglocke', 'Laternenwacht', 'Stille Reede'],
+    pack: (ring, R) => {
+      const v = R();
+      if (v < 0.36) return Array.from({ length: 1 + Math.floor(R() * 2) }, () => ({ kind: 'ray' as FoeType }));
+      if (v < 0.56) return Array.from({ length: 2 + Math.floor(R() * 2) }, () => ({ kind: 'jelly' as FoeType }));
+      if (v < 0.86) return [{ kind: 'raider', design: ring > 1 ? pick(R, ['nebelgaleone', 'irrlicht'] as ShipKind[]) : 'irrlicht' }, { kind: 'ray' }];
+      return [{ kind: 'crab' }, { kind: 'crab' }];
+    },
+  },
+  glut: {
+    seed: 9909, islands: 38, r: [12, 54], peak: [14, 32],
+    poi: { schlot: 7, kristall: 4, wrack: 2, plattform: 2 },
+    names: {
+      schlot: ['Der Schmiedeberg', 'Aschekrone', 'Lavatreppe', 'Funkenschlund', 'Bimskegel', 'Der Glutofen', 'Schwelender Zahn'],
+      kristall: ['Feueropal', 'Karneolbank', 'Glutnadeln', 'Rubinzacken'],
+      wrack: ['Geschmolzener Tanker', 'Wrack der Salamander'],
+      plattform: ['Geothermie-Werk', 'Alte Titanhütte'],
+    },
+    isles: ['Ambossinsel', 'Brandrücken', 'Schlackenfeld', 'Obsidiankap', 'Drachenhort'],
+    core: [],
+    packs: 17,
+    posts: ['Posten Eisenherd', 'Kühlwacht', 'Feuerwehr Süd'],
+    pack: (ring, R) => {
+      const v = R();
+      if (v < 0.34) return Array.from({ length: 1 + Math.floor(R() * (ring > 1 ? 2.4 : 1.6)) }, () => ({ kind: 'drake' as FoeType }));
+      if (v < 0.54) return Array.from({ length: 2 + Math.floor(R() * 2) }, () => ({ kind: 'crab' as FoeType }));
+      if (v < 0.72) return [{ kind: 'worm' }, { kind: 'worm' }, { kind: 'jelly' }];
+      return [{ kind: 'raider', design: ring > 1 ? pick(R, ['leviathan', 'panzerkreuzer'] as ShipKind[]) : pick(R, ['panzerkreuzer', 'dampffregatte'] as ShipKind[]) }, { kind: 'drake' }];
+    },
+  },
+  sternen: {
+    seed: 10010, islands: 36, r: [12, 46], peak: [10, 24],
+    poi: { kristall: 8, riff: 3, wrack: 3 },
+    names: {
+      kristall: ['Himmelsscherbe', 'Kometensplitter', 'Orionzacken', 'Plejadenfeld', 'Nadel des Nordens', 'Sirius-Bank', 'Nebula-Grotte', 'Fallstern'],
+      riff: ['Milchstrassenriff', 'Andromeda-Garten', 'Laternenwiese'],
+      wrack: ['Abgestürzter Satellit', 'Raumkapsel Aurora', 'Forschungsschiff Kepler'],
+    },
+    isles: ['Kraterinsel', 'Meteorkap', 'Mondbuckel', 'Sternwarte', 'Polarsternfels'],
+    core: [],
+    packs: 17,
+    posts: ['Observatorium West', 'Posten Morgenstern', 'Zenitboje'],
+    pack: (ring, R) => {
+      const v = R();
+      if (v < 0.3) return Array.from({ length: 2 + Math.floor(R() * 2) }, () => ({ kind: 'ray' as FoeType }));
+      if (v < 0.52) return [{ kind: 'drake' }, ...(ring > 1 ? [{ kind: 'drake' as FoeType }] : [{ kind: 'jelly' as FoeType }])];
+      if (v < 0.7) return [{ kind: 'worm' }, { kind: 'jelly' }, { kind: 'jelly' }];
+      return [{ kind: 'raider', design: ring > 1 ? pick(R, ['glutbrecher', 'glimmertitan'] as ShipKind[]) : pick(R, ['leviathan', 'glimmertitan'] as ShipKind[]) }, { kind: 'ray' }];
     },
   },
 };
@@ -201,6 +265,18 @@ const CORE_OVERRIDE: Record<string, Partial<typeof CORE_NAMES>> = {
   mahlstrom: {
     tower: { kind: 'turm', names: ['Sendemast', 'Hotelturm', 'Rathausturm', 'Börsenturm'] }, wreck: { kind: 'wrack', names: ['Fährwrack', 'Kieloben-Frachter'] },
     crystal: { kind: 'kristall', names: ['Blitzglas'] },
+  },
+  nebel: {
+    wreck: { kind: 'wrack', names: ['Der Schiffsfriedhof', 'Wrack der Nachtigall', 'Aufgelaufene Galeone', 'Wrack der Letzten Fahrt'] }, tower: { kind: 'turm', names: ['Verstummter Leuchtturm'] },
+    crystal: { kind: 'kristall', names: ['Silberglanz-Bank', 'Mondstein'] },
+  },
+  glut: {
+    vent: { kind: 'schlot', names: ['Der Erste Schlot', 'Drachenkamin', 'Rotes Maul', 'Schwefelkessel'] }, crystal: { kind: 'kristall', names: ['Feuerquarz', 'Glutdorn', 'Bernsteinzacken'] },
+    wreck: { kind: 'wrack', names: ['Ausgebrannter Kreuzer'] },
+  },
+  sternen: {
+    crystal: { kind: 'kristall', names: ['Der Himmelsstein', 'Kometenherz', 'Iridiumsplitter', 'Zwillingsstern', 'Polarnadel'] }, coral: { kind: 'riff', names: ['Sternengarten', 'Nebelblüte'] },
+    wreck: { kind: 'wrack', names: ['Zerbrochene Raumstation'] },
   },
 };
 

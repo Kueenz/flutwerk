@@ -1,5 +1,6 @@
 // Gegner der gemeinsamen Welt: der Server rechnet, hier werden sie als Marionetten dargestellt (weich interpoliert).
 import { Enemy, Serpent, Jelly, Raider, Crab, Kraken } from '../combat/units';
+import { Ray, Drake } from '../combat/beasts';
 import type { Rank } from '../shared/collect';
 import { Particles } from '../gfx/particles';
 import { FOE_KIND, DESIGN_LIST, FoeFlag } from '../shared/protocol';
@@ -30,10 +31,10 @@ export class NetFoes {
       if (!en) {
         const kind = FOE_KIND[kc] ?? 'jelly', design = DESIGN_LIST[dc] ?? 'kutter';
         const variant = flags & FoeFlag.ghost ? 'ghost' : flags & FoeFlag.galleon ? 'gold' : flags & FoeFlag.boss ? 'boss' : 'normal';
-        const e = kind === 'kraken' ? new Kraken(x, z) : kind === 'jelly' ? new Jelly(x, z) : kind === 'serpent' || kind === 'worm' ? new Serpent(x, z, kind === 'worm') : kind === 'crab' ? new Crab(x, z) : new Raider(x, z, design, variant);
+        const e = kind === 'kraken' ? new Kraken(x, z) : kind === 'jelly' ? new Jelly(x, z) : kind === 'serpent' || kind === 'worm' ? new Serpent(x, z, kind === 'worm') : kind === 'crab' ? new Crab(x, z) : kind === 'ray' ? new Ray(x, z) : kind === 'drake' ? new Drake(x, z) : new Raider(x, z, design, variant);
         e.puppet = true; e.foeId = id; e.heading = h; e.x = x; e.z = z;
         if (e instanceof Raider) { e.ship.fire = this.fx.sparks; e.ship.x = x; e.ship.z = z; e.ship.heading = h; }
-        if (e instanceof Serpent) e.netRevive(x, z, h);
+        if (e instanceof Serpent || e instanceof Drake) e.netRevive(x, z, h);
         const zn = zone();
         if (!(flags & (FoeFlag.ghost | FoeFlag.boss | FoeFlag.galleon | FoeFlag.escort))) e.applySkin(zn.id);
         if (flags & FoeFlag.boss && zn.boss && kind !== 'kraken') e.name = zn.boss.name;

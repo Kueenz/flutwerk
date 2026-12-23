@@ -21,6 +21,7 @@ export class Hud {
 
   private ammoKey = '';
   private low = false;
+  private shMax = -1;
   private ammoBtns = new Map<AmmoKey, { el: HTMLElement; cnt: HTMLElement }>();
   onAmmo?: (k: AmmoKey) => void;
 
@@ -70,6 +71,9 @@ export class Hud {
     const hpK = Math.max(0, p.hp / p.maxHp);
     e.hpBar.style.width = `${hpK * 100}%`;
     e.hpBar.classList.toggle('low', hpK < 0.35);
+    const sh = c.stats.shield;
+    if (sh !== this.shMax) { this.shMax = sh; $('shRow').hidden = !sh; }
+    if (sh) { $('shBar').style.width = `${(c.shield / sh) * 100}%`; $('shRow').classList.toggle('empty', c.shield <= 0); }
     const low = p.alive && hpK < 0.3;
     if (low !== this.low) { this.low = low; $('hurtFx').classList.toggle('low', low); if (low) $('hurtFx').classList.remove('hit'); }
     e.hpT.textContent = `${big(Math.ceil(p.hp))} / ${big(p.maxHp)}`;

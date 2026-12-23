@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 export type Faction = 'player' | 'enemy' | 'rival';
 export type AmmoKind = 'iron' | 'fire' | 'acid' | 'lime' | 'frost' | 'chain';
-export type DamageKind = 'ball' | 'fire' | 'acid' | 'lime' | 'frost' | 'chain' | 'harpoon' | 'bite' | 'spit' | 'burn' | 'bomb' | 'ink';
+export type DamageKind = 'ball' | 'fire' | 'acid' | 'lime' | 'frost' | 'chain' | 'harpoon' | 'bite' | 'spit' | 'burn' | 'bomb' | 'ink' | 'blitz' | 'glut' | 'moerser' | 'zap';
 
 /** Alles, was getroffen werden kann: Spielerschiff, Monster, Plünderer */
 export interface Unit {

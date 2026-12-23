@@ -34,6 +34,8 @@ export interface ShipDesign {
   cannons: number[]; hatch: number | null; ports?: boolean; ram?: boolean;
   /** leuchtende Kristalle und Segel (Glimmerklipper) */
   glow?: string;
+  /** Galionsfigur Drachenkopf bzw. leuchtender Reaktor mittschiffs */
+  figure?: 'drache' | 'reaktor';
   /** Name am Heck (Geisterschiffe) */
   title?: string;
   chimney: 'small' | 'big' | 'funnels' | null;
@@ -222,6 +224,46 @@ export const DESIGNS: Record<ShipKey, ShipDesign> = {
     jibs: [{ y: 15.0, z: 12.2, c: 0.6 }, { y: 16.6, z: 12.2, c: 1 }], bowsprit: 4.0, cannons: [-15.3, -11.9, -8.5, -5.1, -1.7, 1.7, 5.1, 8.5, 11.9, 15.3], hatch: null, turrets: [[8.6, 1.4], [15.6, 1.2]], boats: [-1.3, 2.9],
     chimney: 'funnels', funnels: [{ z: -3.4, r: 1.3, h: 8.4 }, { z: 0.8, r: 1.3, h: 8.4 }, { z: 5.0, r: 1.3, h: 8.4 }],
     barrels: [[3.6, -6.0], [-3.6, -5.8], [3.5, 16.6]], crates: [[3.4, 8.6], [-3.4, 8.8], [-3.3, 17.0]], coils: [[-3.0, 17.4], [3.0, -2.0], [-3.1, -2.2]],
+  },
+  sturmrufer: {
+    shape: { L: 19, B: 5.4, keel: -1.65, sheerMid: 1.15 }, deckY: 0.75, kind: 'wood', ports: true, glow: '#9ac8ff', title: 'STURMRUFER',
+    cabin: { z: -6.8, w: 3.6, h: 1.9, d: 3.6 },
+    masts: [
+      { z: -3.6, h: 12.6, r: 0.19, nest: 10.4, square: [{ yTop: 5.6, wTop: 5.2, yBot: 2.8, wBot: 5.8 }, { yTop: 9.4, wTop: 4.1, yBot: 6.0, wBot: 4.9 }, { yTop: 12.0, wTop: 2.9, yBot: 9.7, wBot: 3.7 }] },
+      { z: 2.4, h: 14.4, r: 0.22, nest: 12.2, square: [{ yTop: 6.0, wTop: 6.2, yBot: 2.7, wBot: 6.8, emblem: true }, { yTop: 10.0, wTop: 4.9, yBot: 6.3, wBot: 5.9 }, { yTop: 13.7, wTop: 3.4, yBot: 10.4, wBot: 4.5 }] },
+    ], flagMast: 1,
+    jibs: [{ y: 11.2, z: 2.6, c: 0.6 }, { y: 12.6, z: 2.6, c: 1 }], bowsprit: 4.2, cannons: [-4.2, -2.1, 0, 2.1, 4.2], hatch: null, chimney: null, tesla: [[-0.6, 3.4], [5.6, 2.8]],
+    barrels: [[1.6, -2.4], [-1.6, -2.2]], crates: [[1.5, 3.8], [-1.5, 4.0]], coils: [[-1.3, 7.2], [1.2, -1.8], [-1.35, -1.6]],
+  },
+  drachenboot: {
+    shape: { L: 24, B: 6.2, keel: -1.9, sheerMid: 1.4 }, deckY: 0.85, kind: 'wood', ports: true, glow: '#ff7a3a', figure: 'drache', title: 'DRACHENBOOT',
+    cabin: { z: -8.4, w: 4.2, h: 2.2, d: 4.2 },
+    masts: [
+      { z: -3.4, h: 13.2, r: 0.22, nest: 11.0, square: [{ yTop: 6.4, wTop: 6.4, yBot: 2.9, wBot: 7.2 }, { yTop: 11.0, wTop: 4.8, yBot: 6.9, wBot: 6.0 }] },
+      { z: 3.2, h: 15.4, r: 0.25, nest: 13.0, square: [{ yTop: 7.2, wTop: 8.0, yBot: 2.9, wBot: 9.0, emblem: true }, { yTop: 12.6, wTop: 5.8, yBot: 7.8, wBot: 7.4 }] },
+    ], flagMast: 1,
+    jibs: [{ y: 12.8, z: 3.4, c: 0.7 }], bowsprit: 1.2, cannons: [-6.4, -4.0, -1.6, 0.8, 3.2, 5.6], hatch: 0.2, chimney: null, turrets: [[7.4, 0.8]],
+    barrels: [[1.9, -2.6], [-1.9, -2.4], [1.8, 5.4]], crates: [[1.8, -4.6], [-1.8, 5.2]], coils: [[-1.6, 9.2], [1.6, 0.6], [-1.7, 0.8]],
+  },
+  glutbrecher: {
+    shape: { L: 45, B: 11.2, keel: -3.3, sheerMid: 2.2 }, deckY: 1.55, kind: 'iron', ports: true, ram: true, glow: '#ff7a2a', title: 'GLUTBRECHER',
+    cabin: { z: -15.4, w: 8.0, h: 5.0, d: 7.6 },
+    masts: [
+      { z: 9.8, h: 20.5, r: 0.36, nest: 17.4, square: [{ yTop: 9.4, wTop: 9.2, yBot: 4.8, wBot: 10.0, emblem: true }, { yTop: 15.4, wTop: 7.0, yBot: 10.0, wBot: 8.4 }] },
+    ], flagMast: 0,
+    jibs: [{ y: 17.4, z: 10.0, c: 1 }], bowsprit: 3.6, cannons: [-17.4, -14.2, -11.0, -7.8, -4.6, -1.4, 1.8, 5.0, 8.2, 11.4, 14.6], hatch: null, turrets: [[6.0, 1.4], [13.6, 1.6], [18.4, 1.1]], boats: [-8.6, 2.6],
+    chimney: 'funnels', funnels: [{ z: -6.6, r: 1.45, h: 9.0 }, { z: -3.0, r: 1.45, h: 9.6 }, { z: 0.6, r: 1.45, h: 9.0 }],
+    barrels: [[4.0, -9.6], [-4.0, -9.4], [3.9, 16.4]], crates: [[3.8, 9.6], [-3.8, 9.8], [-3.6, 16.8]], coils: [[-3.4, 19.4], [3.4, -1.0], [-3.5, -1.2]],
+  },
+  sternenkoloss: {
+    shape: { L: 51, B: 12.4, keel: -3.6, sheerMid: 2.4 }, deckY: 1.7, kind: 'iron', ports: true, ram: true, glow: '#a89aff', figure: 'reaktor', title: 'STERNENKOLOSS',
+    cabin: { z: -17.6, w: 8.8, h: 5.6, d: 8.4 },
+    masts: [
+      { z: 12.4, h: 22.0, r: 0.38, nest: 18.6, square: [{ yTop: 10.0, wTop: 9.8, yBot: 5.2, wBot: 10.8, emblem: true }, { yTop: 16.4, wTop: 7.4, yBot: 10.7, wBot: 8.9 }, { yTop: 21.2, wTop: 5.0, yBot: 17.0, wBot: 6.4 }] },
+    ], flagMast: 0,
+    jibs: [{ y: 17.4, z: 12.6, c: 0.6 }, { y: 19.2, z: 12.6, c: 1 }], bowsprit: 5.0, cannons: [-20.0, -16.6, -13.2, -9.8, -6.4, -3.0, 0.4, 3.8, 7.2, 10.6, 14.0, 17.4], hatch: null, turrets: [[8.4, 1.6], [16.4, 1.7], [21.6, 1.2]], boats: [-10.4],
+    chimney: 'funnels', funnels: [{ z: -7.6, r: 1.5, h: 9.6 }, { z: 4.4, r: 1.5, h: 9.6 }], tesla: [[-11.6, 5.4], [1.0, 4.6], [19.0, 4.0]],
+    barrels: [[4.4, -12.0], [-4.4, -11.8], [4.3, 19.6]], crates: [[4.2, 11.6], [-4.2, 11.8], [-4.0, 20.0]], coils: [[-3.8, 22.4], [3.8, -0.6], [-3.9, -0.8]],
   },
 };
 
@@ -476,7 +518,7 @@ export class Ship {
       for (const f of D.funnels ?? []) {
         const base = DY + 0.4;
         parts.push(cyl(f.r * 0.92, f.r, f.h, 14, '#2a2e33', { y: base + f.h / 2, z: f.z }));
-        parts.push(cyl(f.r * 0.95, f.r * 0.95, f.h * 0.14, 14, D.glow ? '#3fd8e8' : '#2e8b88', { y: base + f.h * 0.72, z: f.z }));
+        parts.push(cyl(f.r * 0.95, f.r * 0.95, f.h * 0.14, 14, D.glow ?? '#2e8b88', { y: base + f.h * 0.72, z: f.z }));
         parts.push(cyl(f.r * 1.06, f.r * 0.92, f.h * 0.07, 14, '#14171a', { y: base + f.h, z: f.z }));
         this.funnelTops.push(new THREE.Vector3(0, base + f.h + 0.2, f.z));
       }
@@ -522,7 +564,7 @@ export class Ship {
       g.push(cyl(0.2 * k, 0.24 * k, 0.24 * k, 8, brass, { x: -0.3 * k, y: 1.05 * k, z: -0.2 * k }));
       for (const sgn of [-1, 1]) {
         g.push(cyl(0.13 * k, 0.2 * k, 2.5 * k, 8, '#22262a', { x: sgn * 0.36 * k, y: 0.5 * k, z: 1.75 * k, rx: Math.PI / 2 }, 0));
-        g.push(cyl(0.2 * k, 0.2 * k, 0.22 * k, 8, D.glow ? '#7fe8ff' : brass, { x: sgn * 0.36 * k, y: 0.5 * k, z: 2.95 * k, rx: Math.PI / 2 }, 0));
+        g.push(cyl(0.2 * k, 0.2 * k, 0.22 * k, 8, D.glow ?? brass, { x: sgn * 0.36 * k, y: 0.5 * k, z: 2.95 * k, rx: Math.PI / 2 }, 0));
         g.push(box(0.36 * k, 0.4 * k, 0.4 * k, '#3a3f45', { x: sgn * 0.36 * k, y: 0.5 * k, z: 0.85 * k }, 0));
       }
       const tm = new THREE.Mesh(merge(g), flatMat({ metalness: 0.3, roughness: 0.55 }));
@@ -531,6 +573,36 @@ export class Ship {
       M.add(tm);
       this.turrets.push({ mesh: tm, k });
       this.flashMats.push(tm.material as THREE.MeshStandardMaterial);
+    }
+    if (D.figure === 'drache') {
+      // Drachenkopf am Bug: Hals, Schädel, Hörner, Zähne – dazu ein Schuppenkamm und ein Schwanz am Heck
+      const y0 = S.sheerMid + 1.1, red = '#8a2c1c', scale = '#b8452a', horn = '#e8d8b0';
+      for (let i = 0; i < 6; i++) { const f = i / 5; parts.push(place(paint(new THREE.SphereGeometry(1.0 - f * 0.28, 9, 7), i % 2 ? red : scale, 0.1), { y: y0 + f * 3.4, z: bowZ - 0.6 + Math.sin(f * 2.2) * 2.4, s: [0.72, 1, 1] })); }
+      const hy = y0 + 4.0, hz = bowZ + 2.4;
+      parts.push(place(paint(new THREE.SphereGeometry(1.05, 10, 8), scale, 0.08), { y: hy, z: hz, s: [0.82, 0.78, 1.15] }));
+      parts.push(place(paint(new THREE.ConeGeometry(0.72, 2.2, 7), red, 0.08), { y: hy - 0.02, z: hz + 1.6, rx: Math.PI / 2, s: [1, 1, 0.62] }));
+      parts.push(place(paint(new THREE.ConeGeometry(0.55, 1.7, 7), '#5a1a12', 0.08), { y: hy - 0.62, z: hz + 1.1, rx: Math.PI / 2 + 0.28, s: [1, 1, 0.4] }));
+      for (const sgn of [-1, 1]) {
+        parts.push(place(paint(new THREE.ConeGeometry(0.22, 1.9, 6), horn, 0.05), { x: sgn * 0.55, y: hy + 1.0, z: hz - 0.9, rx: -0.95, rz: -sgn * 0.35 }));
+        parts.push(place(paint(new THREE.SphereGeometry(0.17, 7, 6), '#ffd23a', 0), { x: sgn * 0.62, y: hy + 0.34, z: hz + 0.55 }));
+        for (let k = 0; k < 4; k++) parts.push(place(paint(new THREE.ConeGeometry(0.08, 0.36, 4), '#f6eed8', 0), { x: sgn * (0.48 - k * 0.08), y: hy - 0.36, z: hz + 1.0 + k * 0.42, rx: Math.PI }));
+      }
+      for (let i = 0; i < 9; i++) for (const sgn of [-1, 1]) {
+        const z = -S.L / 2 + 3 + i * (S.L - 7) / 8;
+        parts.push(place(paint(new THREE.CircleGeometry(0.62, 12), i % 2 ? '#b8452a' : '#d8a03a', 0.05), { x: sgn * (W(tOf(z)) + 0.12), y: DY + 0.55, z, ry: sgn * Math.PI / 2 }));
+        parts.push(place(paint(new THREE.SphereGeometry(0.17, 7, 5), '#3a3030', 0), { x: sgn * (W(tOf(z)) + 0.16), y: DY + 0.55, z }));
+      }
+      for (let i = 0; i < 6; i++) { const f = i / 5; parts.push(place(paint(new THREE.ConeGeometry(0.75 - f * 0.45, 1.6, 7), i % 2 ? red : scale, 0.1), { y: y0 + 0.8 + Math.sin(f * 1.7) * 3.0, z: sternZ - 0.2 - f * 2.6, rx: -1.1 + f * 1.4 })); }
+    }
+    if (D.figure === 'reaktor') {
+      // offener Reaktorring mittschiffs: Kugel aus Licht in einem Käfig aus Spulen
+      const ry = DY + 3.2, rz = -2.2;
+      parts.push(cyl(2.2, 2.9, 1.0, 18, '#3a3f4c', { y: DY + 0.5, z: rz }));
+      for (let i = 0; i < 6; i++) { const t = paint(new THREE.TorusGeometry(2.05, 0.13, 6, 30), i % 2 ? '#8a90a8' : '#5a6078', 0); t.rotateY((i / 6) * Math.PI); t.translate(0, ry, rz); parts.push(t); }
+      const eq = paint(new THREE.TorusGeometry(2.35, 0.22, 8, 36), '#c8b888', 0); eq.rotateX(Math.PI / 2); eq.translate(0, ry, rz); parts.push(eq);
+      const star = new THREE.Mesh(new THREE.IcosahedronGeometry(1.35, 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(D.glow ?? '#a89aff').multiplyScalar(2.6) }));
+      star.position.set(0, ry, rz); star.name = 'stern';
+      M.add(star);
     }
     this.teslaTops = [];
     for (const [tz, th] of D.tesla ?? []) {

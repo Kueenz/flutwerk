@@ -247,7 +247,7 @@ async function start(saved: Saved = {}) {
   if (params.has('demo')) {
     // Testhilfe: fortgeschrittener Spielstand für Screenshots
     Object.assign(prog, { gold: 3840, level: 4, xp: 310, ships: ['floss', 'kutter', 'schoner'], ship: 'schoner', sails: ['klassisch', 'lagune'], sail: 'lagune',
-      crew: ['jola', 'lina'], tal: { k1: 2, h1: 1 }, kills: { jelly: 12, serpent: 6, raider: 2 }, trophies: { aalzahn: 2, quallenkern: 3 },
+      crew: ['jola', 'lina'], tal: { k1: 2, h1: 1 }, kills: { ...prog.kills, jelly: 12, serpent: 6, raider: 2 }, trophies: { aalzahn: 2, quallenkern: 3 },
       research: { iron: true, fire: true, acid: true, lime: false, frost: false }, guild: params.get('demo') === 'guild' ? 'lfk' : null, gq: 9 });
     Object.assign(prog.res, { schwefel: 14, kalk: 9, salz: 11, schrott: 17, algen: 6 });
     Object.assign(prog.ammo, { fire: 18, acid: 12 });
@@ -256,7 +256,7 @@ async function start(saved: Saved = {}) {
     if (params.get('demo') === 'end') {
       // Testhilfe: Endspiel-Spielstand (Stufe aus ?lvl=, Ausbau so weit erlaubt, Talente verteilt)
       const L = num('lvl') ?? 32;
-      const fleet = (['flutbrecher', 'dampffregatte', 'panzerkreuzer', 'leviathan', 'glimmertitan'] as const).filter((k) => SHIPS[k].level <= L);
+      const fleet = (['flutbrecher', 'dampffregatte', 'panzerkreuzer', 'leviathan', 'glimmertitan', 'glutbrecher', 'sternenkoloss'] as const).filter((k) => SHIPS[k].level <= L);
       Object.assign(prog, { level: L, xp: 0, gold: 2_500_000, ships: ['floss', 'kutter', ...fleet], ship: fleet[fleet.length - 1] ?? 'kutter', crew: ['jola', 'bodo', 'mara', 'bjarne', 'perla'] });
       let up = 0; while (up < 25 && L >= UP_REQ[up + 1]) up++;
       for (const k of Object.keys(prog.up) as (keyof typeof prog.up)[]) prog.up[k] = up;
@@ -294,6 +294,8 @@ async function start(saved: Saved = {}) {
     toast: (text) => toast(text),
     died: () => { combatHud.setDead(true); stopHolding(); barks.say('sunk'); },
     respawned: () => { combatHud.setDead(false); toast('Wieder flott – die Werft hat dein Schiff repariert'); },
+    strike: (x, z) => { rain.strike(x, z, 3.2); dayNight.flash = Math.max(dayNight.flash, 0.4 * Math.max(0, 1 - Math.hypot(x - ship.x, z - ship.z) / 120)); },
+    arc: (a, b, o) => rain.arc(a, b, o),
     hurt: (k) => {
       postRef.hit(k);
       const el = $('hurtFx');
@@ -526,11 +528,12 @@ async function start(saved: Saved = {}) {
     const foe = (u as Enemy).foeId;
     const base = { side, ammo: combat.ammo, dmg: AMMO_DEFS[combat.ammo].dmg * combat.stats.dmgMul, range: combat.stats.range, reload: combat.stats.reload };
     const st = combat.stats, en = u as Enemy;
-    if (foe) net.send({ t: 'fire', ...base, foe, burn: st.burnTime, crit: st.crit,
+    if (foe) net.send({ t: 'fire', ...base, foe, burn: st.burnTime, crit: st.crit, critMul: st.critMul,
       beast: (st.beast[en.kind] ?? 1) * (en.isCreature ? st.beastMul : st.shipMul) * (en.boss || en.legend ? st.bossMul : 1) });
     else net.send({ t: 'fire', ...base, dmg: base.dmg * st.shipMul, target: (u as unknown as { netId: number }).netId });
   };
   combat.onNetBomb = (kind, x, z, dmg, r, delay) => { net.flush(myState()); net.send({ t: 'bomb', kind, x, z, dmg, r, delay }); };
+  combat.onNetZap = (ids, dmg) => { net.flush(myState()); net.send({ t: 'zap', foes: ids, dmg }); };
   combat.onNetHarpoon = (u) => {
     net.flush(myState());
     const foe = (u as Enemy).foeId;
@@ -555,6 +558,13 @@ async function start(saved: Saved = {}) {
         if (m.to === net.myId) combat.pvpHit(m.from, m.dmg, m.ammo, m.x, m.z, m.hold);
         else { const u = remotes.byNet(m.to); if (u) combat.remoteHit(u, m.dmg, m.from === net.myId, m.x, m.z); }
         break;
+      case 'mark': combat.netMark(foes.get(m.from) ?? undefined, m.m); break;
+      case 'zap': {
+        if (m.from === net.myId) break;
+        const u = remotes.byNet(m.from);
+        if (u) combat.netZap(u.ship, m.foes.map((id) => foes.get(id)).filter((e): e is Enemy => !!e));
+        break;
+      }
       case 'ehit': { const e = foes.get(m.id); if (e) combat.foeHit(e, m.dmg, m.crit, m.from === net.myId, m.x, m.z); if (m.bomb && m.from === net.myId) onQuest?.('bomb'); break; }
       case 'ekill': {
         const e = foes.get(m.id);
