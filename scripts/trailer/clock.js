@@ -13,7 +13,7 @@
   window.__clock = {
     async start() { vt = fv = PN(); on = true; await new Promise((r) => { const w = () => (rafs.length ? r() : ST(w, 20)); w(); }); },
     /** nur rechnen, kein Bild */
-    skip(ms) { vt += ms; due(); window.__fw.step(ms / 1000 + 1e-6); },
+    skip(ms) { vt += ms; due(); window.__fw.step(ms / 1000 - 1e-6); },
     /** rechnen und zeichnen */
     tick(ms) { vt += ms; fv += ms; due(); for (const f of rafs.splice(0)) f(fv); },
   };

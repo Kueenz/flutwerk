@@ -57,10 +57,10 @@ const CLIPS = [
       return (t) => { S.move(t, [22, 58, 0.75], [27, 60, 0.45], 3.5); S.cam.ox = 7; S.cam.oz = 4; if (t < 0.9) S.put(e, s.x + 12, s.z + 14); if (t < 0.5) e.shotCd = 99; S.at(t, 0.5, () => { e.shotCd = 0; }); };
     } },
     { id: 'ausweichen', beats: 6, q: STURM, run: (fw, S) => {
-      const e = S.find('ray'); S.clear([e]); S.guns(); const [x, z] = S.sea(70, 0.9, 260, 260), s = fw.ship, P = { x: 0, z: 0 }; S.top = 15; S.place(x, z, Math.PI / 2); fw.combat.zapCd = 1e9; e.aggro = true; S.cam.on = P; let X, Z;
-      return (t) => { S.move(t, [38, 82, 0.3], [30, 74, 0.5], 4.2); if (t < 0.02) { X = s.x; Z = s.z; S.put(e, s.x + 8, s.z - 18); } const k = S.ease((t - 1.5) / 1.6); P.x = S.mix(X + 14, s.x + 6, k); P.z = S.mix(Z + 6, s.z - 1, k);
+      const e = S.find('ray'); S.clear([e]); S.guns(); const [x, z] = S.sea(70, 0.9, 260, 260), s = fw.ship, P = { x: 0, z: 0 }; S.top = 18; S.place(x, z, Math.PI / 2); fw.combat.zapCd = 1e9; e.aggro = true; S.cam.on = P; let X, Z;
+      return (t) => { S.move(t, [38, 82, 0.3], [30, 74, 0.5], 4.2); if (t < 0.02) { X = s.x; Z = s.z; S.put(e, s.x + 8, s.z - 18); } const k = S.ease((t - 1.5) / 1.6); P.x = S.mix(X + 16, s.x + 6, k); P.z = S.mix(Z + 6, s.z - 1, k);
         S.at(t, 0.2, () => { e.shotCd = 0; }); S.at(t, 2.2, () => { e.shotCd = 0; }, 2); if (t < 0.2 || (t > 0.4 && t < 2.2) || t > 2.4) e.shotCd = 99;
-        S.steer = { throttle: 1, turn: t > 0.38 && t < 0.95 ? -0.9 : t > 2.42 && t < 2.98 ? 0.9 : 0 }; };
+        S.steer = { throttle: 1, turn: t > 0.34 && t < 1.4 ? -1 : t > 2.3 && t < 3.3 ? 1 : 0 }; };
     } },
     volley('konter', 5, STURM, 'ray', 'iron', { dz: 19, hp: 0.085, kill: true, color: '#ffd84a', a: [27, 58, 0.3], b: [22, 50, 0.6], crit: true, each: 'if(t<1.4){S.put(e,fw.ship.x+1.5,fw.ship.z+19,1.2);}' }),
     view('ende', 8, 'mahl', 'sturmrufer', 21, [24, 60, 0.4], [13, 48, 1.0]),
@@ -80,8 +80,8 @@ const CLIPS = [
   ] },
   { id: '5-chemie', title: 'Hier zählt echte Chemie', shots: [
     { id: 'krebs', beats: 4, q: SCHWEFEL, run: (fw, S) => {
-      const e = S.find('crab'); S.clear([e]); S.guns(); const [x, z] = S.sea(75); S.place(x, z, Math.PI / 2, 0.3); S.steer = { throttle: 0, turn: 0 }; fw.combat.zapCd = 1e9; e.aggro = true; S.cam.with = e; S.cam.k = 0.9;
-      return (t) => { S.move(t, [15, 25, 0.75], [20, 36, 0.4], 2.86); if (t < 0) S.put(e, fw.ship.x + 5, fw.ship.z + 22); e.dashCd = t < 1.2 ? 9 : 0; };
+      const e = S.find('crab'); S.clear([e]); S.guns(); const [x, z] = S.sea(75); S.place(x, z, Math.PI / 2, 0.3); S.steer = { throttle: 0, turn: 0 }; fw.combat.zapCd = 1e9; e.aggro = true; S.cam.with = e; S.cam.k = 0.55;
+      return (t) => { S.move(t, [15, 30, 0.7], [20, 38, 0.4], 2.86); if (t < 0) S.put(e, fw.ship.x + 5, fw.ship.z + 22); e.dashCd = t < 1.2 ? 9 : 0; };
     } },
     volley('eisen', 4, SCHWEFEL, 'crab', 'iron', { dz: 15, hp: 1, color: '#e8edf2', scale: 0.8, a: [27, 46, 0.3], b: [24, 42, 0.45], k: 0.5, each: 'e.windup=.4;', barY: 3 }),
     volley('saeure', 7, SCHWEFEL, 'crab', 'acid', { dz: 15, hp: 1, kill: true, at: [0.06, 1.46, 2.88], color: '#b8f05a', scale: 1.25, a: [27, 45, 0.45], b: [21, 37, 0.7], k: 0.5, each: 'if(e.alive)e.windup=.4;', barY: 3 }),
@@ -103,7 +103,7 @@ const CLIPS = [
     { id: 'duell', beats: 6, q: STERN, run: (fw, S) => {
       const b = S.find('boss'); S.clear([b]); S.guns(); S.quiet = false; const [x, z] = S.sea(85, 1.1); S.place(x, z, Math.PI / 2, 0.4); S.steer = { throttle: 1, turn: 0 }; S.top = 11; fw.combat.zapCd = 1e9; b.aggro = true; b.barrageCd = 99; S.showBar = b; S.barY = 16; S.cam.with = b; S.cam.k = 0.5;
       return (t) => { S.move(t, [17, 122, 1.15], [21, 106, 0.95], 4.3); if (b.alive) { S.put(b, fw.ship.x + 2, fw.ship.z + 33, Math.PI / 2); b.ship.speed = 11; } if (t < 0.05) b.hp = b.maxHp * 0.06;
-        S.at(t, 0.05, () => S.fire(b)); S.at(t, 1.45, () => { S.fire(b); void 1; }); S.at(t, 2.5, () => { S.finish(b, 0.55); S.fire(b); }); };
+        S.at(t, 0.03, () => S.fire(b)); S.at(t, 1.79, () => { S.finish(b, 0.55); S.fire(b); }); };
     } },
     view('ende', 8, 'stern', 'sternenkoloss', 23, [38, 112, 0.35], [14, 84, 1.05]),
   ], text: [
