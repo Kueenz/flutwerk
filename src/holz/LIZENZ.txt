@@ -1,0 +1,5 @@
+Almendra
+Copyright 2011-2012 Ana Sanfelippo (anasanfe@gmail.com)
+Lizenz: SIL Open Font License, Version 1.1 (https://openfontlicense.org)
+
+Texturen (*.webp) und Zeichnungen (*.svg): eigene, gerechnet mit scripts/holz/textur.py bzw. von Hand gezeichnet.

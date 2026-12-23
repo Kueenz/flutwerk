@@ -378,7 +378,7 @@ details p { font-size: 14px; color: var(--paper); }
 .me-xp i { display: block; height: 100%; background: linear-gradient(90deg, #8a6aff, #c2a8ff); }
 
 /* Geldbeutel zählt */
-.purse-i.bump { animation: pbump 0.55s ease-out; }
+.purse-i.bump { display: flex; gap: 6px; animation: pbump 0.55s ease-out; } /* «up» heisst auch die Ausbau-Karte (Raster) */
 .purse-i.bump.down b { color: #ffb4a0; }
 .purse-i.bump.up b { color: #b8ffd4; }
 .purse-i b { transition: color 0.6s; }

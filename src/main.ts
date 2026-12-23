@@ -62,6 +62,7 @@ import { rollRelic } from './game/album';
 import { activeEvents, krakenSpotFor, SLOT, fmtLeft, EventRun } from './shared/events';
 import { Account, preSync, apiBase } from './net/account';
 import { writeSave, SHIPS, UP_REQ } from './game/progress';
+import './holz/holz.css'; // zuletzt: Material über dem Grundgerüst
 
 declare global {
   interface Window { claude?: any; __fw?: any }

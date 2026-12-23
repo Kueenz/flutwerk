@@ -133,6 +133,8 @@ node scripts/to-artifact.cjs
 - `scripts/strictpow.cjs`: emuliert GPU-Verhalten (`pow` mit negativer Basis = NaN) und prüft, dass das Bild nicht schwarz wird
 - `scripts/ghost.cjs`, `scripts/boss.cjs`: Nebelfahrer, Elite-Gegner und Zwischenboss im Test
 - `scripts/menushots.cjs`: Screenshots aller Logbuch-Reiter
+- `scripts/fenster.cjs`: Screenshots von Anzeige, Seekarte, Rätsel, Meldungen und Einstellungen
+- `scripts/kontrast.cjs`: misst Textfarbe gegen Untergrund im ganzen Logbuch
 - `scripts/mptest.cjs`: drei Spieler gegen den lokalen Server – sehen, Chat, PvP-Treffer, Neulingsschutz, Kopfgeld (vorher `npm run server`)
 - `scripts/mppvp.cjs`: zwei Spieler im Seegefecht – Kopfgeld, Wrackgut bergen, Serie, «Gesucht», Rache (Server mit `FW_EVENT=goldflotte`)
 - `scripts/galleontest.ts`: Goldgaleone ohne Browser (Route, Geleitschiffe, Truhe) und die PvP-Belohnungsformeln (`npx tsx scripts/galleontest.ts`)
@@ -185,6 +187,13 @@ Das Spiel lädt nach dem Start eine einzige Datei (`public/klang.mp3`, rund 1,1 
 - `scripts/klang/hoeren.cjs <Ordner> [szene,…]` – Hörproben als WAV samt Lautheit (`tag`, `nacht`, `gefecht`, `boss`, `sammeln`, `kanonen`, `einschlaege`, `effekte`)
 
 Klangmaterial: [VCSL](https://github.com/sgossner/VCSL) (CC0) und Fluid R3 GM (MIT, © Frank Wen). Der Lizenztext liegt in `public/klang-lizenz.txt` und wird mit ausgeliefert.
+
+## Oberfläche (Holz, Messing, Pergament)
+
+- `src/holz/holz.css` legt das Material über das Grundgerüst aus `src/style.css` und `src/menu/menu.css` und wird in `main.ts` zuletzt geladen. Regel: Lesen auf Pergament, Anfassen auf Holz und Messing, Zahlen ins Holz eingelassen.
+- Karten sind Pergament (`.card`). Mit der Klasse `tafel` werden sie zur dunklen Holztafel, gesperrte Karten liegen auf altem Papier.
+- Texturen rechnet `scripts/holz/textur.py` (numpy, scipy, Pillow), die Schatten sind schon drin. Zusammen rund 80 KB. Schrift für Schilder: Almendra (OFL, siehe `src/holz/LIZENZ.txt`), Zahlen bleiben in Barlow Condensed.
+- Nach Änderungen: `node scripts/kontrast.cjs` prüft die Lesbarkeit in allen Reitern, `node scripts/fenster.cjs` macht Bilder aller Fenster und Meldungen.
 
 ## Aufbau
 

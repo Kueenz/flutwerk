@@ -556,7 +556,7 @@ export class Menu {
     if (!rows.length) { el.innerHTML = '<p class="hint-s">Noch keine Konten. Erstelle eins im Mehrspieler-Menü (Personen-Symbol).</p>'; return; }
     const esc = (t: string) => t.replace(/[&<>"']/g, '');
     el.innerHTML = `<table><thead><tr><th>#</th><th>Kapitän</th><th>Stufe</th><th>Schiff</th><th>Ruhm</th><th>Siege</th></tr></thead><tbody>
-      ${rows.map((r, i) => { const rk = RANKS[rankOf(r.ruhm)]; return `<tr class="${r.me ? 'me' : ''}"><td>${i + 1}</td><td><b>${esc(r.name)}</b> <small style="color:${rk.color}">${rk.name}</small></td><td>${r.level}</td><td>${SHIPS[r.ship as ShipKey]?.name ?? esc(r.ship)}</td><td>${fmt(r.ruhm)}</td><td>${fmt(r.kills)}</td></tr>`; }).join('')}
+      ${rows.map((r, i) => { const rk = RANKS[rankOf(r.ruhm)]; return `<tr class="${r.me ? 'me' : ''}"><td>${i + 1}</td><td><b>${esc(r.name)}</b> <small style="--rc:${rk.color}">${rk.name}</small></td><td>${r.level}</td><td>${SHIPS[r.ship as ShipKey]?.name ?? esc(r.ship)}</td><td>${fmt(r.ruhm)}</td><td>${fmt(r.kills)}</td></tr>`; }).join('')}
     </tbody></table>`;
   }
 
@@ -857,13 +857,13 @@ export class Menu {
     const st = computeStats(this.p);
     const live = (label: string, v: string) => `<div class="live"><span>${label}</span><b>${v}</b></div>`;
     return `${this.banner('waffen', 'Waffenkammer', 'Mehr Wucht, schneller laden, weiter schiessen – und die Harpune schärfen.')}
-      <div class="arm-hero card">
+      <div class="arm-hero tafel card">
         <div class="arm-art">${iconUp('cannons')}</div>
         <div class="lives">${live('Schaden pro Eisenkugel', big(34 * st.dmgMul))}${live('Breitseite (3 Kugeln)', big(34 * 3 * st.dmgMul))}${live('Nachladen', `${st.reload.toFixed(2)} s`)}${live('Reichweite', `${st.range} m`)}${live('Volltreffer', `${Math.round(st.crit * 100)} %`)}</div>
       </div>
       <h4 class="sub">Breitseite</h4>
       <div class="stack">${(['cannons', 'reload', 'range', 'powder', 'critDmg', 'tesla'] as UpKey[]).map((k) => this.upCard(k)).join('')}</div>
-      <div class="arm-hero card">
+      <div class="arm-hero tafel card">
         <div class="arm-art">${iconUp('harpoonDmg')}</div>
         <div class="lives">${live('Harpune gegen Wesen', big(120 * st.harpoonMul))}${live('gegen Schiffe', big(55 * st.harpoonMul))}${live('Haltezeit', `${st.harpoonHold.toFixed(1)} s`)}${live('Abklingzeit', `${st.harpoonCd.toFixed(1)} s`)}</div>
       </div>
@@ -880,7 +880,7 @@ export class Menu {
       <path d="M100 36 H116 M104 36 V60 Q86 66 86 84 Q86 108 108 108 Q130 108 130 84 Q130 66 112 60 V36" fill="#dff8ff22" stroke="#e8f8ff" stroke-width="2.5"/><path d="M88 80 Q108 74 128 80 Q130 106 108 106 Q86 106 88 80 Z" fill="url(#lb2)"/>
       <rect x="150" y="40" width="22" height="68" rx="8" fill="#dff8ff22" stroke="#e8f8ff" stroke-width="2.5"/><rect x="152" y="70" width="18" height="36" rx="6" fill="url(#lb3)"/><rect x="180" y="50" width="18" height="58" rx="7" fill="#dff8ff22" stroke="#e8f8ff" stroke-width="2.5"/><rect x="182" y="84" width="14" height="22" rx="5" fill="url(#lb1)"/>
       <circle cx="104" cy="54" r="3" fill="#ffd27a" class="bub"/><circle cx="48" cy="70" r="2.5" fill="#9fffb0" class="bub b2"/><circle cx="160" cy="62" r="2.5" fill="#bfe8ff" class="bub b3"/></svg>`;
-    return `<div class="lab-head card">${flasks}<div><h3>Prof. Qs Labor</h3><p>Aus Rohstoffen wird Munition. Jede Kugel hat ihre Chemie – wer will, liest nach, warum sie wirkt.</p>
+    return `<div class="lab-head tafel card">${flasks}<div><h3>Prof. Qs Labor</h3><p>Aus Rohstoffen wird Munition. Jede Kugel hat ihre Chemie – wer will, liest nach, warum sie wirkt.</p>
       <p class="hint-s">Pro Herstellung entstehen ${craftBatch(p, 'fire')} Kugeln${p.crew.includes('lina') ? ' (Dr. Kolben hilft mit)' : ''}${p.crew.includes('selma') ? ' – Selma zaubert eine dazu' : ''}.</p></div></div>
       <div class="grid ammo-grid">${AMMO_ORDER.map((k) => {
         const d = AMMO_DEFS[k], done = p.research[k];
@@ -950,7 +950,7 @@ export class Menu {
       <div class="grid crew-grid">${hired.map((c) => this.mateCard(c, true)).join('')}
         ${Array.from({ length: Math.max(0, slots - hired.length) }, () => `<div class="mate card empty"><div class="empty-port">+</div><div><h4>Freie Koje</h4><p>Heuere in der Kneipe jemanden an.</p></div></div>`).join('')}
       </div>
-      <div class="tavern card">
+      <div class="tavern tafel card">
         <div class="tav-sign"><svg viewBox="0 0 64 64"><path d="M14 10 H50 M18 10 V20 M46 10 V20" stroke="#d6b26a" stroke-width="3"/><rect x="10" y="20" width="44" height="30" rx="5" fill="#5a3a24" stroke="#d6b26a" stroke-width="2.5"/><path d="M32 26 V42 M24 30 H40 M22 38 Q32 48 42 38" stroke="#e8c878" stroke-width="2.5" fill="none" stroke-linecap="round"/></svg></div>
         <div><h3>Hafenkneipe «Zum rostigen Anker»</h3><p>Wer hier sitzt, sucht eine Koje. Jede Person bringt einen eigenen Bonus mit – je seltener, desto stärker.</p></div>
       </div>
@@ -967,7 +967,7 @@ export class Menu {
       const def = GUILDS.find((x) => x.id === p.guild);
       const perk = def ? def.bonus : '+3 % Gold';
       const gqTarget = 25;
-      return `<section class="ghome card" style="--gc:${g.color};--gc2:${g.color2}">
+      return `<section class="ghome tafel card" style="--gc:${g.color};--gc2:${g.color2}">
           <div class="ghome-crest">${crest(g.color, g.color2, g.symbol)}</div>
           <div><span class="kicker">Deine Gilde</span><h3>${g.name} <span class="gtag">[${g.tag}]</span></h3>
             <p>${def ? def.desc : 'Frisch gegründet – die ersten Kapitäne werden bald anklopfen.'}</p>
@@ -1086,7 +1086,7 @@ export class Menu {
           <dl><dt>PvP</dt><dd>${z.pvp}</dd><dt>Gegner</dt><dd>${z.foes}</dd><dt>Chemie</dt><dd>${z.chem}</dd>${WORLD_ZONES[world as 'bucht']?.outposts.length ? `<dt>Sicher</dt><dd>${z.id === 'anker' ? 'Ganzer Hafen' : `Ankerplatz + ${WORLD_ZONES[world as 'bucht'].outposts.length} Aussenposten`}</dd>` : ''}</dl>
           <div class="zone-act">${act}</div></div>`;
       }).join('')}</div>
-      <button class="evlink card" data-act="gotab" data-k="events" style="--ec:${(cur ?? nx).def.color}">
+      <button class="evlink tafel card" data-act="gotab" data-k="events" style="--ec:${(cur ?? nx).def.color}">
         <span class="ev-ic">${iconEvent((cur ?? nx).def.id, (cur ?? nx).def.color)}</span>
         <span><span class="kicker">${cur ? `Jetzt · noch ${fmtLeft(cur.end - now)}` : `Nächstes Event in ${fmtLeft(nx.start - now)}`}</span><b>${(cur ?? nx).def.name}</b><small>${(cur ?? nx).def.short}</small></span>
         <span class="btn-ghost">Kalender</span>
@@ -1159,7 +1159,7 @@ export class Menu {
     const kd = P.deaths ? (P.kills / P.deaths).toFixed(2) : P.kills ? '∞' : '–';
     return `${this.banner('ruhm', 'Ruhm & Kopfgeld', 'Seegefechte gegen andere Kapitäne. Ruhm sinkt nie – jeder Rang bringt ein eigenes Segel.',
       `<div class="vban-chips"><span class="badge ${b.online ? 'on' : ''}">${b.online ? `Online · Raum ${b.room}` : 'Nur im Mehrspieler'}</span><span class="badge">PvP ab Stufe 3, nicht im Hafen</span></div>`)}
-      <section class="card rh-hero" style="--rc:${rk.color}">
+      <section class="card rh-hero tafel" style="--rc:${rk.color}">
         <div class="rh-emb">${iconRank(ri, rk.color)}</div>
         <div class="rh-main"><span class="kicker">Dein Rang</span><h3>${rk.name}</h3>
           <div class="need-bar"><span><i style="width:${pct}%"></i></span><b>${fmt(P.ruhm)} Ruhm</b></div>
@@ -1177,7 +1177,7 @@ export class Menu {
       ${this.d.topList ? `${this.head('Bestenliste aller Kapitäne', 'Alle Konten auf diesem Server – nach Stufe, dann Ruhm.')}<div class="card rh-board rh-top" data-top><p class="hint-s">Lade Bestenliste …</p></div>` : ''}
       ${b.online && b.rows.length ? `${this.head('Rangliste dieser Fahrt', `Raum ${b.room}. Im Spiel jederzeit mit P.`)}
       <div class="card rh-board"><table><thead><tr><th>Kapitän</th><th>Stufe</th><th>Versenkt</th><th>Gesunken</th><th>Serie</th><th>Kopfgeld</th></tr></thead><tbody>
-        ${b.rows.map((r) => `<tr class="${r.mine ? 'me' : ''} ${r.head ? 'wanted' : ''}"><td><b>${r.name.replace(/[&<>"']/g, '')}</b> <small style="color:${RANKS[r.rank]?.color}">${RANKS[r.rank]?.name ?? ''}</small></td><td>${r.level}</td><td>${r.kills}</td><td>${r.deaths}</td><td>${r.streak || '–'}</td><td>${r.head ? `${fmt(r.head)} G` : '–'}</td></tr>`).join('')}
+        ${b.rows.map((r) => `<tr class="${r.mine ? 'me' : ''} ${r.head ? 'wanted' : ''}"><td><b>${r.name.replace(/[&<>"']/g, '')}</b> <small style="--rc:${RANKS[r.rank]?.color}">${RANKS[r.rank]?.name ?? ''}</small></td><td>${r.level}</td><td>${r.kills}</td><td>${r.deaths}</td><td>${r.streak || '–'}</td><td>${r.head ? `${fmt(r.head)} G` : '–'}</td></tr>`).join('')}
       </tbody></table></div>` : ''}
       <div class="rh-cols">
         <section class="card rh-rules"><h4>So läuft ein Seegefecht</h4><ul>
@@ -1206,21 +1206,21 @@ export class Menu {
     const nextKr = up.find((r) => r.def.id === 'kalmar' && r.start > now);
     return `${this.banner('events', 'Events & Weltbosse', 'Alle zwei Stunden beginnt ein Event und läuft eine Stunde – für alle Spieler gleichzeitig. Am Wochenende ist Flutfest.',
       `<div class="vban-chips"><span class="badge">Tiefenkalmar täglich ${this.localHour(18)} und ${this.localHour(20)}</span><span class="badge">Zeiten in deiner Ortszeit</span></div>`)}
-      <div class="ev-now">${act.length ? act.map((r) => `<article class="evnow card" style="--ec:${r.def.color}">
+      <div class="ev-now">${act.length ? act.map((r) => `<article class="evnow tafel card" style="--ec:${r.def.color}">
           <div class="ev-big">${iconEvent(r.def.id, r.def.color)}</div>
           <div class="ev-body"><span class="kicker"><i class="ev-live"></i>Läuft · noch ${fmtLeft(r.end - now)}</span><h3>${r.def.name}</h3><p>${r.def.desc}</p>
             <div class="ev-mods">${mods(r.def.mods)}</div>
             <details><summary>Die Wissenschaft dahinter</summary><p>${r.def.science}</p></details>
             ${r.def.id === 'kalmar' ? `<div class="ev-act">${cell ? `<span class="badge event big">Gesichtet in Feld ${cell}</span>` : ''}${this.d.goKraken && cell ? '<button class="btn-brass" data-act="gokraken">Kurs auf den Kalmar</button>' : ''}</div>` : ''}
           </div></article>`).join('')
-        : `<article class="evnow card idle"><div class="ev-big">${iconEvent(up[0].def.id, up[0].def.color)}</div><div class="ev-body"><span class="kicker">Gerade ruhig</span><h3>Nächstes: ${up[0].def.name}</h3><p>Beginnt in ${fmtLeft(up[0].start - now)} (${time(up[0].start)} Uhr). ${up[0].def.desc}</p></div></article>`}</div>
+        : `<article class="evnow tafel card idle"><div class="ev-big">${iconEvent(up[0].def.id, up[0].def.color)}</div><div class="ev-body"><span class="kicker">Gerade ruhig</span><h3>Nächstes: ${up[0].def.name}</h3><p>Beginnt in ${fmtLeft(up[0].start - now)} (${time(up[0].start)} Uhr). ${up[0].def.desc}</p></div></article>`}</div>
       <div class="ev-cols">
         <section class="card ev-cal"><h4>Kalender</h4><ol>${up.map((r) => {
           const on = r.start <= now && now < r.end;
           return `<li class="${on ? 'on' : ''} ${r.def.id === 'kalmar' ? 'boss' : ''}" style="--ec:${r.def.color}"><span class="ev-t"><small>${day(r.start)}</small><b>${time(r.start)}</b></span><span class="ev-i">${iconEvent(r.def.id, r.def.color)}</span><span class="ev-n"><b>${r.def.name}</b><small>${r.def.short}</small></span>${on ? '<i class="ev-live"></i>' : ''}</li>`;
         }).join('')}</ol></section>
         <div class="ev-side">
-          <section class="card ev-boss">
+          <section class="card ev-boss tafel">
             <div class="ev-boss-art">${monster('kraken', false)}</div>
             <div><span class="kicker">Weltboss</span><h4>Tiefenkalmar</h4>
               <p>Taucht jeden Tag um ${this.localHour(18)} und ${this.localHour(20)} Uhr in jedem Seegebiet auf – im tiefen Wasser der äusseren Ringe. 22 000 Lebenspunkte, Tintenspucke und Armschläge. Bringt Kalmartinte: 5 Fässer bauen den <b>Kalmarjäger</b>, 3 holen <b>Ada Kalmarbann</b> in die Kneipe.</p>
