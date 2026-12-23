@@ -30,7 +30,7 @@ import { rng } from '../noise';
 export interface CombatEvents {
   number: (x: number, y: number, z: number, text: string, kind: 'dmg' | 'hurt' | 'gold' | 'xp' | 'heal' | 'info' | 'crit') => void;
   shake: (amount: number) => void;
-  sound: (name: 'cannon' | 'splash' | 'hit' | 'harpoon' | 'bite' | 'spit' | 'kill' | 'level' | 'repair' | 'sink' | 'crit' | 'ghost' | 'elite' | 'horn' | 'thunder' | 'zap' | 'flame' | 'shield' | 'boom' | 'loot', vol?: number) => void;
+  sound: (name: 'cannon' | 'splash' | 'hit' | 'harpoon' | 'bite' | 'spit' | 'kill' | 'level' | 'repair' | 'sink' | 'crit' | 'ghost' | 'elite' | 'horn' | 'thunder' | 'zap' | 'flame' | 'shield' | 'boom' | 'loot' | 'thud', vol?: number) => void;
   toast: (text: string) => void;
   died: () => void;
   respawned: () => void;
@@ -628,7 +628,7 @@ export class Combat {
       this.onEvent?.('crit');
       this.prog.stats.crits = (this.prog.stats.crits ?? 0) + 1;
     } else this.ev.number(x, e.aimY + 2.5, z, `-${big(dmg)}`, 'dmg');
-    this.ev.sound('hit', 0.7);
+    this.ev.sound(e.isCreature ? 'thud' : 'hit', 0.7);
   }
 
   /** Mehrspieler: Gegner kommen vom Server – lokale Gegner beiseitelegen bzw. zurückholen */
@@ -736,7 +736,7 @@ export class Combat {
         this.damage(u, dmg, 'harpoon', s.owner, i.x, u.aimY, i.z);
         if (s.owner === this.player) this.onEvent?.('harpoon');
         this.ichor(u, i.x, 1, i.z, 14);
-        this.ev.sound('hit');
+        this.ev.sound(u.isCreature ? 'thud' : 'hit');
       } else this.splash(i.x, i.z, 0.6);
       return;
     }
@@ -751,7 +751,7 @@ export class Combat {
       if (u.isCreature) this.ichor(u, i.x, u.aimY + 0.5, i.z, 12);
       else this.splinters(i.x, u.aimY + 0.6, i.z);
       this.burst(i.x, u.aimY + 0.8, i.z, u === this.player ? 1.1 : 0.9);
-      this.ev.sound('hit', u === this.player ? 1 : 0.7 * this.volumeAt(i.x, i.z) + 0.3);
+      this.ev.sound(u.isCreature ? 'thud' : 'hit', u === this.player ? 1 : 0.7 * this.volumeAt(i.x, i.z) + 0.3);
     } else {
       this.splash(i.x, i.z, s.kind === 'spit' ? 0.7 : 1);
       this.ev.sound('splash', this.volumeAt(i.x, i.z) * 0.8);

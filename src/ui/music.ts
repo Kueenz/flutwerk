@@ -1,5 +1,5 @@
 // Bordkapelle: spielt eigene Piratenlieder (melodien.ts) mit Gitarre, Harfe, Konzertina, Flöte und Geige.
-// Damit das stundenlang angenehm bleibt: Melodie nur rund die Hälfte der Zeit, dazwischen Luft und Meer,
+// Damit das stundenlang angenehm bleibt: Melodie nur rund ein Drittel der Zeit, sonst Gitarre, Harfe, Luft und Meer,
 // jedes Lied erst wieder, wenn alle dran waren, jedes Mal andere Instrumente und andere Tonlage.
 // Kleine Gefechte legen nur Trommeln und Celli darunter; eigene Kampfmusik gibt es nur bei Bossen.
 import { type Klang, type Instrument } from './klang';
@@ -8,7 +8,7 @@ import { STUECKE, takte, akkord, dreiklang, grundton, type Akkord, type Note, ty
 type Begleitung = 'keine' | 'tropfen' | 'zupf' | 'schlag' | 'harfe';
 interface Takt {
   ch: Akkord; bpm: number; ton: number; dur: boolean; mel?: Note[]; lead?: Instrument; okt?: number; v?: number; zweite?: Instrument;
-  begl: Begleitung; muster: number; pad: number; bass: number; trommel: number; kampf?: boolean; fuell?: boolean; ende?: boolean;
+  begl: Begleitung; muster: number; pad: number; bass: number; trommel: number; perlen?: boolean; kampf?: boolean; fuell?: boolean; ende?: boolean;
 }
 const ZUPF = [[0, 1, 2, 3, 2, 1], [0, 2, 3, 1, 3, 2], [0, -1, 2, 3, -1, 2], [0, 1, 3, 2, 3, 1]];
 // Rahmentrommel im 6/8: klare Schläge und viele leise Geisterschläge
@@ -52,7 +52,7 @@ export class Music {
   update(kampf: number, night: number, t = this.ctx.currentTime) {
     this.night = night; this.stufe = kampf;
     const ziel = Math.min(1, kampf); this.kampf += (ziel - this.kampf) * (ziel > this.kampf ? 0.12 : 0.03); // rasch da, langsam weg
-    this.schlag.gain.setTargetAtTime(this.takt?.kampf ? 1 : this.kampf * 0.8, t, 0.4);
+    this.schlag.gain.setTargetAtTime(this.takt?.kampf ? 1 : this.kampf * 0.62, t, 0.4);
   }
 
   /** Musik kurz zurücknehmen, damit ein Knall Platz hat */
@@ -89,24 +89,25 @@ export class Music {
     const alle = [...A, ...B].flat().map((n) => n.m), hoch = Math.max(...alle), tief = Math.min(...alle);
     const tr = this.aus([-3, -2, 0, 0, 2, 3].filter((k) => hoch + k <= 82 && tief + k >= 59).concat(hoch > 82 ? [-2] : []));
     const um = (c: Akkord): Akkord => ({ pc: (c.pc + tr + 12) % 12, moll: c.moll }), mel = (T: Note[][], i: number) => T[i].map((n) => ({ ...n, m: n.m + tr }));
-    const grund = { bpm: s.bpm * (nacht ? 0.93 : 1), ton: (grundton(s.ton) + tr + 12) % 12, dur: !!s.dur };
-    const leads: Instrument[] = nacht ? ['harfe', 'floete', 'konz'] : s.art === 'munter' ? ['konz', 'geige', 'floete'] : ['floete', 'geige', 'harfe', 'konz'];
-    const l1 = this.aus(leads), l2 = this.aus(leads.filter((l) => l !== l1)), z: Instrument = l1 === 'konz' || l2 === 'konz' ? 'streich' : 'konz';
+    const grund = { bpm: s.bpm * (nacht ? 0.88 : 0.94), ton: (grundton(s.ton) + tr + 12) % 12, dur: !!s.dur };
+    const leads: Instrument[] = nacht ? ['harfe', 'harfe', 'floete'] : s.art === 'munter' ? ['konz', 'floete', 'harfe'] : ['harfe', 'harfe', 'floete', 'floete', 'geige', 'konz'];
+    const l1 = this.aus(leads), l2 = this.aus(leads.filter((l) => l !== l1));
     const b1 = this.aus<Begleitung>(l1 === 'harfe' ? ['zupf'] : nacht ? ['harfe', 'zupf'] : ['zupf', 'zupf', 'harfe']), mu = Math.floor(this.rnd() * ZUPF.length), mu2 = (mu + 1 + Math.floor(this.rnd() * 3)) % ZUPF.length;
     const T = (ch: Akkord, x: Partial<Takt>): Takt => ({ ...grund, ch: um(ch), begl: b1, muster: mu, pad: 0, bass: 0, trommel: 0, ...x });
     // Vorspiel
     for (let i = 0; i < 4; i++) this.plan.push(T(aC[[0, 1, 0, 7][i]], { bass: i > 1 ? 0.7 : 0 }));
-    // Lied in wechselndem Aufbau, damit es nie gleich abläuft
-    const bau = this.aus(['AAB', 'ABA', 'AABA', 'ABB', nacht ? 'AB' : 'AABB']); let nA = 0, nB = 0;
+    // Lied in wechselndem Aufbau, damit es nie gleich abläuft. Strich = Zwischenspiel ohne Melodie: Gitarre oder Harfe allein
+    const bau = this.aus(nacht ? ['A-B-', 'A-A-', 'A--B'] : ['A-B-A', 'A-BA-', 'AB-A-', 'A-A-B', 'A--B-']), b2: Begleitung = b1 === 'zupf' ? 'harfe' : 'zupf'; let nA = 0, nB = 0;
     [...bau].forEach((teil, k) => {
-      const a = teil === 'A', n = a ? nA++ : nB++, letzter = k === bau.length - 1, voll = n > 0 || (letzter && !nacht);
-      for (let i = 0; i < 8; i++) this.plan.push(T((a ? aC : bC)[i], { mel: mel(a ? A : B, i), lead: a ? (n ? l2 : l1) : n ? l1 : l2, muster: a ? mu : mu2, begl: voll && s.art === 'munter' ? 'schlag' : b1,
-        pad: voll ? 0.9 : k ? 0.55 : 0.3, bass: 1, trommel: nacht ? 0 : s.art === 'munter' ? (k ? 0.8 : 0.45) : voll ? 0.45 : 0, zweite: voll ? z : undefined }));
+      if (teil === '-') { for (let i = 0; i < 8; i++) this.plan.push(T(aC[i], { begl: b2, muster: mu2, pad: 0.35, bass: i % 2 ? 0 : 0.8, perlen: b2 === 'zupf' })); return; }
+      const a = teil === 'A', n = a ? nA++ : nB++, voll = k === bau.length - 1 && !nacht;
+      for (let i = 0; i < 8; i++) this.plan.push(T((a ? aC : bC)[i], { mel: mel(a ? A : B, i), lead: (a ? n > 0 : !n) ? l2 : l1, muster: a ? mu : mu2,
+        pad: voll ? 0.65 : 0.4, bass: 0.9, trommel: s.art === 'munter' && voll ? 0.4 : 0, zweite: voll ? 'streich' : undefined }));
     });
     // Nachspiel und Luft: Akkorde verklingen, einzelne Harfentöne, dann hört man das Meer
     for (let i = 0; i < 4; i++) this.plan.push(T(aC[[0, 1, 0, 7][i]], { bass: i < 2 ? 0.6 : 0, pad: 0.4 - i * 0.1, begl: i < 3 ? b1 : 'tropfen', muster: 2 }));
-    const luft = 4 + Math.floor(this.rnd() * 4) + (this.nLied++ % 3 === 2 ? 3 : 0); // 8 bis 20 Sekunden
-    for (let i = 0; i < luft; i++) this.plan.push(T(aC[[0, 0, 1, 1, 0, 0, 3, 7][i % 8]], { begl: this.rnd() < 0.55 ? 'tropfen' : 'keine', pad: i % 4 < 2 ? 0.34 : 0 }));
+    const luft = 10 + Math.floor(this.rnd() * 8) + (this.nLied++ % 3 === 2 ? 6 : 0); // rund 25 bis 55 Sekunden
+    for (let i = 0; i < luft; i++) this.plan.push(T(aC[[0, 0, 1, 1, 0, 0, 3, 7][i % 8]], { begl: this.rnd() < 0.35 ? 'tropfen' : 'keine', pad: i % 8 < 2 ? 0.3 : 0 }));
   }
 
   private kampfplan(s: Stueck, A: Note[][], B: Note[][], aC: Akkord[], bC: Akkord[]) {
@@ -141,7 +142,7 @@ export class Music {
         if (this.kampf > 0.4 && !boss) while (this.plan.length > 1 && this.plan[0].pad === 0 && !this.plan[0].mel && this.plan[0].begl === 'keine') this.plan.shift();
         this.takt = this.plan.shift()!;
       }
-      const T = this.takt!, e = 60 / (T.bpm * (T.kampf ? 1 : 1 + this.kampf * 0.07)) / 3, i = this.achtel;
+      const T = this.takt!, e = 60 / (T.bpm * (T.kampf ? 1 : 1 + this.kampf * 0.05)) / 3, i = this.achtel;
       const wiege = T.kampf ? [0, 0.03, 0][i % 3] : [0, 0.07, 0.02][i % 3]; // leichtes Schaukeln statt Metronom
       this.schritt(T, i, this.next + wiege * e, e); this.next += e; this.achtel++;
     }
@@ -164,19 +165,19 @@ export class Music {
     if (T.bass && i === 3 && !T.ende) n('bass', T.kampf || this.rnd() < 0.4 ? bei(tri[2], 36) - (bei(tri[2], 36) > 45 ? 12 : 0) : bas, 'bass', t, e * 2.6, h(T.bass * (T.kampf ? 0.42 : 0.28)), 0.2);
     // Begleitung
     const st = [bei(tri[0], T.begl === 'harfe' ? 50 : 45), 0, 0, 0]; for (let q = 1; q < 4; q++) { let m = st[q - 1] + (q === 1 ? 5 : 2); while (!tri.includes(m % 12)) m++; st[q] = m; } // Grundton, dann weite Lage
-    if (T.begl === 'zupf') { const p = ZUPF[T.muster][i]; if (p >= 0) n('gitarre', st[p], 'gitarre', t + this.rnd() * 0.012, e * (i === 0 ? 5 : 3), h(i === 0 ? 0.42 : i === 3 ? 0.34 : 0.26), 0.35); }
+    if (T.begl === 'zupf') { const p = ZUPF[T.muster][i]; if (p >= 0) n('gitarre', st[p], 'gitarre', t + this.rnd() * 0.012, e * (i === 0 ? 5 : 3), h(i === 0 ? 0.46 : i === 3 ? 0.36 : 0.28), 0.35); }
     if (T.begl === 'harfe') { const p = ZUPF[T.muster][i]; if (p >= 0) n('harfe', st[p], 'harfe', t + this.rnd() * 0.012, 2.4, h(i === 0 ? 0.42 : 0.28) * (T.kampf ? 1.7 : 1), 0.5); }
     if (T.begl === 'schlag') { if (i === 0) n('gitarre', st[0], 'gitarre', t, e * 3, h(0.42), 0.25); if (i === 2 || i === 3 || i === 5) st.slice(1).forEach((m, q) => n('gitarre', m, 'gitarre', t + (i === 5 ? 2 - q : q) * 0.014, e * 1.4, h(i === 3 ? 0.3 : 0.18), 0.12)); }
-    if (T.begl === 'tropfen' && (i === 0 || i === 3) && this.rnd() < (i ? 0.45 : 0.8)) { const L = this.leiter(); n('harfe', L[Math.floor(this.rnd() * Math.min(8, L.length))] - (this.night > 0.6 ? 12 : 0), 'harfe', t + this.rnd() * 0.05, 2.6, h(0.32), 0.7); }
+    if ((T.begl === 'tropfen' || T.perlen) && (i === 0 || i === 3) && this.rnd() < (T.perlen ? 0.3 : i ? 0.35 : 0.8)) { const L = this.leiter(); n('harfe', L[Math.floor(this.rnd() * Math.min(8, L.length))] - (this.night > 0.6 ? 12 : 0), 'harfe', t + this.rnd() * 0.05, 2.6, h(0.32), 0.7); }
     // Melodie mit Atem, kleinen Verzierungen und zweiter Stimme
     for (const q of T.mel ?? []) if (q.at === i) {
-      const l = T.lead!, m = q.m + (T.okt ?? 0), v = (LEAD_V[l] ?? 0.5) * (T.kampf ? 1.25 : 1) * (T.v ?? 1) * (i === 0 ? 1.05 : i === 3 ? 0.98 : 0.86), d = l === 'harfe' ? Math.max(2, q.len * e) : q.len * e * (q.len === 1 ? 0.88 : 0.96);
+      const l = T.lead!, m = q.m + (T.okt ?? 0), v = (LEAD_V[l] ?? 0.5) * (T.kampf ? 1.25 : 0.72) * (T.v ?? 1) * (i === 0 ? 1.05 : i === 3 ? 0.98 : 0.86), d = l === 'harfe' ? Math.max(2, q.len * e) : q.len * e * (q.len === 1 ? 0.88 : 0.96);
       let vor = 0; // Vorschlag: kurze Note darüber, wie bei Fiddle und Konzertina üblich
-      if (q.len >= 3 && l !== 'harfe' && l !== 'horn' && !T.ende && this.rnd() < 0.22) { const L = this.leiter(), o = L.find((x) => x > q.m) ?? q.m + 2; if (o - q.m <= 4) { vor = 0.055; n(l, o, 'lead', t, 0.05, v * 0.55, 0.03); } }
+      if (q.len >= 3 && l !== 'harfe' && l !== 'horn' && !T.ende && this.rnd() < (T.kampf ? 0.22 : 0.1)) { const L = this.leiter(), o = L.find((x) => x > q.m) ?? q.m + 2; if (o - q.m <= 4) { vor = 0.055; n(l, o, 'lead', t, 0.05, v * 0.55, 0.03); } }
       n(l, m, 'lead', t + vor + this.rnd() * 0.01, T.ende ? e * 8 : d, h(v), l === 'harfe' ? 0.6 : T.ende ? 1.2 : 0.14);
       if (T.kampf && l === 'geige') n('horn', m - 12, 'zwei', t, d, h(0.5), 0.15);
       else if (T.kampf && l === 'horn') n('geige', q.m, 'zwei', t, d, h(0.4), 0.15);
-      else if (T.zweite && q.len >= 2) { let u = m - 3; while (!tri.includes(((u % 12) + 12) % 12)) u--; n(T.zweite, u, 'zwei', t + 0.01, d, h(T.zweite === 'streich' ? 0.4 : 0.26), 0.2); }
+      else if (T.zweite && q.len >= 2) { let u = m - 3; while (!tri.includes(((u % 12) + 12) % 12)) u--; n(T.zweite, u, 'zwei', t + 0.01, d, h(T.kampf ? 0.4 : 0.26), 0.2); }
     }
     // leises Schlagwerk im Lied
     if (T.trommel && !T.kampf) {

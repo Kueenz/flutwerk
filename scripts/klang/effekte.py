@@ -23,28 +23,35 @@ def effekte(V):
         add(y, roll, .1, .85)
         F[f'kanone{k + 1}'] = (hall(peak(y, 62, -4), 1.5, 1900, .3), .97, .6)
 
-    # --- Einschlag ins Holz: Schlag, brechende Planken, Splitterregen
-    for k, (b, sp) in enumerate([(1., 1.), (.88, 1.3), (1.13, .8), (.8, 1.1)]):
-        y = np.zeros(n_(1.3))
-        add(y, bp(noise(.1), 600, 5200) * env(n_(.1), 0, .011), 0, 3.)
-        add(y, modes(.6, [(f * b, a, d) for f, a, d in [(141, 1., .07), (233, .9, .06), (367, .8, .05), (521, .7, .036), (806, .55, .026), (1210, .4, .017), (1890, .25, .01)]]), .001, .75)
-        add(y, sat(sweep(.5, 190 * b, 62, .035), 1.8) * env(n_(.5), .002, .065), .001, 1.05)
-        add(y, hp(rate(fd if k % 2 else fd2, 1.05 * b), 90) * env(n_(20.), 0, .12)[:int(len(fd if k % 2 else fd2) / (1.05 * b))], .001, .45)
-        add(y, sweep_lp(noise(.5), 3200, 260, .07) * env(n_(.5), .002, .085), .003, 1.9)
-        add(y, crackle(1.1, 190 * sp, 700, 4600, .16), .015, 1.5)
-        add(y, modes(.2, [(610 * b, .8, .03), (940 * b, .5, .02)]), .075 + k * .02, .55); add(y, modes(.2, [(480 * b, .8, .035), (1130 * b, .4, .02)]), .15 + k * .025, .42)
-        F[f'treffer{k + 1}'] = (hall(hp(sat(y, 1.3), 55), .8, 2200, .22), .93, .35)
-
-    # --- Kugel ins Wasser: Klatschen, dumpfes Wuchten, Fontäne steigt und regnet zurück
-    for k, (b, len_) in enumerate([(1., 1.9), (.84, 2.1), (1.18, 1.7)]):
-        y = np.zeros(n_(len_))
-        add(y, sweep_lp(noise(.2), 5200, 700, .03) * env(n_(.2), .001, .026), 0, 1.7)
-        t = t_(.55); add(y, np.sin(2 * np.pi * np.cumsum(b * (52 + 95 * np.exp(-t / .03) + 70 * np.minimum(1, t / .3))) / SR) * env(len(t), .004, .085), .004, .95)
-        add(y, bp(noise(1.2), 260 * b, 1500 * b) * env(n_(1.2), .06, .2), .012, 2.2)
-        add(y, bp(noise(1.5), 1300 * b, 5200) * env(n_(1.5), .15, .27), .04, .75)
-        add(y, drops(len_, 110, 380, 1900, .25, len_ - .2), 0, .2)
-        add(y, bp(noise(.7), 700, 3600) * env(n_(.7), .09, .14), .62 * len_ / 1.9, .5)                    # Zurückfallen
-        F[f'platsch{k + 1}'] = (hall(sat(y, 1.1), .7, 2600, .14), .85, .3)
+    # Drei Einschläge, die man auch leise sofort auseinanderhält: Holz ist hart und hell und zerfällt in einzelne Brüche,
+    # Wasser rauscht weich auf und regnet zurück, Seewesen geben nur einen dumpfen, nassen Stoss. Tiefbass bleibt den Kanonen.
+    for k, b in enumerate((1., .88, 1.13, .8)):                                                            # Holz: Schlag, brechende Planken, fallende Splitter
+        y = np.zeros(n_(1.35))
+        add(y, bp(noise(.1), 900, 6000) * env(n_(.1), 0, .009), 0, 3.4)
+        add(y, modes(.6, [(f * b, a, d) for f, a, d in [(196, .7, .06), (318, 1., .06), (467, .95, .05), (702, .8, .04), (1060, .6, .03), (1630, .42, .02), (2380, .25, .012)]]), .001, .95)
+        add(y, sat(sweep(.3, 210 * b, 95, .03), 1.8) * env(n_(.3), .002, .045), .001, .6)
+        add(y, crackle(.5, 260, 900, 5200, .09), .012, 1.5)
+        at = .055
+        for i in range(5):                                                                                # Planken brechen nacheinander
+            f = rng.uniform(430, 1150) * b; v = 1.15 * .76 ** i
+            add(y, bp(noise(.05), 1000, 5500) * env(n_(.05), 0, .0045), at, 2.2 * v); add(y, modes(.25, [(f, 1., .032), (f * 1.62, .6, .02), (f * 2.7, .3, .011)]), at, .62 * v)
+            at += rng.uniform(.035, .085)
+        for i in range(11):                                                                               # Splitter fallen auf Deck
+            f = rng.uniform(900, 2300); c = rng.uniform(.34, 1.05); add(y, modes(.1, [(f, 1., .013), (f * 1.9, .4, .007)]), c, .3 * (1.2 - c) * rng.uniform(.5, 1.2))
+        F[f'treffer{k + 1}'] = (hall(hp(sat(y, 1.25), 95), .6, 3200, .13), .93, .35)
+    for k, (b, len_) in enumerate([(1., 1.9), (.86, 2.1), (1.16, 1.75)]):                                   # Wasser: kurzes Plumpsen, Fontäne rauscht auf, Regen zurück
+        y = np.zeros(n_(len_)); t = t_(.3)
+        add(y, bp(noise(.2), 450, 2600) * env(n_(.2), .004, .03), 0, 1.)
+        add(y, np.sin(2 * np.pi * np.cumsum(b * (150 + 190 * np.minimum(1, t / .16) ** 2)) / SR) * env(len(t), .012, .05), .015, .5)
+        add(y, bp(noise(1.4), 800 * b, 4600) * env(n_(1.4), .13, .24), .02, 2.1)
+        add(y, bp(noise(1.5), 1900 * b, 6800) * env(n_(1.5), .24, .3), .24, 1.05)
+        add(y, drops(len_, 150, 700, 2600, .4, len_ - .15), 0, .3)
+        F[f'platsch{k + 1}'] = (hall(hp(y, 170), .6, 4200, .12), .7, .4)
+    for k, b in enumerate((1., .86, 1.12)):                                                                 # Seewesen: dumpf und nass
+        y = np.zeros(n_(.7))
+        add(y, sat(sweep(.4, 185 * b, 78, .04), 1.8) * env(n_(.4), .003, .07), 0, 1.); add(y, bp(noise(.3), 180, 900) * env(n_(.3), .002, .035), 0, 2.4)
+        t = t_(.3); add(y, bp(noise(.3), 420 * b, 1500) * (.6 + .4 * np.sin(2 * np.pi * 38 * t)) * env(len(t), .03, .06), .035, 1.1)
+        F[f'koerper{k + 1}'] = (hall(lp(hp(sat(y, 1.2), 70), 2300), .5, 1400, .12), .85, .2)
 
     # --- Explosion (Bomben, Bosse, sinkende Gegner)
     for k, b in enumerate((1., .86)):

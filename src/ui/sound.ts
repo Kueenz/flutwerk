@@ -4,6 +4,8 @@ import { Klang, hallraum, holen, type Abspiel } from './klang';
 import { Music } from './music';
 
 const GRUND = 0.62;
+/** Effekte gegenüber Musik und Meer; der Hallanteil geht mit */
+const EFFEKTE = 0.66;
 
 export class Sound {
   private music: Music | null = null;
@@ -13,7 +15,7 @@ export class Sound {
   private ctx: BaseAudioContext | null = null;
   private master!: GainNode;
   private fx!: GainNode;
-  private hall!: GainNode;
+  private hall!: GainNode; private echo!: GainNode; // echo: Hallanteil der Effekte
   private sea!: GainNode;
   private wind!: GainNode;
   muted = false;
@@ -30,15 +32,15 @@ export class Sound {
     const grenze = ctx.createDynamicsCompressor();
     grenze.threshold.value = -9; grenze.knee.value = 7; grenze.ratio.value = 14; grenze.attack.value = 0.002; grenze.release.value = 0.16;
     this.master = g(this.muted ? 0 : GRUND, grenze); grenze.connect(g(0.62, ctx.destination)); // 0,62 gleicht die Aufholverstärkung des Begrenzers aus
-    this.fx = g(1, this.master);
+    this.fx = g(EFFEKTE, this.master);
     // ein Hallraum für alles
-    this.hall = g(1); const conv = ctx.createConvolver(); conv.buffer = hallraum(ctx, 2.6); this.hall.connect(conv).connect(g(0.9, this.master));
+    this.hall = g(1); const conv = ctx.createConvolver(); conv.buffer = hallraum(ctx, 2.6); this.hall.connect(conv).connect(g(0.9, this.master)); this.echo = g(EFFEKTE, this.hall);
 
     // Meer: braunes Rauschen, links und rechts unabhängig, schwillt in zwei verschiedenen Rhythmen an und ab
     const len = ctx.sampleRate * 6, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
     let last = 0; for (let i = 0; i < len; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; }
     for (let i = 0, n = ctx.sampleRate / 4; i < n; i++) d[len - n + i] = d[len - n + i] * (1 - i / n) + d[i] * (i / n) * 0.5;
-    this.sea = g(0.2, this.master); this.wind = g(0, this.master);
+    this.sea = g(0.24, this.master); this.wind = g(0, this.master);
     const filter = (type: BiquadFilterType, f: number, q = 0.6) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
     for (const [pan, hz, start] of [[-0.65, 0.083, 0], [0.65, 0.117, 2.7]]) {
       const s = ctx.createBufferSource(), p = ctx.createStereoPanner(), w = g(0.75), lfo = ctx.createOscillator(); s.buffer = buf; s.loop = true; p.pan.value = pan;
@@ -87,7 +89,7 @@ export class Sound {
     const t = this.ctx.currentTime;
     if (t - this.musicT > 0.2) { this.musicT = t; this.music?.update(fight, night); }
     this.wind.gain.setTargetAtTime(Math.max(speedFactor * speedFactor * 0.7, this.stormK * 0.8) * 0.3, t, 0.5);
-    this.sea.gain.setTargetAtTime(0.2 + speedFactor * 0.07 - night * 0.05, t, 0.8);
+    this.sea.gain.setTargetAtTime(0.24 + speedFactor * 0.06 - night * 0.05, t, 0.8);
   }
 
   // ------------------------------------------------------------- Einsammeln
@@ -107,23 +109,23 @@ export class Sound {
     if (this.frei > t + 0.4) { this.serie++; return; } // Magnet zieht Dutzende auf einmal: nicht zuschütten
     const t0 = Math.max(t, this.frei), s = this.serie++; this.frei = t0 + 0.065;
     // oben angekommen pendelt die Reihe weich weiter, statt schrill zu werden
-    const oben = n - 1, i = s <= oben ? s : oben - [0, 2, 1, 3][(s - oben) % 4], m = L[Math.max(0, i)], v = 0.62 - Math.min(0.26, s * 0.022);
-    this.zupf(m, t0, v);
-    if (kind === 1) { this.zupf(L[Math.min(oben, i + 2)], t0 + 0.09, v * 0.8); this.harfe(m - 12, t0, 0.3); }
-    if (s % 5 === 4) { const A = this.music.akkordtoene(); [0, 1, 2].forEach((k) => { let q = 55 + k * 5; while (!A.includes(q % 12)) q++; this.harfe(q, t0 + 0.05 + k * 0.045, 0.26); }); } // jede fünfte: ein warmer Harfenakkord als Belohnung
+    const oben = n - 1, i = s <= oben ? s : oben - [0, 2, 1, 3][(s - oben) % 4], m = L[Math.max(0, i)], v = Math.max(0.13, 0.46 * Math.pow(0.9, s)); // je länger die Reihe, desto mehr tritt sie zurück
+    this.zupf(m, t0, v, 0.38);
+    if (kind === 1) { this.zupf(L[Math.min(oben, i + 2)], t0 + 0.09, v * 0.8, 0.38); this.harfe(m - 12, t0, 0.22); }
+    if (s === 4 || s === 9) { const A = this.music.akkordtoene(); [0, 1, 2].forEach((k) => { let q = 55 + k * 5; while (!A.includes(q % 12)) q++; this.harfe(q, t0 + 0.05 + k * 0.045, 0.17); }); } // jede fünfte: ein warmer Harfenakkord als Belohnung
   }
-  private zupf(m: number, t: number, v: number) { const g = this.weg(0.5); this.klang.note('kal', m, g, t, 2, v, 0.3); }
+  private zupf(m: number, t: number, v: number, sek = 2) { this.klang.note('kal', m, this.weg(sek < 1 ? 0.3 : 0.5), t, sek, v, sek < 1 ? 0.22 : 0.3); }
   private harfe(m: number, t: number, v: number) { this.klang.note('harfe', m, this.weg(0.6), t, 2.4, v, 0.5); }
   private wege = new Map<number, GainNode>();
   /** Ausgang für Töne mit festem Hallanteil */
   private weg(h: number) {
     let n = this.wege.get(h); if (n) return n;
-    const s = this.ctx!.createGain(); n = this.ctx!.createGain(); s.gain.value = h; n.connect(this.fx); n.connect(s).connect(this.hall); this.wege.set(h, n); return n;
+    const s = this.ctx!.createGain(); n = this.ctx!.createGain(); s.gain.value = h; n.connect(this.fx); n.connect(s).connect(this.echo); this.wege.set(h, n); return n;
   }
   private fund(kind: number, t: number, L: number[]) {
     const n = kind === 2 ? 7 : 4;
     for (let i = 0; i < n; i++) this.harfe(L[Math.min(L.length - 1, i + (kind === 2 ? 1 : 0))] - (i < 2 ? 12 : 0), t + i * (kind === 2 ? 0.07 : 0.13), 0.34 + i * 0.015);
-    if (kind === 2) { this.zupf(L[L.length - 1], t + 0.55, 0.36); this.akkord(t + 0.5, 0.22, 1.6); } else this.klang.spiel('glocke', this.fx, t + 0.05, { v: 0.22, rate: 1.12, send: this.hall, hall: 0.3 });
+    if (kind === 2) { this.zupf(L[L.length - 1], t + 0.55, 0.36); this.akkord(t + 0.5, 0.22, 1.6); } else this.klang.spiel('glocke', this.fx, t + 0.05, { v: 0.22, rate: 1.12, send: this.echo, hall: 0.3 });
   }
   /** Hörner und Streicher im laufenden Akkord */
   private akkord(t: number, v: number, sek: number, tief = 48) {
@@ -144,7 +146,7 @@ export class Sound {
     const t = at ?? this.ctx.currentTime, K = this.klang, v = Math.min(1, vol), z = (a: number, b: number) => a + Math.random() * (b - a), eins = (n: number) => 1 + Math.floor(Math.random() * n);
     // Entferntes klingt leiser, dumpfer und halliger
     const fern = v < 0.9 ? 500 + 9000 * v * v : 0;
-    const p = (n: string, v0: number, o: Abspiel & { bei?: number } = {}) => K.spiel(n, this.fx, t + (o.bei ?? 0), { ...o, v: v0 * v, dumpf: o.dumpf ?? fern, send: this.hall, hall: (o.hall ?? 0.1) * (1.6 - v * 0.6) });
+    const p = (n: string, v0: number, o: Abspiel & { bei?: number } = {}) => K.spiel(n, this.fx, t + (o.bei ?? 0), { ...o, v: v0 * v, dumpf: o.dumpf ?? fern, send: this.echo, hall: (o.hall ?? 0.1) * (1.6 - v * 0.6) });
     const L = () => this.music!.leiter(), A = () => this.music!.akkordtoene();
     switch (name) {
       case 'cannon': {
@@ -152,16 +154,17 @@ export class Sound {
         const r = vol >= 1 ? 1.12 - this.gewicht * 0.34 : 1; // eigenes Schiff: je grösser, desto tiefer
         p(`kanone${eins(3)}`, 0.95 * k, { rate: r * z(0.97, 1.03), pan: z(-0.12, 0.12), hall: 0.2 });
         if (v > 0.35) { p(`kanone${eins(3)}`, 0.5 * k, { bei: z(0.06, 0.09), rate: r * z(1.03, 1.12), pan: -0.45, hall: 0.2 }); p(`kanone${eins(3)}`, 0.46 * k, { bei: z(0.14, 0.19), rate: r * z(0.9, 0.98), pan: 0.45, hall: 0.2 }); }
-        if (v > 0.6) this.music.ducken(t, 0.55); break;
+        if (v > 0.6) this.music.ducken(t, 0.72); break;
       }
       case 'splash': { const k = this.dicht('splash', t); if (k) p(`platsch${eins(3)}`, 0.78 * k, { rate: z(0.88, 1.14), pan: z(-0.4, 0.4), hall: 0.12 }); break; }
-      case 'hit': { const k = this.dicht('hit', t); if (k) { p(`treffer${eins(4)}`, 0.85 * k, { rate: z(0.88, 1.12), pan: z(-0.3, 0.3), hall: 0.14 }); if (v > 0.8) this.music.ducken(t, 0.75); } break; }
-      case 'boom': { const k = this.dicht('boom', t); if (k) { p(`knall${eins(2)}`, 1 * k, { rate: z(0.94, 1.08), hall: 0.2 }); this.music.ducken(t, 0.5); } break; }
+      case 'thud': { const k = this.dicht('thud', t); if (k) p(`koerper${eins(3)}`, 0.85 * k, { rate: z(0.9, 1.1), pan: z(-0.3, 0.3), hall: 0.1 }); break; } // Seewesen getroffen
+      case 'hit': { const k = this.dicht('hit', t); if (k) { p(`treffer${eins(4)}`, 0.85 * k, { rate: z(0.88, 1.12), pan: z(-0.3, 0.3), hall: 0.14 }); if (v > 0.8) this.music.ducken(t, 0.85); } break; }
+      case 'boom': { const k = this.dicht('boom', t); if (k) { p(`knall${eins(2)}`, 1 * k, { rate: z(0.94, 1.08), hall: 0.2 }); this.music.ducken(t, 0.65); } break; }
       case 'kill': { // Gegner versenkt: Explosion, dann ein kurzer Sieg in der Tonart des Lieds
-        const k = this.dicht('kill', t, 0.5); if (!k) return; p(`knall${eins(2)}`, 0.95 * k, { rate: z(0.94, 1.06), hall: 0.2 }); this.music.ducken(t, 0.5);
+        const k = this.dicht('kill', t, 0.5); if (!k) return; p(`knall${eins(2)}`, 0.95 * k, { rate: z(0.94, 1.06), hall: 0.2 }); this.music.ducken(t, 0.65);
         if (v > 0.45 && k === 1) { const l = L(); [0, 2, 4].forEach((q, i) => this.harfe(l[Math.min(q, l.length - 1)], t + 0.3 + i * 0.075, 0.42)); this.akkord(t + 0.32, 0.2, 0.7); } break;
       }
-      case 'loot': { const l = L(); p(`muenzen${eins(3)}`, 0.34, { rate: z(0.92, 1.02), hall: 0.12 }); [0, 1, 2].forEach((q) => this.zupf(l[Math.min(l.length - 1, 2 + q * 2)], t + 0.06 + q * 0.075, 0.42)); this.harfe(l[0], t + 0.06, 0.34); break; }
+      case 'loot': { const l = L(); p(`muenzen${eins(3)}`, 0.26, { rate: z(0.92, 1.02), hall: 0.12 }); [0, 1, 2].forEach((q) => this.zupf(l[Math.min(l.length - 1, 2 + q * 2)], t + 0.06 + q * 0.075, 0.42)); this.harfe(l[0], t + 0.06, 0.34); break; }
       case 'thunder': p(`donner${eins(2)}`, 0.95, { rate: z(0.92, 1.05), dumpf: v < 0.9 ? 700 + 9000 * v * v : 0, hall: 0.12 }); if (v > 0.5) this.music.ducken(t, 0.6); break;
       case 'harpoon': p('harpune', 0.75, { rate: z(0.95, 1.06) }); break;
       case 'bite': p('biss', 0.8, { rate: z(0.9, 1.08) }); break;
@@ -174,7 +177,7 @@ export class Sound {
       case 'repair': for (let k = 0; k < 4; k++) p(`hammer${1 + (k % 2)}`, [0.55, 0.42, 0.5, 0.36][k], { bei: k * 0.17 + z(0, 0.015), rate: z(0.96, 1.05), pan: k % 2 ? 0.2 : -0.2 }); break;
       case 'craft': { p('amboss', 0.5, { hall: 0.2 }); const l = L(); this.harfe(l[2], t + 0.22, 0.34); this.zupf(l[4], t + 0.32, 0.34); break; }
       case 'ghost': p('geist', 0.75, { hall: 0.5 }); break;
-      case 'horn': p('nebelhorn', 0.8, { hall: 0.4 }); this.music.ducken(t, 0.5); break;
+      case 'horn': p('nebelhorn', 0.8, { hall: 0.4 }); this.music.ducken(t, 0.65); break;
       // Logbuch: Holz, Papier, Münzen
       case 'tab': p('tick', 0.5, { rate: z(0.95, 1.06), hall: 0.04 }); break;
       case 'coin': p(`muenzen${eins(3)}`, 0.5, { rate: z(0.92, 1.03), hall: 0.12 }); break;
@@ -183,8 +186,8 @@ export class Sound {
       case 'deny': p('nein', 0.6, { hall: 0.05 }); break;
       // Kleine Fanfaren, immer in der Tonart der laufenden Musik
       case 'level': { const l = L(); l.slice(0, 8).forEach((m, i) => this.harfe(m, t + i * 0.055, (0.26 + i * 0.02) * v)); this.akkord(t + 0.42, 0.42 * v, 1.5); K.note('pauke', 36 + (A()[0] + 12) % 12, this.weg(0.35), t + 0.42, 1.6, 0.6 * v); this.zupf(l[l.length - 1], t + 0.5, 0.34 * v); this.music.ducken(t, 0.45); break; }
-      case 'elite': { const l = L(); [0, 2, 3, 5, 7].forEach((q, i) => this.harfe(l[Math.min(q, l.length - 1)], t + i * 0.085, 0.36 * v)); K.spiel('glocke', this.fx, t + 0.1, { v: 0.3 * v, rate: 0.9, send: this.hall, hall: 0.35 }); this.akkord(t + 0.34, 0.26 * v, 1.1); break; }
-      case 'wanted': [0, 1, 2].forEach((k) => K.spiel('glocke', this.fx, t + k * 0.72, { v: (0.6 - k * 0.1) * v, rate: 0.75, send: this.hall, hall: 0.4 })); this.akkord(t, 0.24 * v, 2.2, 43); break;
+      case 'elite': { const l = L(); [0, 2, 3, 5, 7].forEach((q, i) => this.harfe(l[Math.min(q, l.length - 1)], t + i * 0.085, 0.36 * v)); K.spiel('glocke', this.fx, t + 0.1, { v: 0.3 * v, rate: 0.9, send: this.echo, hall: 0.35 }); this.akkord(t + 0.34, 0.26 * v, 1.1); break; }
+      case 'wanted': [0, 1, 2].forEach((k) => K.spiel('glocke', this.fx, t + k * 0.72, { v: (0.6 - k * 0.1) * v, rate: 0.75, send: this.echo, hall: 0.4 })); this.akkord(t, 0.24 * v, 2.2, 43); break;
       case 'revenge': { const l = L(), w = this.weg(0.35); K.note('pauke', 38, w, t, 1.6, 0.8 * v); [[0, 0, 1], [0, 0.16, 1], [2, 0.32, 1], [4, 0.52, 5]].forEach(([q, d, n]) => { K.note('horn', l[q] - 12, w, t + d, 0.14 * n, 0.6 * v); K.note('horn', l[q], w, t + d, 0.14 * n, 0.3 * v); }); this.music.ducken(t, 0.35); break; }
     }
   }

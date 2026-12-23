@@ -13,7 +13,7 @@ const { chromium } = require('playwright');
     const pegel = async (ms) => { let m = 0; for (const e = performance.now() + ms; performance.now() < e;) { an.getFloatTimeDomainData(d); for (const x of d) m = Math.max(m, Math.abs(x)); await warte(20); } return +(20 * Math.log10(m + 1e-9)).toFixed(1); };
     let quellen = 0; const alt = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...a) { quellen++; return alt.apply(this, a); };
     const ruhe = await pegel(9000), nMusik = quellen; quellen = 0; const kan = {};
-    for (const n of ['cannon', 'hit', 'splash', 'boom', 'kill', 'loot', 'level', 'thunder', 'harpoon', 'bite', 'spit', 'zap', 'flame', 'shield', 'crit', 'sink', 'repair', 'craft', 'ghost', 'horn', 'tab', 'coin', 'open', 'close', 'deny', 'elite', 'wanted', 'revenge']) { const q = quellen; s.sfx(n, 1); if (quellen === q) kan[n] = 'STUMM'; await warte(120); }
+    for (const n of ['cannon', 'hit', 'thud', 'splash', 'boom', 'kill', 'loot', 'level', 'thunder', 'harpoon', 'bite', 'spit', 'zap', 'flame', 'shield', 'crit', 'sink', 'repair', 'craft', 'ghost', 'horn', 'tab', 'coin', 'open', 'close', 'deny', 'elite', 'wanted', 'revenge']) { const q = quellen; s.sfx(n, 1); if (quellen === q) kan[n] = 'STUMM'; await warte(120); }
     const voll = await pegel(1500); for (let i = 0; i < 4; i++) s.chime(i);
     return { ruhe, nMusik, voll, stumm: kan, lied: s.music.zuletzt, zustand: c.state, takt: s.music.leiter().join(' ') };
   });

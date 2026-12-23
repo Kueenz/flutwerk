@@ -29,16 +29,18 @@ const html = (t) => t.end ? `<div class="end">${MARK}<h1>Flutwerk</h1><p>Kostenl
 
 /** Lied je Clip; ruhig = Bordkapelle mit leichtem Schlagwerk, sonst Kampfmusik. gross: wie tief die eigenen Kanonen donnern */
 const LIED = { '1-meere': ['Bug im Wind', true, 0.6], '2-schiffe': ['Breitseite', false], '3-rochen': ['Enterhaken', false, 0.5], '4-drache': ['Sturmfahrt', false, 0.85], '5-chemie': ['Rum für den Klabauter', true, 0.35], '6-boss': ['Unter schwarzen Segeln', false, 0.95] };
+/** Clips gegen Seewesen: ältere Aufnahmen kennen nur «hit», volle Lautstärke heisst dort eigener Rumpf */
+const TIER = ['3-rochen', '4-drache', '5-chemie'];
 
 /** Musik und Effekte ohne Lautsprecher rendern, der Klang kommt aus dem Tonmodul des Spiels. Zwei Schläge sind ein 6/8-Takt */
 function audio(p, clip, sfx, dur) {
   const [lied, ruhig, gross] = LIED[clip.id];
-  return rendern(p, dur, (s, m, dur, { sfx, lied, ruhig, endTakt }) => {
+  return rendern(p, dur, (s, m, dur, { sfx, lied, ruhig, endTakt, tier }) => {
     s.sea.gain.value = 0.13; s.wind.gain.value = 0.03; m.trailer(lied, Math.round(endTakt), ruhig); m.spiele(0.1); let i = 0;
     // Musik und Effekte gemeinsam vorrücken, damit die Töne beim Einsammeln zum laufenden Akkord passen
-    for (const [t, n, v, w] of sfx) { m.spiele(Math.min(dur, t + 0.05)); s.gewicht = w; if (n === 'chime') { if (t < dur - 1.2) s.chime(v, t); } else s.sfx(n === 'level' && v < 0.5 ? 'loot' : n, n === 'loot' ? 1 : v, t); i++; }
+    for (const [t, n, v, w] of sfx) { m.spiele(Math.min(dur, t + 0.05)); s.gewicht = w; if (n === 'chime') { if (t < dur - 1.2) s.chime(v, t); } else s.sfx(n === 'level' && v < 0.5 ? 'loot' : n === 'hit' && tier && v < 1 ? 'thud' : n, v, t); i++; }
     m.spiele(dur); s.master.gain.setValueAtTime(0.62, dur - 0.4); s.master.gain.linearRampToValueAtTime(0, dur - 0.01); return [i];
-  }, { sfx: sfx.map(([t, n, v, k]) => [t, n, v, gross ?? k]).sort((a, b) => a[0] - b[0]), lied, ruhig, endTakt: clip.text.find((t) => t.end).from / 2, seed: 2 });
+  }, { sfx: sfx.map(([t, n, v, k]) => [t, n, v, gross ?? k]).sort((a, b) => a[0] - b[0]), lied, ruhig, tier: TIER.includes(clip.id), endTakt: clip.text.find((t) => t.end).from / 2, seed: 2 });
 }
 
 (async () => {

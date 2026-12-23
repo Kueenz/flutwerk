@@ -165,15 +165,15 @@ node scripts/trailer/cut.cjs clips --preview         # Text, Musik, Effekte → 
 
 ## Ton
 
-Das Spiel lädt nach dem Start eine einzige Datei (`public/klang.mp3`, rund 1,1 MB) mit 106 kurzen Klängen. Daraus spielt es die Musik Note für Note selbst.
+Das Spiel lädt nach dem Start eine einzige Datei (`public/klang.mp3`, rund 1,1 MB) mit 109 kurzen Klängen. Daraus spielt es die Musik Note für Note selbst.
 
 - `src/ui/melodien.ts` – die Melodien als Text (Noten, Akkorde, Tonart, Tempo)
-- `src/ui/music.ts` – die Bordkapelle: wählt Stück, Instrumente und Ablauf, macht Pausen, legt im Gefecht Trommeln dazu, spielt bei Bossen Kampflieder
+- `src/ui/music.ts` – die Bordkapelle: wählt Stück, Instrumente und Ablauf, macht Pausen, lässt die Melodie rund zwei Drittel der Zeit weg, legt im Gefecht Trommeln dazu, spielt bei Bossen Kampflieder
 - `src/ui/sound.ts` – Effekte, Meer, Wind, Regen, Begrenzer. Fundstücke klettern auf der Tonleiter der laufenden Musik nach oben, grosse Schiffe donnern tiefer
 - `src/ui/klang.ts` – lädt die Tondatei und spielt einzelne Klänge
 - `scripts/klang/bauen.py` – baut die Tondatei neu (braucht Python mit numpy, scipy, soundfile, dazu ffmpeg, fluidsynth und die Sammlungen unten; Pfade per `VCSL` und `SF2`)
 - `scripts/klang/noten.ts` – prüft die Melodien (Taktlängen, Tonumfang, Akkordtöne): `npx tsx scripts/klang/noten.ts`
-- `scripts/klang/hoeren.cjs <Ordner> [szene,…]` – Hörproben als WAV samt Lautheit (`tag`, `nacht`, `gefecht`, `boss`, `sammeln`, `kanonen`, `effekte`)
+- `scripts/klang/hoeren.cjs <Ordner> [szene,…]` – Hörproben als WAV samt Lautheit (`tag`, `nacht`, `gefecht`, `boss`, `sammeln`, `kanonen`, `einschlaege`, `effekte`)
 
 Klangmaterial: [VCSL](https://github.com/sgossner/VCSL) (CC0) und Fluid R3 GM (MIT, © Frank Wen). Der Lizenztext liegt in `public/klang-lizenz.txt` und wird mit ausgeliefert.
 
