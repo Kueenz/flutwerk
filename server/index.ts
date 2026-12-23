@@ -413,7 +413,7 @@ const roomFor = (zone: unknown) => {
 const log = (s: string) => console.log(new Date().toISOString().slice(11, 19), s);
 
 // --- HTTP: das gebaute Spiel ausliefern ---------------------------------------
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.mp3': 'audio/mpeg', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.mp3': 'audio/mpeg', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.woff2': 'font/woff2' };
 async function serve(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://x');
   if (url.pathname.startsWith('/api/')) {
@@ -425,15 +425,26 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   if (url.pathname === '/health') {
-    res.writeHead(200, { 'content-type': 'application/json' });
+    res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' }); // auch die Startseite auf einer anderen Adresse darf fragen
     res.end(JSON.stringify({ ok: true, konten: accounts.where, ...(accounts.dbError ? { datenbankFehler: accounts.dbError } : {}), rooms: rooms.map((r) => ({ zone: r.zn.id, players: r.players.size })) }));
     return;
   }
-  const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
+  if (url.pathname === '/start') { res.writeHead(301, { location: '/start/' }); res.end(); return; }
+  const rel = url.pathname === '/' ? 'index.html' : url.pathname === '/start/' ? 'start/index.html' : url.pathname.replace(/^\/+/, '');
   const file = join(ROOT, rel);
   if (!file.startsWith(ROOT) || !existsSync(file)) { res.writeHead(404); res.end('nicht gefunden'); return; }
-  res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : 'no-cache' });
-  res.end(await readFile(file));
+  const typ = extname(file), data = await readFile(file);
+  const kopf: Record<string, string | number> = { 'content-type': TYPES[typ] ?? 'application/octet-stream', 'cache-control': url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : rel.startsWith('start/') && typ !== '.html' ? 'public, max-age=86400' : 'no-cache' };
+  // iPhones spielen Videos nur ab, wenn der Server Teilstücke liefert
+  const teil = typ === '.mp4' ? /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '') : null;
+  if (typ === '.mp4') kopf['accept-ranges'] = 'bytes';
+  if (teil && (teil[1] || teil[2])) {
+    const von = teil[1] ? Number(teil[1]) : Math.max(0, data.length - Number(teil[2])), bis = teil[1] && teil[2] ? Math.min(Number(teil[2]), data.length - 1) : data.length - 1;
+    if (von > bis) { res.writeHead(416, { 'content-range': `bytes */${data.length}` }); res.end(); return; }
+    res.writeHead(206, { ...kopf, 'content-range': `bytes ${von}-${bis}/${data.length}`, 'content-length': bis - von + 1 }); res.end(data.subarray(von, bis + 1)); return;
+  }
+  res.writeHead(200, { ...kopf, 'content-length': data.length });
+  res.end(data);
 }
 
 const http = createServer((req, res) => { serve(req, res).catch(() => { res.writeHead(500); res.end(); }); });

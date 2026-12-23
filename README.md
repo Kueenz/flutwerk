@@ -163,6 +163,15 @@ node scripts/trailer/cut.cjs clips --preview         # Text, Musik, Effekte → 
 - `stage.js`: Regie im Spiel (Kamera, Gegner setzen, Salven auslösen, Schadenssumme), `clock.js`: virtuelle Uhr
 - Texte zum Posten: `docs/TRAILER_TEXTE.md`
 
+## Startseite
+
+`public/start/` ist die Seite für den Link im Profil: Film aus dem Spiel, kurzes Chemie-Quiz, Schiffe. Beim Öffnen fragt sie `/health` ab und weckt so den schlafenden Server. Wer zu früh auf «Jetzt spielen» tippt, übt so lange und wird dann weitergeleitet. Ohne Cookies, ohne fremde Dienste, Schriften liegen bei (OFL).
+
+- Beim Spiel selbst: `/start/` (schläft mit dem Server ein)
+- Immer wach: den Ordner als statische Seite hosten, zum Beispiel bei Render über New → Static Site mit diesem Repo, Build Command leer, Publish Directory `public/start`. Danach `og:image` in `index.html` auf die neue Adresse setzen, damit die Linkvorschau auch bei schlafendem Server klappt
+- Bilder und Film neu bauen: `node scripts/trailer/startseite.cjs clips` (braucht das Rohmaterial aus `record.cjs`)
+- Die Schadenswerte im Quiz stehen in `index.html` und müssen zu `AMMO_DEFS` und den Faktoren in `combat.ts` passen
+
 ## Ton
 
 Das Spiel lädt nach dem Start eine einzige Datei (`public/klang.mp3`, rund 1,1 MB) mit 109 kurzen Klängen. Daraus spielt es die Musik Note für Note selbst.

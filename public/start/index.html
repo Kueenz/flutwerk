@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Flutwerk – Seeschlacht im Browser</title>
+<meta name="description" content="Schiffsspiel in einer versunkenen Welt, in dem echte Chemie über den Treffer entscheidet. Kostenlos im Browser, ohne Download und ohne Anmeldung.">
+<meta name="theme-color" content="#071521">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Flutwerk – die Seeschlacht, in der Chemie zählt">
+<meta property="og:description" content="Kostenlos im Browser, ohne Download und ohne Anmeldung.">
+<meta property="og:image" content="https://flutwerk.onrender.com/start/vorschau.jpg">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='18' fill='%232a8a87' stroke='%23d6b26a' stroke-width='3'/%3E%3Cpath d='M8 18q4-5 8 0t8 0 8 0M8 25q4-5 8 0t8 0 8 0' fill='none' stroke='%23f4ead2' stroke-width='3.2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preload" as="image" href="poster.webp" fetchpriority="high">
+<link rel="preload" as="font" type="font/woff2" href="schrift/barlow-condensed-800.woff2" crossorigin>
+<link rel="preconnect" href="https://flutwerk.onrender.com" crossorigin>
+<style>
+@font-face{font-family:"Barlow Condensed";font-weight:800;font-display:swap;src:url(schrift/barlow-condensed-800.woff2) format("woff2")}
+@font-face{font-family:Barlow;font-weight:500;font-display:swap;src:url(schrift/barlow-500.woff2) format("woff2")}
+@font-face{font-family:Barlow;font-weight:600;font-display:swap;src:url(schrift/barlow-600.woff2) format("woff2")}
+:root{--nacht:#071521;--tief:#0c2233;--see:#123448;--segel:#f4ead2;--dunst:#a9bcc4;--messing:#ffd77a;--lagune:#8ff0e0;--rand:rgba(244,234,210,.16);--seite:max(20px,env(safe-area-inset-left));color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{background:var(--nacht);color:var(--segel);font:500 18px/1.5 Barlow,system-ui,sans-serif;overflow-x:hidden}
+h1,h2,h3,.los,.marke{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:800}
+h1,h2{line-height:.98;letter-spacing:-.01em;text-wrap:balance}
+h2{font-size:clamp(38px,7vw,60px)}
+p{text-wrap:pretty}
+img,video{display:block;max-width:100%}
+a{color:var(--lagune)}
+:focus-visible{outline:3px solid var(--lagune);outline-offset:3px;border-radius:8px}
+.wrap{max-width:1080px;margin:0 auto;padding:0 var(--seite)}
+
+.los{display:inline-flex;align-items:center;justify-content:center;min-height:60px;padding:6px 38px 9px;border:0;border-radius:14px;background:var(--messing);color:#2a1c06;font-size:30px;line-height:1;text-decoration:none;cursor:pointer;box-shadow:0 5px 0 #a87a26;transition:transform .12s,box-shadow .12s}
+.los:hover{transform:translateY(-1px);box-shadow:0 6px 0 #a87a26}.los:active{transform:translateY(4px);box-shadow:0 1px 0 #a87a26}
+.hafen{display:flex;align-items:center;gap:10px;min-height:26px;font-size:16px;line-height:1.35;font-weight:600}
+.hafen i{flex:none;width:11px;height:11px;border-radius:50%;background:var(--dunst)}
+[data-hafen=offen] .hafen i{background:#6fe39a}
+[data-hafen=wach] .hafen i{background:var(--messing);animation:puls 1.2s ease-in-out infinite}
+@keyframes puls{50%{opacity:.25}}
+
+/* Kopf: am Handy füllt das Spiel den ganzen Schirm */
+.kopf{position:relative;display:flex;flex-direction:column;min-height:100vh;min-height:100svh;isolation:isolate}
+.film{position:absolute;inset:0 0 auto;height:calc(100vh - 250px);height:calc(100svh - 250px);min-height:250px;overflow:hidden;background:var(--tief)}
+.film video,.film img{width:100%;height:100%;object-fit:cover;object-position:50% 62%}
+.film::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(rgba(7,21,33,.6),rgba(7,21,33,0) 26%,rgba(7,21,33,0) 62%,rgba(7,21,33,.8) 86%,var(--nacht))}
+.marke,.anriss{position:relative;z-index:1}
+.marke{pointer-events:none;display:flex;align-items:center;gap:10px;padding:max(16px,env(safe-area-inset-top)) var(--seite) 0;font-size:30px;line-height:1}
+.marke svg{width:38px;height:38px}
+.halt{position:absolute;z-index:1;top:max(12px,env(safe-area-inset-top));right:14px;width:44px;height:44px;border:0;border-radius:50%;background:rgba(7,21,33,.55);color:var(--segel);cursor:pointer;display:grid;place-items:center}
+.halt[hidden]{display:none}.halt svg{width:18px;height:18px}
+.anriss{margin-top:auto;padding:0 var(--seite) 30px;display:grid;gap:16px;justify-items:start}
+h1{font-size:clamp(34px,11.6vw,64px)}h1 span{display:block;white-space:nowrap}
+.anriss>p:not(.hafen){max-width:31em;color:#dfe6e2}
+
+/* Wasserlinie wie im Wappen */
+.linie{display:block;width:100%;height:26px;overflow:hidden}
+.linie path{fill:none;stroke:var(--segel);stroke-width:3;stroke-linecap:round;opacity:.9;animation:zug 9s linear infinite}
+.linie path+path{opacity:.4;animation-duration:14s;animation-direction:reverse}
+@keyframes zug{to{transform:translateX(-80px)}}
+
+section{padding:56px 0}
+.lead{margin-top:14px;max-width:36em;color:var(--dunst)}
+
+/* Übungsschiessen */
+.uebung{scroll-margin-top:14px;margin-top:28px;border:1px solid var(--rand);border-radius:20px;overflow:hidden;background:var(--tief)}
+.uebung .bild{position:relative;aspect-ratio:16/10;background:var(--see)}
+.uebung .bild img{width:100%;height:100%;object-fit:cover;object-position:50% 75%}
+.uebung .zahl{position:absolute;left:36%;top:56%;transform:translate(-50%,-50%);font:800 72px/1 "Barlow Condensed",sans-serif;text-shadow:0 4px 0 rgba(4,14,24,.6),0 0 24px rgba(4,14,24,.8);opacity:0}
+.uebung .zahl.an{animation:treffer 1.1s ease-out forwards}
+@keyframes treffer{0%{opacity:0;transform:translate(-50%,-10%) scale(.6)}18%{opacity:1;transform:translate(-50%,-50%) scale(1.15)}35%,70%{opacity:1;transform:translate(-50%,-60%) scale(1)}100%{opacity:0;transform:translate(-50%,-120%)}}
+.uebung .tafel{padding:20px;display:grid;gap:16px;align-content:start}
+.uebung h3{font-size:34px;line-height:1}
+.uebung .hinweis{color:var(--dunst);margin-top:6px}
+.kugeln{display:grid;gap:10px}
+.kugel{position:relative;display:flex;align-items:center;gap:12px;width:100%;min-height:54px;padding:8px 16px;border:1px solid var(--rand);border-radius:12px;background:rgba(244,234,210,.05);color:var(--segel);font:600 18px/1.2 Barlow,sans-serif;text-align:left;cursor:pointer;overflow:hidden}
+.kugel:hover:not(:disabled){background:rgba(244,234,210,.11)}
+.kugel:disabled{cursor:default;color:var(--segel);opacity:1}
+.kugel b{flex:none;width:20px;height:20px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff9,transparent 45%),var(--f)}
+.kugel s{position:absolute;inset:0 auto 0 0;width:0;background:var(--f);opacity:.24;transition:width .6s cubic-bezier(.2,.8,.2,1)}
+.kugel span,.kugel em,.kugel b{position:relative}
+.kugel em{margin-left:auto;font-style:normal;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kugel.beste{border-color:var(--f)}
+.kugel.wahl b{box-shadow:0 0 0 3px var(--tief),0 0 0 5px var(--segel)}
+.warum{display:grid;gap:12px}
+.warum p{color:#dfe6e2}
+.formel{padding:10px 14px;border-radius:10px;background:var(--nacht);border:1px solid rgba(214,178,106,.45);font-weight:600;overflow-x:auto;white-space:nowrap}
+.formel sub,.formel sup{font-size:.7em;line-height:0}
+.weiter{justify-self:start;min-height:48px;padding:0 22px;border:2px solid var(--messing);border-radius:12px;background:none;color:var(--messing);font:600 18px/1 Barlow,sans-serif;cursor:pointer}
+.fuss{font-size:15px;color:var(--dunst);margin-top:12px}
+
+/* Flotte */
+.flotte{display:flex;gap:14px;margin-top:28px;padding:0 var(--seite) 14px;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding:0 var(--seite);scrollbar-color:var(--see) transparent}
+.flotte li{flex:none;width:min(62vw,250px);list-style:none;scroll-snap-align:start}
+.flotte img{width:100%;aspect-ratio:5/6;object-fit:cover;border-radius:14px;background:var(--tief)}
+.flotte h3{margin-top:10px;font-size:26px;line-height:1.05}
+.flotte p{color:var(--lagune);font-weight:600;font-size:16px}
+
+.regeln{display:grid;gap:22px;margin-top:28px}
+.regeln dt{font:800 28px/1.05 "Barlow Condensed",sans-serif}
+.regeln dd{margin:6px 0 0;color:var(--dunst)}
+.ende{padding-block:64px 72px;display:grid;gap:18px;justify-items:start}
+footer{border-top:1px solid var(--rand);padding:24px 0 120px;color:var(--dunst);font-size:15px}
+
+/* Leiste: erscheint, sobald der grosse Knopf aus dem Bild ist */
+.leiste{position:fixed;inset:auto 0 0;z-index:5;display:flex;align-items:center;gap:14px;padding:12px var(--seite) max(12px,env(safe-area-inset-bottom));background:var(--nacht);border-top:1px solid var(--rand);transform:translateY(110%);visibility:hidden;transition:transform .25s,visibility .25s}
+.leiste.da{transform:none;visibility:visible}
+.leiste .hafen{flex:1;font-size:15px}
+@media (min-width:880px){.leiste{padding-inline:max(var(--seite),calc((100vw - 1080px)/2 + var(--seite)))}}
+.leiste .los{min-height:48px;padding:4px 24px 7px;font-size:24px;box-shadow:0 4px 0 #a87a26}
+.leiste::before{content:"";position:absolute;left:0;top:-3px;height:3px;width:0;background:var(--messing)}
+[data-wartet] .leiste::before{width:92%;transition:width 60s cubic-bezier(.1,.6,.3,1)}
+[data-wartet][data-hafen=offen] .leiste::before{width:100%;transition:width .3s}
+
+@media (min-width:880px){
+  .kopf{min-height:min(100vh,860px);display:grid;grid-template:auto 1fr/1fr auto;column-gap:56px;max-width:1080px;margin:0 auto;padding:0 var(--seite)}
+  .marke{grid-column:1;padding:30px 0 0}
+  .halt{top:auto;bottom:14px}
+  .film{position:relative;inset:auto;grid-area:1/2/3/3;align-self:center;height:min(82vh,720px);min-height:0;aspect-ratio:9/16;border-radius:22px;border:1px solid var(--rand);margin:32px 0}
+  .film::after{display:none}
+  .anriss{margin:0;align-self:center;padding:0 0 90px;gap:22px}
+  h1{font-size:clamp(52px,6vw,74px)}
+  .anriss>p:not(.hafen){font-size:20px;max-width:27em}
+  section{padding:80px 0}
+  .uebung{display:grid;grid-template-columns:1.15fr 1fr}
+  .uebung .bild{aspect-ratio:auto;min-height:460px}
+  .uebung .tafel{padding:30px}
+  .regeln{grid-template-columns:repeat(3,1fr);gap:36px}
+  .flotte{padding-inline:max(var(--seite),calc((100vw - 1080px)/2 + var(--seite)));scroll-padding-inline:max(var(--seite),calc((100vw - 1080px)/2 + var(--seite)))}
+  footer{padding-bottom:110px}
+}
+@media (max-height:640px) and (max-width:879px){.anriss{gap:12px;padding-bottom:18px}}
+@media (max-height:480px) and (max-width:879px){.film{height:100%}.film::after{background:rgba(7,21,33,.66)}.anriss{padding-top:62px;gap:10px;padding-bottom:12px}h1{font-size:36px}.los{min-height:52px;font-size:26px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body data-hafen="fragt">
+
+<header class="kopf">
+  <div class="film"><video id="film" poster="poster.webp" muted loop playsinline preload="none" aria-label="Szenen aus dem Spiel, ohne Ton"></video>
+    <button class="halt" id="halt" type="button" aria-label="Video anhalten" hidden><svg viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path id="haltForm" d="M3 2h4v14H3zM11 2h4v14h-4z"/></svg></button></div>
+  <div class="marke">
+    <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="#2a8a87" stroke="#d6b26a" stroke-width="3"/><path d="M8 18q4-5 8 0t8 0 8 0M8 25q4-5 8 0t8 0 8 0" fill="none" stroke="#f4ead2" stroke-width="3.2" stroke-linecap="round"/></svg>
+    Flutwerk
+  </div>
+  <div class="anriss">
+    <h1><span>Die Seeschlacht, </span><span>in der Chemie zählt</span></h1>
+    <p>Segle durch eine versunkene Welt. Kostenlos im Browser, ohne Download und ohne Anmeldung.</p>
+    <a class="los" id="los" href="https://flutwerk.onrender.com/">Jetzt spielen</a>
+    <p class="hafen" role="status"><i></i><span class="hafenText">Hafen wird angefunkt</span></p>
+  </div>
+</header>
+
+<svg class="linie" aria-hidden="true"></svg>
+
+<main>
+<section id="uebung" aria-labelledby="hUebung">
+  <div class="wrap">
+    <h2 id="hUebung">Welche Kugel lädst du?</h2>
+    <p class="lead">Jeder dieser drei Gegner hat eine Schwäche. Überleg kurz, dann feuere.</p>
+    <div class="uebung">
+      <div class="bild"><img id="qBild" src="bild/krebs.webp" alt="" width="880" height="660" loading="lazy"><span class="zahl" id="qZahl" aria-hidden="true"></span></div>
+      <div class="tafel">
+        <div><h3 id="qName" tabindex="-1">Rostkrebs</h3><p class="hinweis" id="qHinweis">Sein Panzer besteht aus Kalk.</p></div>
+        <div class="kugeln" id="qKugeln"></div>
+        <div class="warum" id="qWarum" aria-live="polite"></div>
+      </div>
+    </div>
+    <p class="fuss">Grundschaden nach den Regeln des Spiels, ohne Ausbau. Ein Brand zieht dem Ziel zusätzlich jede Sekunde etwas ab, egal wie viele Brandkugeln treffen.</p>
+  </div>
+</section>
+
+<section aria-labelledby="hFlotte">
+  <div class="wrap">
+    <h2 id="hFlotte">Vom Kutter zum Sternenkoloss</h2>
+    <p class="lead">21 Schiffe und zehn Meere, von der ruhigen Startbucht bis ins Sternenmeer. Alle Bilder stammen direkt aus dem Spiel.</p>
+  </div>
+  <ul class="flotte" tabindex="0" aria-label="Acht der 21 Schiffe">
+    <li><img src="bild/kutter.webp" alt="Kutter mit hellen Segeln vor einer Palmeninsel" width="500" height="600" loading="lazy"><h3>Kutter</h3><p>Stufe 1</p></li>
+    <li><img src="bild/schoner.webp" alt="Schoner im Abendrot vor einem Leuchtturm" width="500" height="600" loading="lazy"><h3>Schoner</h3><p>Stufe 3</p></li>
+    <li><img src="bild/sturmvogel.webp" alt="Dreimaster Sturmvogel im Sonnenuntergang" width="500" height="600" loading="lazy"><h3>Sturmvogel</h3><p>Stufe 10</p></li>
+    <li><img src="bild/flutbrecher.webp" alt="Flutbrecher mit vollen Segeln im Nebel" width="500" height="600" loading="lazy"><h3>Flutbrecher</h3><p>Stufe 13</p></li>
+    <li><img src="bild/leviathan.webp" alt="Dampfschiff Leviathan im Gewitter" width="500" height="600" loading="lazy"><h3>Leviathan</h3><p>Stufe 32</p></li>
+    <li><img src="bild/glimmertitan.webp" alt="Glimmer-Titan mit drei Schornsteinen über glühender Lava" width="500" height="600" loading="lazy"><h3>Glimmer-Titan</h3><p>Stufe 42</p></li>
+    <li><img src="bild/glutbrecher.webp" alt="Glutbrecher bei Nacht über Lavaadern" width="500" height="600" loading="lazy"><h3>Glutbrecher</h3><p>Stufe 50</p></li>
+    <li><img src="bild/sternenkoloss.webp" alt="Sternenkoloss mit leuchtendem Reaktor im Sternenmeer" width="500" height="600" loading="lazy"><h3>Sternenkoloss</h3><p>Stufe 60</p></li>
+  </ul>
+</section>
+
+<section aria-labelledby="hRegeln">
+  <div class="wrap">
+    <h2 id="hRegeln">Allein oder mit Freunden</h2>
+    <dl class="regeln">
+      <div><dt>Bis zu 20 im selben Meer</dt><dd>Jagt zusammen Gegner und Bosse, chattet oder nehmt einander das Gold ab.</dd></div>
+      <div><dt>Schonzeit für Neue</dt><dd>Unter Stufe 3 kann dich kein anderer Spieler angreifen. Im Hafen bist du immer sicher.</dd></div>
+      <div><dt>Dein Stand bleibt</dt><dd>Das Spiel speichert im Browser. Mit einem Konto fährst du auf jedem Gerät weiter, Pflicht ist es nicht.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<div class="wrap ende">
+  <h2>Dein Kutter liegt bereit</h2>
+  <p class="lead" style="margin:0">Läuft auf Handy und PC, in aktuellen Browsern.</p>
+  <a class="los" href="https://flutwerk.onrender.com/">Jetzt spielen</a>
+</div>
+</main>
+
+<footer><div class="wrap">Flutwerk ist noch in Entwicklung. Diese Seite setzt keine Cookies und nutzt keine Analyse-Dienste.</div></footer>
+
+<div class="leiste" id="leiste"><p class="hafen"><i></i><span class="hafenText">Hafen wird angefunkt</span></p><a class="los" href="https://flutwerk.onrender.com/">Spielen</a></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id), body = document.body, ruhig = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Liegt die Seite beim Spiel selbst, reicht die eigene Adresse
+  const SPIEL = /^(flutwerk\.onrender\.com|localhost:2567)$/.test(location.host) ? '/' : 'https://flutwerk.onrender.com/';
+  const knoepfe = [...document.querySelectorAll('.los')]; knoepfe.forEach((a) => { a.href = SPIEL; });
+
+  // --- Wasserlinie
+  const linie = document.querySelector('.linie'); let d = ''; for (let x = -80; x < 3000; x += 40) d += `${d ? '' : `M${x} 9`}q10 -9 20 0t20 0`;
+  linie.innerHTML = `<path d="${d}"/><path d="${d.replace(' 9q', ' 19q')}"/>`;
+
+  // --- Server wecken: Der Gratis-Server schläft ohne Besucher ein. Schon das Öffnen dieser Seite weckt ihn
+  let offen = false, wartet = false, geuebt = 0; const start = Date.now();
+  const sag = (zustand, text, kurz = text) => { body.dataset.hafen = zustand; document.querySelectorAll('.hafenText').forEach((e) => { const t = e.closest('.leiste') ? kurz : text; if (e.textContent !== t) e.textContent = t; }); };
+  const frage = async () => {
+    const c = new AbortController(), uhr = setTimeout(() => c.abort(), 75000);
+    try { const r = await fetch(SPIEL + 'health', { signal: c.signal, cache: 'no-store' }), j = await r.json(); return j.ok ? j : null; } catch { return null; } finally { clearTimeout(uhr); }
+  };
+  const traege = setTimeout(() => { if (!offen) sag('wach', wartet ? 'Server wacht auf, gleich geht es los' : 'Server wacht gerade auf, meist unter einer Minute', 'Server wacht auf'); }, 2500);
+  (async () => {
+    for (;;) {
+      const j = await frage();
+      if (j) {
+        offen = true; clearTimeout(traege); const n = (j.rooms ?? []).reduce((s, r) => s + r.players, 0);
+        const kurz = 'Hafen offen'; sag('offen', n > 1 ? `Hafen offen, ${n} Schiffe unterwegs` : n === 1 ? 'Hafen offen, ein Schiff unterwegs' : 'Hafen offen, du kannst ablegen', kurz);
+        if (wartet) { if (Date.now() - geuebt > 6000) location.href = SPIEL; else knoepfe.forEach((a) => { a.textContent = 'Ablegen'; }); }
+        return;
+      }
+      if (Date.now() - start > 150000) { offen = true; sag('fragt', 'Der Server antwortet nicht. Versuch es trotzdem oder komm später wieder.', 'Keine Antwort'); knoepfe.forEach((a) => { a.textContent = 'Trotzdem öffnen'; }); delete body.dataset.wartet; return; }
+      await new Promise((f) => setTimeout(f, 3000));
+    }
+  })();
+  knoepfe.forEach((a) => a.addEventListener('click', (e) => {
+    if (offen || e.ctrlKey || e.metaKey) return; // wach: ganz normaler Link
+    e.preventDefault(); if (wartet) return; wartet = true; body.dataset.wartet = '';
+    sag('wach', 'Server wacht auf, gleich geht es los', 'Server wacht auf'); knoepfe.forEach((k) => { k.textContent = 'Moment …'; });
+    $('leiste').classList.add('da'); document.querySelector('.uebung').scrollIntoView();
+  }));
+  addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
+
+  // --- Leiste unten, sobald der grosse Knopf weg ist
+  new IntersectionObserver(([x]) => $('leiste').classList.toggle('da', wartet || (!x.isIntersecting && x.boundingClientRect.top < 0))).observe($('los'));
+
+  // --- Film: nur wenn Bewegung und Datenverbrauch erwünscht sind
+  const film = $('film'), halt = $('halt');
+  if (!ruhig && !navigator.connection?.saveData) {
+    const zeig = () => { const an = !film.paused; $('haltForm').setAttribute('d', an ? 'M3 2h4v14H3zM11 2h4v14h-4z' : 'M4 2l12 7-12 7z'); halt.setAttribute('aria-label', an ? 'Video anhalten' : 'Video abspielen'); };
+    let aus = false; film.src = 'schleife.mp4'; film.addEventListener('play', () => { halt.hidden = false; zeig(); }); film.addEventListener('pause', zeig);
+    film.play().catch(() => { halt.hidden = false; zeig(); });
+    halt.addEventListener('click', () => { aus = !film.paused; if (aus) film.pause(); else film.play(); });
+    new IntersectionObserver(([x]) => { if (!x.isIntersecting) film.pause(); else if (!aus) film.play().catch(() => {}); }).observe(film);
+  }
+
+  // --- Übungsschiessen: Schaden = Grundwert × Faktor, wie in combat.ts
+  const K = { eisen: ['Eisenkugel', '#8d98a5'], brand: ['Brandkugel', '#ff8a3a'], saeure: ['Säurekugel', '#8fdc3a'], frost: ['Frostkugel', '#8fd8ff'], kalk: ['Kalkkugel', '#f2ede2'], kette: ['Kettenkugel', '#c9a46a'] };
+  const F = [
+    { n: 'Rostkrebs', h: 'Sein Panzer besteht aus Kalk.', b: 'krebs', alt: 'Roter Krebs mit dickem Panzer neben einem Segelschiff', w: { eisen: 20, brand: 14, saeure: 42 }, best: 'saeure',
+      t: 'Säure löst Kalk auf, und dabei sprudelt Kohlendioxid. Eisen und Feuer prallen am Panzer teilweise ab.', f: 'CaCO<sub>3</sub> + 2 H<sup>+</sup> → Ca<sup>2+</sup> + H<sub>2</sub>O + CO<sub>2</sub>↑' },
+    { n: 'Lavadrache', h: 'Er lebt in glühender Lava und speit Feuer.', b: 'drache', alt: 'Glühender Drache greift ein Dampfschiff an', w: { brand: 10, eisen: 34, frost: 37 }, best: 'frost',
+      t: 'In der Frostkugel steckt Ammoniumnitrat. Löst es sich in Wasser, entzieht es der Umgebung Wärme, genau wie ein Kältepack. Über Feuer lacht der Drache nur.', f: 'NH<sub>4</sub>NO<sub>3</sub>(s) → NH<sub>4</sub><sup>+</sup>(aq) + NO<sub>3</sub><sup>−</sup>(aq), endotherm' },
+    { n: 'Sturmrochen', h: 'Kein Panzer, nur nasse Haut.', b: 'rochen', alt: 'Blau leuchtender Rochen im Regen neben einem Segelschiff', w: { eisen: 34, kette: 30, kalk: 40 }, best: 'kalk',
+      t: 'Gebrannter Kalk reagiert heftig mit Wasser und wird dabei heiss. Gegen Seewesen wirkt er fast doppelt so stark. Ketten zerreissen Segel, aber ein Rochen hat keine.', f: 'CaO + H<sub>2</sub>O → Ca(OH)<sub>2</sub> + Wärme' },
+  ];
+  let r = 0, punkte = 0;
+  const runde = (fokus) => {
+    const g = F[r]; $('qBild').src = `bild/${g.b}.webp`; $('qBild').alt = g.alt; $('qName').textContent = g.n; $('qHinweis').textContent = g.h; $('qWarum').innerHTML = ''; $('qZahl').className = 'zahl';
+    $('qKugeln').replaceChildren(...Object.keys(g.w).map((k) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'kugel'; b.dataset.k = k; b.style.setProperty('--f', K[k][1]); b.innerHTML = `<s></s><b></b><span>${K[k][0]}</span><em></em>`; b.addEventListener('click', () => feuer(k)); return b; }));
+    if (fokus) $('qName').focus({ preventScroll: true });
+  };
+  const feuer = (k) => {
+    const g = F[r], gut = k === g.best, max = Math.max(...Object.values(g.w)); geuebt = Date.now(); if (gut) punkte++;
+    for (const b of $('qKugeln').children) { const q = b.dataset.k; b.disabled = true; b.querySelector('em').textContent = q === 'brand' ? `${g.w[q]} + Brand` : `${g.w[q]} Schaden`; if (q === k) b.setAttribute('aria-label', `${K[q][0]}, deine Wahl, ${g.w[q]} Schaden`); b.querySelector('s').style.width = `${(g.w[q] / max) * 100}%`; b.classList.toggle('beste', q === g.best); b.classList.toggle('wahl', q === k); }
+    const z = $('qZahl'); z.textContent = `−${g.w[k]}`; z.style.color = k === 'eisen' ? '#eef2f5' : K[k][1]; void z.offsetWidth; z.classList.add('an');
+    const letzte = r === F.length - 1, fazit = ['Das wird im Spiel besser.', 'Ein Treffer von drei.', 'Zwei von drei, nicht schlecht.', 'Drei von drei. Du gehörst an die Kanonen.'][punkte];
+    $('qWarum').innerHTML = `<p><strong>${gut ? 'Volltreffer.' : `Besser wäre die ${K[g.best][0]}.`}</strong> ${g.t}</p><div class="formel">${g.f}</div>${letzte ? `<p><strong>${fazit}</strong></p>` : ''}<button class="weiter" type="button">${letzte ? 'Nochmals üben' : 'Nächster Gegner'}</button>`;
+    $('qWarum').querySelector('.weiter').addEventListener('click', () => { geuebt = Date.now(); if (letzte) { r = 0; punkte = 0; } else r++; runde(true); });
+    if (!letzte) new Image().src = `bild/${F[r + 1].b}.webp`;
+  };
+  runde();
+})();
+</script>
+</body>
+</html>

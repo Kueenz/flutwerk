@@ -4,7 +4,7 @@ Sechs Hochkant-Clips (1080×1920, 14–17 s) für TikTok, Instagram Reels und Yo
 Neu rendern: siehe README, Abschnitt «Trailer».
 
 Reihenfolge: ein Clip alle zwei Tage, der stärkste Aufhänger zuerst. Auf jedem Kanal das Video neu hochladen, nicht verlinken.
-Der Link gehört ins Profil: `flutwerk.onrender.com`.
+Der Link gehört ins Profil: `flutwerk.onrender.com/start`, oder die Adresse der statischen Startseite, sobald es sie gibt (siehe README, «Startseite»).
 
 ## 1. Chemie (`5-chemie`)
 **Text:** Eisenkugeln prallen am Krebs ab. Säure nicht: Sein Panzer ist Kalk. Ich baue ein Seeschlacht-Spiel, in dem echte Chemie zählt. Was soll als Nächstes rein?
