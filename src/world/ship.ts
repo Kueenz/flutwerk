@@ -973,7 +973,9 @@ export class Ship {
     const k = 1 - Math.exp(-dt * 4);
     this.y = lerp(this.y, (hB + hS + hP + hN) / 4, k);
     this.pitch = lerp(this.pitch, -Math.atan2(hB - hS, hl * 2) - this.speed * 0.004, k);
-    this.roll = lerp(this.roll, Math.atan2(hP - hN, hb * 2) - this.turnVel * this.speed * 0.02, k);
+    // Krängung in der Kurve: begrenzt, lange Schiffe liegen steifer (Kutter bis ~20°, Sternenkoloss bis ~7°)
+    const lean = clamp(6.5 / S.L, 0.13, 0.5);
+    this.roll = lerp(this.roll, Math.atan2(hP - hN, hb * 2) - lean * Math.tanh((this.turnVel * this.speed * 0.02) / lean), k);
     this.kickRoll *= Math.exp(-dt * 5);
     let sinkY = 0, sinkRoll = 0, sinkPitch = 0;
     if (!this.alive) {

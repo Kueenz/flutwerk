@@ -149,6 +149,20 @@ node scripts/to-artifact.cjs
 - `scripts/music.cjs`: rendert die Musik offline als WAV und misst die Pegel
 - URL-Parameter für Tests: `fresh`, `demo`, `demo=end&lvl=32` (Endspiel-Stand), `zone=mahlstrom`, `ship=fregatte`, `fight=raider`, `ghost`, `elite`, `storm`, `swarm`, `menu=werft`
 
+## Trailer
+
+Sechs Hochkant-Clips (1080×1920, 30 Bilder/s) direkt aus dem Spiel, ohne Bildschirmaufnahme. Eine virtuelle Uhr rechnet Bild für Bild, darum läuft es auch ohne Grafikkarte ruckelfrei (alle sechs: rund 40 Minuten; `--preview`: rund 5).
+
+```
+npm run build
+node scripts/trailer/record.cjs clips --preview      # kleine Vorschau; ohne --preview volle Auflösung
+node scripts/trailer/cut.cjs clips --preview         # Text, Musik, Effekte → clips/fertig/*.mp4 (braucht ffmpeg)
+```
+
+- `clips.cjs`: Drehbuch (Einstellungen, Kamerafahrten, Texte; alle Schnitte liegen auf dem Takt der Musik). Mit `--only 5-chemie/saeure` nur eine Einstellung neu aufnehmen
+- `stage.js`: Regie im Spiel (Kamera, Gegner setzen, Salven auslösen, Schadenssumme), `clock.js`: virtuelle Uhr
+- Texte zum Posten: `docs/TRAILER_TEXTE.md`
+
 ## Aufbau
 
 - `docs/ART_DIRECTION.md` – Leitfaden für die Grafik (Licht, Farben, Regeln, Leistungsbudget)

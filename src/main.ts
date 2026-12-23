@@ -1025,7 +1025,7 @@ async function start(saved: Saved = {}) {
     gold: combat.gold, level: combat.player.level, xp: combat.xp, fire: combat.fireAmmo }));
 
   // Hilfen für automatische Tests und Screenshots
-  window.__fw = { storm: rain, post, zone: zn.id, barks, net, ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), navigate: (x: number, z: number) => navigate(x, z, 'Test'), pois: zn.pois, route: () => route, __routeTick: routeTick, chart, explore, riddleDlg, prog, pvp, account, ready: false };
+  window.__fw = { storm: rain, post, sound, zone: zn.id, barks, net, ship, rig, dayNight, glimmer, renderer, scene, combat, setCourse: (x: number, z: number) => ship.setTarget(x, z), navigate: (x: number, z: number) => navigate(x, z, 'Test'), pois: zn.pois, route: () => route, __routeTick: routeTick, chart, explore, riddleDlg, prog, pvp, account, ready: false };
 
   await step(100, 'Leinen los!');
   let t = Number(params.get('t') ?? 0);
