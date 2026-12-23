@@ -413,7 +413,7 @@ const roomFor = (zone: unknown) => {
 const log = (s: string) => console.log(new Date().toISOString().slice(11, 19), s);
 
 // --- HTTP: das gebaute Spiel ausliefern ---------------------------------------
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.mp3': 'audio/mpeg', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
 async function serve(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://x');
   if (url.pathname.startsWith('/api/')) {
@@ -432,7 +432,7 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
   const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
   const file = join(ROOT, rel);
   if (!file.startsWith(ROOT) || !existsSync(file)) { res.writeHead(404); res.end('nicht gefunden'); return; }
-  res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-cache' });
+  res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : 'no-cache' });
   res.end(await readFile(file));
 }
 

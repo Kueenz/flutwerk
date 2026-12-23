@@ -1255,7 +1255,8 @@ async function start(saved: Saved = {}) {
         combat.enemies.filter((en) => en.alive).map((en) => ({ x: en.x, z: en.z, hostile: en.aggro, raider: en.kind === 'raider', target: en === combat.target, elite: en.elite, ghost: en.ghost, boss: en.boss, gold: en.galleon })), glimmer.swarm,
         remotes.list().map((u) => ({ x: u.x, z: u.z, target: u === combat.target, wanted: pvp.wanted(u.netId) > 0, nemesis: pvp.isNemesis(u.netId) })), combat.loot.netCrates());
     }
-    sound.update(ship.speed / ship.maxSpeed, mood.night, combat.target || combat.enemies.some((en) => en.alive && en.aggro) ? 1 : 0);
+    sound.gewicht = Math.min(1, Math.max(0, (ship.design.shape.L - 7) / 40));
+    sound.update(ship.speed / ship.maxSpeed, mood.night, combat.enemies.some((en) => en.alive && en.aggro && en.boss) ? 2 : combat.target || combat.enemies.some((en) => en.alive && en.aggro) ? 1 : 0);
 
     // UI
     const hh = Math.floor(dayNight.hour), mm = Math.floor((dayNight.hour - hh) * 60);

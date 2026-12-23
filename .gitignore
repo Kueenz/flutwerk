@@ -4,3 +4,4 @@ shots
 *.zip
 data
 clips/
+__pycache__

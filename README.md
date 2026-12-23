@@ -1,7 +1,7 @@
 # Flutwerk
 
 Browser-Schiffs-MMO (Prototyp) in einer versunkenen Welt nach der «Grossen Flut».
-Alles ist aus Code gebaut: Three.js (3D im Browser), TypeScript, Vite.
+Grafik und Modelle sind aus Code gebaut: Three.js (3D im Browser), TypeScript, Vite. Musik und Effekte kommen aus einer kleinen Tondatei (siehe «Ton»).
 
 **Stand:** Grafik- und Inhaltsrunde – neues Licht, versunkene Welt unter dem Wasser, Blitze und Feuer als echte Lichtquellen; zehn Meere bis Stufe 60, Sturmrochen und Glutdrachen, Bosse mit Sperrfeuer, Flutschild, Blitzspule, Ausbau bis Stufe 35 und vier neue Schiffe. Konten mit Cloud-Spielstand. Mehrspieler mit gemeinsamer Welt und Seegefechten.
 
@@ -12,7 +12,7 @@ Alles ist aus Code gebaut: Three.js (3D im Browser), TypeScript, Vite.
 - 21 Schiffsklassen mit eigenen 3D-Modellen – vom Treibholz-Floss bis zum Sternenkoloss mit Reaktor und Tesla-Spulen
 - Logbuch: Kapitän & Talente, Aufträge (Kopfgeld-Brett), Laderaum mit Seltenheiten und Chemie, Werft mit 3D-Vorschau, Waffenkammer, Labor, Crew, Gilde, Bestiarium, Seekarte, Einstellungen
 - Aufträge mit Anzeige im HUD, Crew-Sprüche, Glimmerschwarm, Sturm mit Regen und Blitzen
-- Generative Musik (Lo-Fi auf See, Boom-Bap im Kampf) und Klänge – alles aus Code
+- Bordkapelle: 13 ruhige Seemannsweisen und 4 Kampflieder, alle eigens geschrieben und jedes Mal neu gesetzt (Instrumente, Tonart, Ablauf), dazu Kanonen, Einschläge und Fundstücke mit eigenem Klang
 
 ## Starten
 
@@ -146,7 +146,7 @@ node scripts/to-artifact.cjs
 - `scripts/foehits.mjs [jelly|serpent|raider]`: Breitseiten ohne Browser, zählt Treffer an einem Server-Gegner
 - `scripts/pvpfresh.cjs`: zwei frische Spieler (Stufe 1) – zeigt Hafen und Neulingsschutz
 - `scripts/playthrough.cjs`: Autopilot spielt einige Minuten (Kampf, Aufträge, Logbuch, Nacht, Geist, Schwarm, Boss)
-- `scripts/music.cjs`: rendert die Musik offline als WAV und misst die Pegel
+- `scripts/klang/live.cjs [URL]`: Ton im laufenden Spiel – Datei geladen, kein Effekt stumm, keine Fehler
 - URL-Parameter für Tests: `fresh`, `demo`, `demo=end&lvl=32` (Endspiel-Stand), `zone=mahlstrom`, `ship=fregatte`, `fight=raider`, `ghost`, `elite`, `storm`, `swarm`, `menu=werft`
 
 ## Trailer
@@ -156,12 +156,26 @@ Sechs Hochkant-Clips (1080×1920, 30 Bilder/s) direkt aus dem Spiel, ohne Bildsc
 ```
 npm run build
 node scripts/trailer/record.cjs clips --preview      # kleine Vorschau; ohne --preview volle Auflösung
-node scripts/trailer/cut.cjs clips --preview         # Text, Musik, Effekte → clips/fertig/*.mp4 (braucht ffmpeg)
+node scripts/trailer/cut.cjs clips --preview         # Text, Musik, Effekte → clips/fertig/*.mp4 (braucht ffmpeg); --ton: nur die Tonspuren
 ```
 
 - `clips.cjs`: Drehbuch (Einstellungen, Kamerafahrten, Texte; alle Schnitte liegen auf dem Takt der Musik). Mit `--only 5-chemie/saeure` nur eine Einstellung neu aufnehmen
 - `stage.js`: Regie im Spiel (Kamera, Gegner setzen, Salven auslösen, Schadenssumme), `clock.js`: virtuelle Uhr
 - Texte zum Posten: `docs/TRAILER_TEXTE.md`
+
+## Ton
+
+Das Spiel lädt nach dem Start eine einzige Datei (`public/klang.mp3`, rund 1,1 MB) mit 106 kurzen Klängen. Daraus spielt es die Musik Note für Note selbst.
+
+- `src/ui/melodien.ts` – die Melodien als Text (Noten, Akkorde, Tonart, Tempo)
+- `src/ui/music.ts` – die Bordkapelle: wählt Stück, Instrumente und Ablauf, macht Pausen, legt im Gefecht Trommeln dazu, spielt bei Bossen Kampflieder
+- `src/ui/sound.ts` – Effekte, Meer, Wind, Regen, Begrenzer. Fundstücke klettern auf der Tonleiter der laufenden Musik nach oben, grosse Schiffe donnern tiefer
+- `src/ui/klang.ts` – lädt die Tondatei und spielt einzelne Klänge
+- `scripts/klang/bauen.py` – baut die Tondatei neu (braucht Python mit numpy, scipy, soundfile, dazu ffmpeg, fluidsynth und die Sammlungen unten; Pfade per `VCSL` und `SF2`)
+- `scripts/klang/noten.ts` – prüft die Melodien (Taktlängen, Tonumfang, Akkordtöne): `npx tsx scripts/klang/noten.ts`
+- `scripts/klang/hoeren.cjs <Ordner> [szene,…]` – Hörproben als WAV samt Lautheit (`tag`, `nacht`, `gefecht`, `boss`, `sammeln`, `kanonen`, `effekte`)
+
+Klangmaterial: [VCSL](https://github.com/sgossner/VCSL) (CC0) und Fluid R3 GM (MIT, © Frank Wen). Der Lizenztext liegt in `public/klang-lizenz.txt` und wird mit ausgeliefert.
 
 ## Aufbau
 

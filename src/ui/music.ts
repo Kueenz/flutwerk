@@ -1,233 +1,202 @@
-// Generative Musik: gemütlicher Lo-Fi-Soundtrack für die Fahrt, Boom-Bap-Groove mit Swing im Kampf.
-// Alles aus Oszillatoren und Rauschen – keine Audiodateien.
+// Bordkapelle: spielt eigene Piratenlieder (melodien.ts) mit Gitarre, Harfe, Konzertina, Flöte und Geige.
+// Damit das stundenlang angenehm bleibt: Melodie nur rund die Hälfte der Zeit, dazwischen Luft und Meer,
+// jedes Lied erst wieder, wenn alle dran waren, jedes Mal andere Instrumente und andere Tonlage.
+// Kleine Gefechte legen nur Trommeln und Celli darunter; eigene Kampfmusik gibt es nur bei Bossen.
+import { type Klang, type Instrument } from './klang';
+import { STUECKE, takte, akkord, dreiklang, grundton, type Akkord, type Note, type Stueck } from './melodien';
 
-const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
-
-// Akkorde (Stimmen) und Basstöne, je ein Takt
-const PROG_A = [
-  { v: [53, 57, 60, 64], b: 41 }, // Fmaj7
-  { v: [52, 55, 59, 62], b: 40 }, // Em7
-  { v: [50, 53, 57, 60, 64], b: 38 }, // Dm9
-  { v: [52, 55, 59, 62], b: 36 }, // Cmaj9 (ohne Grundton)
-];
-const PROG_B = [
-  { v: [50, 53, 57, 60], b: 46 }, // Bbmaj7 (Dm/Bb)
-  { v: [52, 55, 60, 64], b: 45 }, // Am7
-  { v: [50, 53, 58, 62], b: 43 }, // Gm9
-  { v: [52, 55, 57, 61], b: 45 }, // A7sus → A
-];
-const PENTA = [65, 67, 69, 72, 74, 77, 79, 81];
-
-// Boom-Bap: 16 Schritte pro Takt (1 = voll, 0.35 = Geisterschlag)
-const KICK = [1, 0, 0, 0, 0, 0, 0, 0.35, 0, 0, 1, 0, 0, 0.3, 0, 0];
-const KICK2 = [1, 0, 0, 0.35, 0, 0, 0, 0, 0, 0, 1, 0, 0.8, 0, 0, 0];
-const SNARE = [0, 0, 0, 0, 1, 0, 0, 0.22, 0, 0, 0, 0, 1, 0, 0, 0.25];
-const HAT = [0.8, 0, 0.45, 0.2, 0.8, 0, 0.45, 0, 0.8, 0.2, 0.45, 0, 0.8, 0, 0.6, 0.25];
+type Begleitung = 'keine' | 'tropfen' | 'zupf' | 'schlag' | 'harfe';
+interface Takt {
+  ch: Akkord; bpm: number; ton: number; dur: boolean; mel?: Note[]; lead?: Instrument; okt?: number; v?: number; zweite?: Instrument;
+  begl: Begleitung; muster: number; pad: number; bass: number; trommel: number; kampf?: boolean; fuell?: boolean; ende?: boolean;
+}
+const ZUPF = [[0, 1, 2, 3, 2, 1], [0, 2, 3, 1, 3, 2], [0, -1, 2, 3, -1, 2], [0, 1, 3, 2, 3, 1]];
+// Rahmentrommel im 6/8: klare Schläge und viele leise Geisterschläge
+const RAHMEN = [[1, 0, 0.18, 0.55, 0.16, 0.3], [0.9, 0.15, 0.3, 0, 0.5, 0.2]];
+const GEIST = [[0, 0.3, 0, 0.2, 0, 0.34], [0, 0.18, 0.3, 0.75, 0, 0.26]];
+const LEAD_V: Partial<Record<Instrument, number>> = { konz: 0.8, geige: 0.74, floete: 0.92, harfe: 1.1, horn: 1.0 };
 
 export class Music {
-  private bus: GainNode;
-  private drums: GainNode;
-  private calm: GainNode;
-  private padF: BiquadFilterNode;
-  private verb: ConvolverNode;
-  private send: GainNode;
-  private noise: AudioBuffer;
-  private timer = 0;
-  private step = 0;
-  private bar = 0;
-  private next = 0;
-  private bpm = 84;
-  private swing = 0.17;
-  private intensity = 0;
-  private night = 0;
-  private mel = 3;
+  private bus: GainNode; private duck: GainNode; private pegel: GainNode; private kanal: Record<string, AudioNode> = {}; private schlag: GainNode; private hall: GainNode;
+  private timer = 0; private plan: Takt[] = []; private takt: Takt | null = null; private achtel = 6; private next = 0;
+  private kampf = 0; private stufe = 0; private night = 0; private beutel: Stueck[] = []; private zuletzt = ''; private gespielt: string[] = []; private war = false; private nLied = 0;
   on = true;
+  /** austauschbar, damit Prüfläufe wiederholbar sind */
+  rnd: () => number = Math.random;
 
-  constructor(private ctx: AudioContext, out: AudioNode) {
-    // weisses Rauschen für Snare und Hi-Hats
-    const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-    const nd = nb.getChannelData(0);
-    for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-    this.noise = nb;
-    this.bus = ctx.createGain();
-    this.bus.gain.value = 0;
-    // Lo-Fi: oben etwas weich, leichtes Rauschen
-    const tone = ctx.createBiquadFilter();
-    tone.type = 'lowpass'; tone.frequency.value = 5200; tone.Q.value = 0.3;
-    this.bus.connect(tone).connect(out);
-    // Hall aus erzeugter Impulsantwort
-    this.verb = ctx.createConvolver();
-    this.verb.buffer = this.impulse(2.8);
-    this.send = ctx.createGain();
-    this.send.gain.value = 0.5;
-    this.send.connect(this.verb).connect(this.bus);
-    this.drums = ctx.createGain(); this.drums.gain.value = 0; this.drums.connect(this.bus);
-    this.calm = ctx.createGain(); this.calm.gain.value = 0.35; this.calm.connect(this.bus);
-    this.padF = ctx.createBiquadFilter();
-    this.padF.type = 'lowpass'; this.padF.frequency.value = 900; this.padF.Q.value = 0.7;
-    this.padF.connect(this.bus); this.padF.connect(this.send);
-    this.vinyl();
-  }
-
-  private impulse(sec: number) {
-    const c = this.ctx, n = Math.floor(c.sampleRate * sec);
-    const b = c.createBuffer(2, n, c.sampleRate);
-    for (let ch = 0; ch < 2; ch++) {
-      const d = b.getChannelData(ch);
-      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2.6);
-    }
-    return b;
-  }
-
-  /** leises Knistern wie von einer Schallplatte */
-  private vinyl() {
-    const c = this.ctx, n = c.sampleRate * 3;
-    const b = c.createBuffer(1, n, c.sampleRate);
-    const d = b.getChannelData(0);
-    for (let i = 0; i < n; i++) d[i] = Math.random() < 0.0006 ? (Math.random() * 2 - 1) * 0.9 : (Math.random() * 2 - 1) * 0.012;
-    const s = c.createBufferSource(); s.buffer = b; s.loop = true;
-    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1200;
-    const g = c.createGain(); g.gain.value = 0.05;
-    s.connect(hp).connect(g).connect(this.bus);
-    s.start();
+  constructor(private ctx: BaseAudioContext, out: AudioNode, raum: AudioNode, private klang: Klang) {
+    const g = (v: number) => { const n = ctx.createGain(); n.gain.value = v; return n; };
+    this.bus = g(0); this.duck = g(1); this.pegel = g(1); this.bus.connect(this.pegel).connect(this.duck).connect(out);
+    this.hall = g(0); this.hall.connect(raum);
+    this.schlag = g(0); this.schlag.connect(this.bus);
+    // Platz auf der Bühne: links Gitarre, rechts Harfe, Melodie leicht versetzt in der Mitte
+    const kanal = (k: string, pan: number, hall: number, ziel: AudioNode = this.bus) => {
+      const e = g(1), p = ctx.createStereoPanner(), s = g(hall); p.pan.value = pan; e.connect(p).connect(ziel); p.connect(s).connect(this.hall); this.kanal[k] = e;
+    };
+    kanal('gitarre', -0.32, 0.22); kanal('harfe', 0.34, 0.4); kanal('bass', 0, 0.04); kanal('lead', 0.08, 0.36); kanal('zwei', -0.16, 0.42);
+    kanal('pad', 0, 0.55); kanal('cello', -0.1, 0.22, this.schlag); kanal('trommel', 0.06, 0.24, this.schlag); kanal('leise', 0.12, 0.2); kanal('gross', 0, 0.3);
   }
 
   start() {
     if (this.timer) return;
-    this.next = this.ctx.currentTime + 0.1;
-    this.bus.gain.setTargetAtTime(this.on ? 0.85 : 0, this.ctx.currentTime, 1.5);
-    this.timer = window.setInterval(() => this.schedule(), 60);
+    this.next = this.ctx.currentTime + 0.3; this.setOn(this.on);
+    this.timer = window.setInterval(() => {
+      const t = this.ctx.currentTime; if (!this.klang.bereit) { this.next = t + 0.2; return; }
+      if (this.next < t - 0.1) this.next = t + 0.05; // Tab war eingefroren: nicht alles nachholen
+      this.spiele(t + (document.hidden ? 1.8 : 0.35));
+    }, 70);
   }
-  setOn(on: boolean) {
-    this.on = on;
-    this.bus.gain.setTargetAtTime(on ? 0.85 : 0, this.ctx.currentTime, 0.4);
+  setOn(on: boolean) { this.on = on; for (const g of [this.bus, this.hall]) g.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, on ? 0.8 : 0.3); }
+
+  /** Kampf: 0 Ruhe, 1 Gefecht, 2 Boss. Nacht 0..1. Wird fünfmal pro Sekunde gerufen */
+  update(kampf: number, night: number, t = this.ctx.currentTime) {
+    this.night = night; this.stufe = kampf;
+    const ziel = Math.min(1, kampf); this.kampf += (ziel - this.kampf) * (ziel > this.kampf ? 0.12 : 0.03); // rasch da, langsam weg
+    this.schlag.gain.setTargetAtTime(this.takt?.kampf ? 1 : this.kampf * 0.8, t, 0.4);
   }
 
-  /** Kampf-Intensität (0 = Ruhe, 1 = Gefecht) und Nacht (0..1) */
-  update(intensity: number, night: number) {
-    const t = this.ctx.currentTime;
-    this.intensity += (intensity - this.intensity) * 0.25;
-    this.night = night;
-    this.drums.gain.setTargetAtTime(this.intensity * 0.9, t, 0.6);
-    this.calm.gain.setTargetAtTime((1 - this.intensity) * (0.35 - night * 0.25), t, 0.8);
-    this.padF.frequency.setTargetAtTime(700 + this.intensity * 900 - night * 250, t, 0.8);
+  /** Musik kurz zurücknehmen, damit ein Knall Platz hat */
+  ducken(t: number, k = 0.5) { const g = this.duck.gain; g.cancelScheduledValues(t); g.setTargetAtTime(k, t, 0.02); g.setTargetAtTime(1, t + 0.22, 0.45); }
+
+  /** Töne, die gerade zu Lied und Akkord passen (tief nach hoch) – für Klänge beim Einsammeln */
+  leiter(): number[] {
+    const T = this.takt, ton = T?.ton ?? 2, dur = T?.dur ?? false, ch = dreiklang(T?.ch ?? { pc: 2, moll: true });
+    const ok = (dur ? [0, 2, 4, 7, 9] : [0, 3, 5, 7, 10]).map((i) => (ton + i) % 12).filter((p) => ch.includes(p) || !ch.some((c) => (p - c + 12) % 12 === 1 || (c - p + 12) % 12 === 1));
+    const out: number[] = []; for (let m = 64; m <= 84; m++) if (ok.includes(m % 12)) out.push(m); return out;
+  }
+  akkordtoene() { return dreiklang(this.takt?.ch ?? { pc: 2, moll: true }); }
+
+  // ------------------------------------------------------------- Ablauf
+  private zug() {
+    const art = this.stufe >= 2 ? 'kampf' : this.night > 0.6 ? 'nacht' : 'tag';
+    const passt = (s: Stueck) => (art === 'kampf' ? s.art === 'kampf' : s.art !== 'kampf' && (art !== 'nacht' || s.art !== 'munter'));
+    let i = this.beutel.findIndex(passt);
+    if (i < 0) { // Beutel neu füllen und mischen; die zuletzt gespielten Lieder kommen erst in der zweiten Hälfte wieder
+      const neu = STUECKE.filter((s) => passt(s) && !this.beutel.includes(s));
+      for (let k = neu.length - 1; k > 0; k--) { const j = Math.floor(this.rnd() * (k + 1)); [neu[k], neu[j]] = [neu[j], neu[k]]; }
+      const frisch = this.gespielt.slice(-Math.floor(neu.length / 2)), alt = neu.filter((s) => frisch.includes(s.name)).sort((a, b) => frisch.indexOf(a.name) - frisch.indexOf(b.name));
+      this.beutel.push(...neu.filter((s) => !frisch.includes(s.name)), ...alt); i = this.beutel.findIndex(passt);
+    }
+    const s = this.beutel.splice(i, 1)[0]; this.zuletzt = s.name; this.gespielt.push(s.name); if (this.gespielt.length > 12) this.gespielt.shift(); return s;
+  }
+  private aus<T>(a: T[]) { return a[Math.floor(this.rnd() * a.length)]; }
+
+  /** ein ganzer Abschnitt: Vorspiel, Lied, Nachspiel, Luft */
+  private komponiere() {
+    const s = this.zug(), nacht = this.night > 0.6, A = takte(s.a, s.vz), B = takte(s.b, s.vz), aC = s.ac.split(' ').map(akkord), bC = s.bc.split(' ').map(akkord);
+    if (s.art === 'kampf') return this.kampfplan(s, A, B, aC, bC);
+    // Tonlage wechselt von Lied zu Lied, bleibt aber im bequemen Bereich
+    const alle = [...A, ...B].flat().map((n) => n.m), hoch = Math.max(...alle), tief = Math.min(...alle);
+    const tr = this.aus([-3, -2, 0, 0, 2, 3].filter((k) => hoch + k <= 82 && tief + k >= 59).concat(hoch > 82 ? [-2] : []));
+    const um = (c: Akkord): Akkord => ({ pc: (c.pc + tr + 12) % 12, moll: c.moll }), mel = (T: Note[][], i: number) => T[i].map((n) => ({ ...n, m: n.m + tr }));
+    const grund = { bpm: s.bpm * (nacht ? 0.93 : 1), ton: (grundton(s.ton) + tr + 12) % 12, dur: !!s.dur };
+    const leads: Instrument[] = nacht ? ['harfe', 'floete', 'konz'] : s.art === 'munter' ? ['konz', 'geige', 'floete'] : ['floete', 'geige', 'harfe', 'konz'];
+    const l1 = this.aus(leads), l2 = this.aus(leads.filter((l) => l !== l1)), z: Instrument = l1 === 'konz' || l2 === 'konz' ? 'streich' : 'konz';
+    const b1 = this.aus<Begleitung>(l1 === 'harfe' ? ['zupf'] : nacht ? ['harfe', 'zupf'] : ['zupf', 'zupf', 'harfe']), mu = Math.floor(this.rnd() * ZUPF.length), mu2 = (mu + 1 + Math.floor(this.rnd() * 3)) % ZUPF.length;
+    const T = (ch: Akkord, x: Partial<Takt>): Takt => ({ ...grund, ch: um(ch), begl: b1, muster: mu, pad: 0, bass: 0, trommel: 0, ...x });
+    // Vorspiel
+    for (let i = 0; i < 4; i++) this.plan.push(T(aC[[0, 1, 0, 7][i]], { bass: i > 1 ? 0.7 : 0 }));
+    // Lied in wechselndem Aufbau, damit es nie gleich abläuft
+    const bau = this.aus(['AAB', 'ABA', 'AABA', 'ABB', nacht ? 'AB' : 'AABB']); let nA = 0, nB = 0;
+    [...bau].forEach((teil, k) => {
+      const a = teil === 'A', n = a ? nA++ : nB++, letzter = k === bau.length - 1, voll = n > 0 || (letzter && !nacht);
+      for (let i = 0; i < 8; i++) this.plan.push(T((a ? aC : bC)[i], { mel: mel(a ? A : B, i), lead: a ? (n ? l2 : l1) : n ? l1 : l2, muster: a ? mu : mu2, begl: voll && s.art === 'munter' ? 'schlag' : b1,
+        pad: voll ? 0.9 : k ? 0.55 : 0.3, bass: 1, trommel: nacht ? 0 : s.art === 'munter' ? (k ? 0.8 : 0.45) : voll ? 0.45 : 0, zweite: voll ? z : undefined }));
+    });
+    // Nachspiel und Luft: Akkorde verklingen, einzelne Harfentöne, dann hört man das Meer
+    for (let i = 0; i < 4; i++) this.plan.push(T(aC[[0, 1, 0, 7][i]], { bass: i < 2 ? 0.6 : 0, pad: 0.4 - i * 0.1, begl: i < 3 ? b1 : 'tropfen', muster: 2 }));
+    const luft = 4 + Math.floor(this.rnd() * 4) + (this.nLied++ % 3 === 2 ? 3 : 0); // 8 bis 20 Sekunden
+    for (let i = 0; i < luft; i++) this.plan.push(T(aC[[0, 0, 1, 1, 0, 0, 3, 7][i % 8]], { begl: this.rnd() < 0.55 ? 'tropfen' : 'keine', pad: i % 4 < 2 ? 0.34 : 0 }));
   }
 
-  private schedule() {
-    const sd = 60 / this.bpm / 4;
-    while (this.next < this.ctx.currentTime + 0.25) {
-      const swung = this.step % 2 === 1 ? this.next + sd * this.swing : this.next;
-      this.play(this.step, swung, sd);
-      this.next += sd;
-      this.step = (this.step + 1) % 16;
-      if (this.step === 0) this.bar++;
+  private kampfplan(s: Stueck, A: Note[][], B: Note[][], aC: Akkord[], bC: Akkord[]) {
+    const T = (ch: Akkord, x: Partial<Takt>): Takt => ({ ch, bpm: s.bpm, ton: grundton(s.ton), dur: false, begl: 'keine', muster: 0, pad: 0.7, bass: 1, trommel: 1, kampf: true, ...x });
+    if (!this.war) for (let i = 0; i < 2; i++) this.plan.push(T(aC[0], { pad: 0.5, trommel: 0.7, fuell: i === 1 }));
+    for (const [k, teil] of ['A', 'B', 'A', 'B'].entries()) for (let i = 0; i < 8; i++) this.plan.push(T((teil === 'A' ? aC : bC)[i], { mel: (teil === 'A' ? A : B)[i], lead: k % 2 ? 'horn' : 'geige', zweite: k > 1 ? 'chor' : 'horn', okt: k % 2 ? -12 : 0, pad: k > 1 ? 1.1 : 0.8, fuell: i === 7 }));
+  }
+
+  /** Trailer: Thema sofort mit voller Kraft, Kadenz auf den Schlussbildschirm (endTakt), dort klingt der Schlussakkord aus */
+  trailer(name: string, endTakt: number, ruhig = false) {
+    const s = STUECKE.find((q) => q.name === name)!, A = takte(s.a, s.vz), B = takte(s.b, s.vz), C = s.ac.split(' ').map(akkord), D = s.bc.split(' ').map(akkord), n = endTakt;
+    const reihe = [...A.map((m, i) => ({ m, c: C[i], b: false })), ...B.map((m, i) => ({ m, c: D[i], b: true }))], schluss = reihe.slice(14, 15);
+    const lauf = [...reihe.slice(0, n - 1), ...schluss]; // vorletzter Takt der Melodie führt auf den Schluss
+    this.plan = lauf.map((x, i) => ({ ch: x.c, bpm: 84, ton: grundton(s.ton), dur: !!s.dur, mel: x.m, lead: ruhig ? (x.b ? 'geige' : 'konz') : x.b ? 'horn' : 'geige', okt: !ruhig && x.b ? -12 : 0,
+      zweite: ruhig ? (i > 3 ? 'streich' : undefined) : i > 3 ? 'chor' : 'horn', begl: ruhig ? 'schlag' : 'keine', muster: 0, pad: ruhig ? 0.5 : 0.95, bass: 1, trommel: 1, kampf: true, fuell: i === n - 1 || i === 3, v: 1 } as Takt));
+    const t = reihe[15]; this.plan.push({ ...this.plan[0], ch: t.c, mel: [{ at: 0, len: 6, m: t.m[0].m }], trommel: 0, ende: true, zweite: 'chor' });
+    for (let i = 0; i < 6; i++) this.plan.push({ ...this.plan[0], ch: i % 2 ? reihe[6].c : t.c, mel: undefined, begl: 'harfe', muster: i % 2, trommel: 0, pad: 0.8, bass: 0.7, zweite: undefined, ende: true }); // Harfe trägt den Schlussbildschirm
+    this.kampf = 1; this.stufe = 2; this.war = true; this.achtel = 6; this.takt = null; this.schlag.gain.setValueAtTime(1, 0);
+    for (const g of [this.bus, this.hall]) { g.gain.cancelScheduledValues(0); g.gain.setValueAtTime(1, 0); }
+  }
+
+  /** alles bis zum Zeitpunkt „bis“ einplanen */
+  spiele(bis: number) {
+    while (this.next < bis) {
+      if (this.achtel >= 6) {
+        this.achtel = 0;
+        // Boss kommt oder geht: das laufende Lied am Taktende verlassen
+        const boss = this.stufe >= 2; if (boss !== this.war) { this.plan = []; if (!boss) this.plan.push(...this.ausklang()); }
+        if (!this.plan.length) this.komponiere();
+        this.war = boss;
+        // kleines Gefecht mitten in der Stille: nicht warten, bis das nächste Lied anfängt
+        if (this.kampf > 0.4 && !boss) while (this.plan.length > 1 && this.plan[0].pad === 0 && !this.plan[0].mel && this.plan[0].begl === 'keine') this.plan.shift();
+        this.takt = this.plan.shift()!;
+      }
+      const T = this.takt!, e = 60 / (T.bpm * (T.kampf ? 1 : 1 + this.kampf * 0.07)) / 3, i = this.achtel;
+      const wiege = T.kampf ? [0, 0.03, 0][i % 3] : [0, 0.07, 0.02][i % 3]; // leichtes Schaukeln statt Metronom
+      this.schritt(T, i, this.next + wiege * e, e); this.next += e; this.achtel++;
     }
   }
+  private ausklang(): Takt[] {
+    const T = this.takt; if (!T) return [];
+    const c = { ...T, mel: undefined, kampf: false, trommel: 0, fuell: false, zweite: undefined, bpm: 60, ch: { pc: T.ton, moll: !T.dur } };
+    return [{ ...c, begl: 'harfe', pad: 0.8, bass: 1, muster: 0 }, { ...c, begl: 'tropfen', pad: 0.5, bass: 0 }, { ...c, begl: 'tropfen', pad: 0.3, bass: 0 }, { ...c, begl: 'keine', pad: 0, bass: 0 }];
+  }
 
-  private play(s: number, t: number, sd: number) {
-    const prog = Math.floor(this.bar / 8) % 2 ? PROG_B : PROG_A;
-    const ch = prog[this.bar % 4];
-    const fight = this.intensity > 0.08;
-    // Pad: ganzer Takt, weiche Flächen
-    if (s === 0) for (const m of ch.v) this.pad(mtof(m), t, sd * 16);
-    // E-Piano: Akkord-Tupfer
-    if (s === 0 || s === 10 || (fight && s === 7)) {
-      const notes = s === 0 ? ch.v : ch.v.slice(1);
-      notes.forEach((m, i) => this.keys(mtof(m + 12), t + i * 0.012, s === 0 ? 0.05 : 0.035));
-    }
+  private schritt(T: Takt, i: number, t: number, e: number) {
+    const K = this.kanal, k = this.klang, h = (v: number) => v * (0.86 + this.rnd() * 0.28), n = (ins: Instrument, m: number, ka: string, t0: number, d: number, v: number, aus?: number) => k.note(ins, m, K[ka], t0, d, v, aus);
+    const tri = dreiklang(T.ch), bei = (pc: number, ab: number) => ab + ((pc - ab) % 12 + 12) % 12, bas = bei(tri[0], 36);
+    if (i === 0) this.pegel.gain.setTargetAtTime(T.kampf ? 1.35 : 1, t, T.kampf ? 0.05 : 0.8); // Bossmusik darf lauter sein
+    // Klangteppich
+    if (i === 0 && T.pad > 0.02) for (const pc of tri) n('streich', bei(pc, T.kampf ? 50 : 53), 'pad', t, e * 5.9, T.pad * (T.kampf ? 0.34 : 0.17), T.kampf ? 0.5 : 1.3);
+    if (T.kampf && T.zweite === 'chor' && i === 0) for (const pc of tri.slice(0, 2)) n('chor', bei(pc, 48), 'pad', t, e * (T.ende ? 9 : 5.8), 0.42, 0.6);
     // Bass
-    if (s === 0) this.bass(mtof(ch.b), t, sd * 7, 0.22);
-    if (s === 10) this.bass(mtof(ch.b + (this.bar % 2 ? 7 : 0)), t, sd * 4, 0.17);
-    if (s === 14 && fight) this.bass(mtof(ch.b + 12), t, sd * 2, 0.1);
-    // Glockenspiel-Melodie (nachts seltener)
-    if (s % 2 === 0 && Math.random() < (fight ? 0.1 : 0.16) * (1 - this.night * 0.5)) {
-      this.mel = Math.max(0, Math.min(PENTA.length - 1, this.mel + Math.round((Math.random() - 0.5) * 3)));
-      this.bell(mtof(PENTA[this.mel] + (this.night > 0.5 ? -12 : 0)), t);
+    if (T.bass && i === 0) n('bass', bas, 'bass', t, e * (T.kampf ? 2 : 4.6), h(T.bass * (T.kampf ? 0.72 : 0.42)), 0.25);
+    if (T.bass && i === 3 && !T.ende) n('bass', T.kampf || this.rnd() < 0.4 ? bei(tri[2], 36) - (bei(tri[2], 36) > 45 ? 12 : 0) : bas, 'bass', t, e * 2.6, h(T.bass * (T.kampf ? 0.42 : 0.28)), 0.2);
+    // Begleitung
+    const st = [bei(tri[0], T.begl === 'harfe' ? 50 : 45), 0, 0, 0]; for (let q = 1; q < 4; q++) { let m = st[q - 1] + (q === 1 ? 5 : 2); while (!tri.includes(m % 12)) m++; st[q] = m; } // Grundton, dann weite Lage
+    if (T.begl === 'zupf') { const p = ZUPF[T.muster][i]; if (p >= 0) n('gitarre', st[p], 'gitarre', t + this.rnd() * 0.012, e * (i === 0 ? 5 : 3), h(i === 0 ? 0.42 : i === 3 ? 0.34 : 0.26), 0.35); }
+    if (T.begl === 'harfe') { const p = ZUPF[T.muster][i]; if (p >= 0) n('harfe', st[p], 'harfe', t + this.rnd() * 0.012, 2.4, h(i === 0 ? 0.42 : 0.28) * (T.kampf ? 1.7 : 1), 0.5); }
+    if (T.begl === 'schlag') { if (i === 0) n('gitarre', st[0], 'gitarre', t, e * 3, h(0.42), 0.25); if (i === 2 || i === 3 || i === 5) st.slice(1).forEach((m, q) => n('gitarre', m, 'gitarre', t + (i === 5 ? 2 - q : q) * 0.014, e * 1.4, h(i === 3 ? 0.3 : 0.18), 0.12)); }
+    if (T.begl === 'tropfen' && (i === 0 || i === 3) && this.rnd() < (i ? 0.45 : 0.8)) { const L = this.leiter(); n('harfe', L[Math.floor(this.rnd() * Math.min(8, L.length))] - (this.night > 0.6 ? 12 : 0), 'harfe', t + this.rnd() * 0.05, 2.6, h(0.32), 0.7); }
+    // Melodie mit Atem, kleinen Verzierungen und zweiter Stimme
+    for (const q of T.mel ?? []) if (q.at === i) {
+      const l = T.lead!, m = q.m + (T.okt ?? 0), v = (LEAD_V[l] ?? 0.5) * (T.kampf ? 1.25 : 1) * (T.v ?? 1) * (i === 0 ? 1.05 : i === 3 ? 0.98 : 0.86), d = l === 'harfe' ? Math.max(2, q.len * e) : q.len * e * (q.len === 1 ? 0.88 : 0.96);
+      let vor = 0; // Vorschlag: kurze Note darüber, wie bei Fiddle und Konzertina üblich
+      if (q.len >= 3 && l !== 'harfe' && l !== 'horn' && !T.ende && this.rnd() < 0.22) { const L = this.leiter(), o = L.find((x) => x > q.m) ?? q.m + 2; if (o - q.m <= 4) { vor = 0.055; n(l, o, 'lead', t, 0.05, v * 0.55, 0.03); } }
+      n(l, m, 'lead', t + vor + this.rnd() * 0.01, T.ende ? e * 8 : d, h(v), l === 'harfe' ? 0.6 : T.ende ? 1.2 : 0.14);
+      if (T.kampf && l === 'geige') n('horn', m - 12, 'zwei', t, d, h(0.5), 0.15);
+      else if (T.kampf && l === 'horn') n('geige', q.m, 'zwei', t, d, h(0.4), 0.15);
+      else if (T.zweite && q.len >= 2) { let u = m - 3; while (!tri.includes(((u % 12) + 12) % 12)) u--; n(T.zweite, u, 'zwei', t + 0.01, d, h(T.zweite === 'streich' ? 0.4 : 0.26), 0.2); }
     }
-    // ruhiger Groove: Shaker-Achtel und Rimshot
-    if (s % 2 === 0) this.hat(t, s % 4 === 0 ? 0.5 : 0.3, this.calm, 0.03);
-    if (s === 4 || s === 12) this.rim(t, this.calm);
-    // Kampf: Boom-Bap mit Geisterschlägen
-    const k = (this.bar % 2 ? KICK2 : KICK)[s];
-    if (k) this.kick(t, k);
-    if (SNARE[s]) this.snare(t, SNARE[s]);
-    if (HAT[s]) this.hat(t, HAT[s], this.drums, s === 14 ? 0.12 : 0.045);
-  }
-
-  // ------------------------------------------------------------- Klangerzeuger
-  private env(g: GainNode, t: number, a: number, peak: number, d: number) {
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(peak, t + a);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
-  }
-  private pad(f: number, t: number, dur: number) {
-    const c = this.ctx, g = c.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.022, t + 1.2);
-    g.gain.setValueAtTime(0.022, t + dur - 0.3);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 1.2);
-    for (const det of [-6, 7]) {
-      const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = det;
-      o.connect(g); o.start(t); o.stop(t + dur + 1.3);
+    // leises Schlagwerk im Lied
+    if (T.trommel && !T.kampf) {
+      const r = RAHMEN[T.muster % 2][i]; if (r) k.spiel(i % 3 ? 'rand' : 'rahmen', K.leise, t, { v: h(r * T.trommel * 0.34), rate: 0.96 + this.rnd() * 0.06 });
+      k.spiel(i % 2 ? 'schuettel2' : 'schuettel', K.leise, t, { v: h((i % 3 ? 0.045 : 0.08) * T.trommel) });
     }
-    g.connect(this.padF);
-  }
-  private keys(f: number, t: number, v: number) {
-    const c = this.ctx, car = c.createOscillator(), mod = c.createOscillator(), mg = c.createGain(), g = c.createGain();
-    car.type = 'sine'; car.frequency.value = f;
-    mod.type = 'sine'; mod.frequency.value = f * 2;
-    mg.gain.setValueAtTime(f * 1.2, t); mg.gain.exponentialRampToValueAtTime(f * 0.05, t + 0.6);
-    mod.connect(mg).connect(car.frequency);
-    this.env(g, t, 0.006, v, 1.4);
-    car.connect(g); g.connect(this.bus); g.connect(this.send);
-    car.start(t); mod.start(t); car.stop(t + 1.5); mod.stop(t + 1.5);
-  }
-  private bass(f: number, t: number, dur: number, v: number) {
-    const c = this.ctx, o = c.createOscillator(), lp = c.createBiquadFilter(), g = c.createGain();
-    o.type = 'triangle'; o.frequency.value = f;
-    lp.type = 'lowpass'; lp.frequency.value = 420;
-    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + 0.02);
-    g.gain.setValueAtTime(v * 0.8, t + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.15);
-    o.connect(lp).connect(g).connect(this.bus);
-    o.start(t); o.stop(t + dur + 0.2);
-  }
-  private bell(f: number, t: number) {
-    const c = this.ctx, g = c.createGain();
-    this.env(g, t, 0.004, 0.035, 1.6);
-    for (const [r, a] of [[1, 1], [2.76, 0.3], [5.4, 0.1]]) {
-      const o = c.createOscillator(), og = c.createGain();
-      o.type = 'sine'; o.frequency.value = f * r; og.gain.value = a;
-      o.connect(og).connect(g); o.start(t); o.stop(t + 1.7);
+    // Gefecht: Trommeln und Celli liegen immer bereit, hörbar macht sie erst die Kampfstufe
+    if (this.kampf > 0.04 || T.kampf) {
+      const mu = T.muster % 2, r = RAHMEN[mu][i], g = GEIST[mu][i];
+      if (!T.ende) {
+        if (r) k.spiel(i % 3 ? 'rahmen2' : 'rahmen', K.trommel, t, { v: h(r * (T.kampf ? 0.66 : 0.95)), rate: 0.86 + this.rnd() * 0.05 });
+        if (g) k.spiel(this.rnd() < 0.5 ? 'snare' : 'snare2', K.trommel, t, { v: h(g * (T.kampf ? 0.45 : 0.36)) });
+        if (T.kampf || i % 3 !== 1) n('cello', (i === 2 || i === 5 ? bei(tri[2], 38) : bei(tri[0], 38)) - (bei(tri[0], 38) > 46 ? 12 : 0), 'cello', t, e * 0.8, h((i % 3 ? 0.6 : 0.95) * (T.kampf ? 1.2 : 0.95)), 0.08);
+      }
+      if (T.kampf) {
+        if (i === 0 && (!T.ende || T.mel)) { k.spiel('gross', K.gross, t, { v: T.ende ? 0.85 : h(0.62) }); n('pauke', bei(tri[0], 38) > 48 ? bei(tri[0], 38) - 12 : bei(tri[0], 38), 'gross', t, 1.5, T.ende ? 0.9 : h(0.6), 0.4); }
+        if (i === 3 && !T.ende) k.spiel('gross', K.gross, t, { v: h(0.36), rate: 1.12 });
+        if (T.fuell && i >= 3) for (let q = 0; q < 2; q++) { k.spiel('snare', K.trommel, t + q * e / 2, { v: 0.2 + (i - 3) * 0.12 + q * 0.05 }); n('pauke', bei(tri[0], 41), 'gross', t + q * e / 2, 0.6, 0.18 + (i - 3) * 0.12, 0.2); }
+        if (T.fuell && i === 0) k.spiel('becken', K.gross, t, { v: 0.3, rate: 2 / (6 * e) }); // Beckenwirbel, Höhepunkt auf dem nächsten Takt
+      }
     }
-    g.connect(this.bus); g.connect(this.send);
-  }
-  private kick(t: number, v: number) {
-    const c = this.ctx, o = c.createOscillator(), g = c.createGain();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(44, t + 0.12);
-    this.env(g, t, 0.002, 0.55 * v, 0.38);
-    o.connect(g).connect(this.drums); o.start(t); o.stop(t + 0.45);
-  }
-  private noiseHit(t: number, type: BiquadFilterType, f: number, q: number, v: number, d: number, out: AudioNode) {
-    const c = this.ctx, s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain();
-    s.buffer = this.noise; fl.type = type; fl.frequency.value = f; fl.Q.value = q;
-    this.env(g, t, 0.002, v, d);
-    s.connect(fl).connect(g).connect(out);
-    s.start(t, Math.random() * 2); s.stop(t + d + 0.05);
-  }
-  private snare(t: number, v: number) {
-    this.noiseHit(t, 'bandpass', 1900, 0.8, 0.5 * v, 0.2, this.drums);
-    const c = this.ctx, o = c.createOscillator(), g = c.createGain();
-    o.type = 'triangle'; o.frequency.setValueAtTime(210, t); o.frequency.exponentialRampToValueAtTime(150, t + 0.08);
-    this.env(g, t, 0.002, 0.18 * v, 0.1);
-    o.connect(g).connect(this.drums); o.start(t); o.stop(t + 0.15);
-    if (v > 0.5) this.noiseHit(t, 'bandpass', 1900, 0.8, 0.12, 0.25, this.send);
-  }
-  private hat(t: number, v: number, out: AudioNode, d: number) { this.noiseHit(t, 'highpass', 7500, 0.7, 0.16 * v, d, out); }
-  private rim(t: number, out: AudioNode) {
-    const c = this.ctx, o = c.createOscillator(), g = c.createGain();
-    o.type = 'square'; o.frequency.value = 1700;
-    this.env(g, t, 0.001, 0.025, 0.035);
-    o.connect(g).connect(out); o.start(t); o.stop(t + 0.06);
   }
 }

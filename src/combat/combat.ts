@@ -30,7 +30,7 @@ import { rng } from '../noise';
 export interface CombatEvents {
   number: (x: number, y: number, z: number, text: string, kind: 'dmg' | 'hurt' | 'gold' | 'xp' | 'heal' | 'info' | 'crit') => void;
   shake: (amount: number) => void;
-  sound: (name: 'cannon' | 'splash' | 'hit' | 'harpoon' | 'bite' | 'spit' | 'kill' | 'level' | 'repair' | 'sink' | 'crit' | 'ghost' | 'elite' | 'horn' | 'thunder' | 'zap' | 'flame' | 'shield', vol?: number) => void;
+  sound: (name: 'cannon' | 'splash' | 'hit' | 'harpoon' | 'bite' | 'spit' | 'kill' | 'level' | 'repair' | 'sink' | 'crit' | 'ghost' | 'elite' | 'horn' | 'thunder' | 'zap' | 'flame' | 'shield' | 'boom' | 'loot', vol?: number) => void;
   toast: (text: string) => void;
   died: () => void;
   respawned: () => void;
@@ -334,7 +334,7 @@ export class Combat {
     this.prog.stats.shotsFired++;
     if (this.netMode) {
       this.onNetBomb?.(k, tx, tz, dmg, r, Bombs.flightTime(dist));
-      this.bombs.throw(k, p.x, p.z, tx, tz, (x, z) => { this.bombs.boom(k, x, z, r); this.ev.sound('kill', 0.9); this.ev.shake(0.3); });
+      this.bombs.throw(k, p.x, p.z, tx, tz, (x, z) => { this.bombs.boom(k, x, z, r); this.ev.sound('boom', 0.9); this.ev.shake(0.3); });
     } else {
       this.bombs.throw(k, p.x, p.z, tx, tz, (x, z) => this.explode(k, x, z, dmg, r, true));
     }
@@ -343,7 +343,7 @@ export class Combat {
   /** Explosion im Einzelspiel: Flächenschaden nach Bombenart */
   private explode(k: BombKey, x: number, z: number, dmg: number, r: number, mine: boolean) {
     this.bombs.boom(k, x, z, r);
-    this.ev.sound('kill', this.volumeAt(x, z) + 0.3);
+    this.ev.sound('boom', this.volumeAt(x, z) + 0.3);
     this.ev.shake(Math.max(0, 0.45 - Math.hypot(x - this.player.x, z - this.player.z) / 200));
     for (const e of [...this.enemies]) {
       if (!e.alive || e.puppet) continue;
@@ -823,7 +823,7 @@ export class Combat {
     }
     this.burst(x, 0.8, z, 1.8);
     this.splash(x, z, 1.8);
-    this.ev.sound('kill', vol * 0.7);
+    this.ev.sound('boom', vol * 0.8);
     if (m.fx === 'glut') for (let k = 0; k < 22; k++) { const a = this.R() * 6.283, d = this.R() * m.r * 0.8; this.fx.sparks.emit({ x: x + Math.cos(a) * d, y: 0.4, z: z + Math.sin(a) * d, vy: 3 + this.R() * 7, drag: 1, max: 0.6 + this.R() * 0.6, s0: 2.2, s1: 0.5, r: 3.6, g: 1.2, b: 0.22, a: 0.8, fadeIn: 0.03 }); }
     for (let k = 0; k < 5; k++) this.fx.smoke.emit({ x: x + (this.R() - 0.5) * 3, y: 1.5, z: z + (this.R() - 0.5) * 3, vy: 2.5 + this.R() * 2, drag: 0.8, max: 2.4, s0: 1.6, s1: 6, r: 0.24, g: 0.22, b: 0.22, a: 0.5, fadeIn: 0.1 });
   }
@@ -1107,7 +1107,7 @@ export class Combat {
     }
     this.onChange?.();
     if (c.glimmer > 0) this.onGlimmer?.(c.glimmer);
-    this.ev.sound('level', 0.35);
+    this.ev.sound('loot');
   }
 
   /** Gold, das beim letzten Untergang versunken ist (ein Teil wird im Mehrspieler zum Wrackgut) */
