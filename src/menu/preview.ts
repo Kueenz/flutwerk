@@ -24,6 +24,9 @@ export class ShipPreview {
   private hemi: THREE.HemisphereLight;
   private frameDist = 30;
   private frameY = 4;
+  private shipH = 8;
+  /** Flaches Bild (Handy-Tafel): ganzes Schiff von Kiel bis Mastspitze zeigen */
+  private whole = false;
 
   constructor() {
     this.canvas = document.createElement('canvas');
@@ -91,8 +94,9 @@ export class ShipPreview {
   }
 
   /** Vorschau in einen Platzhalter setzen und starten. Gibt false zurück, wenn WebGL fehlt (dann bleibt das SVG sichtbar). */
-  show(slot: HTMLElement, key: ShipKey, sail: Omit<SailLook, 'emblem'>, night = 0) {
+  show(slot: HTMLElement, key: ShipKey, sail: Omit<SailLook, 'emblem'>, night = 0, whole = false) {
     if (!this.ensure()) return false;
+    this.whole = whole;
     if (this.canvas.parentElement !== slot) slot.appendChild(this.canvas);
     slot.classList.add('live');
     if (!this.ship) {
@@ -116,15 +120,15 @@ export class ShipPreview {
     this.canvas.remove();
   }
 
-  private frame() { [this.frameDist, this.frameY] = this.measure(this.ship!); }
-  private measure(s: Ship): [number, number] {
+  private frame() { [this.frameDist, this.frameY, this.shipH] = this.measure(this.ship!); }
+  private measure(s: Ship): [number, number, number] {
     s.group.rotation.set(0, 0, 0);
     s.group.position.set(0, 0, 0);
     s.body.rotation.set(0, 0, 0);
     s.group.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(s.body);
     const size = box.getSize(new THREE.Vector3());
-    return [Math.max(size.z * 1.35, size.y * 1.7) + 6, size.y * 0.36];
+    return [Math.max(size.z * 1.35, size.y * 1.7) + 6, size.y * 0.36, size.y];
   }
 
   private snapShip: Ship | null = null;
@@ -198,9 +202,9 @@ export class ShipPreview {
     this.sun.intensity = 3.2 - this.night * 2.6;
     // Kamera: leicht von oben, Schiff füllt das Bild (bei schmalem Bild weiter weg)
     const fit = Math.max(1, 1.9 / this.cam.aspect);
-    const d = this.frameDist * fit;
-    this.cam.position.set(Math.sin(0.35) * d, this.frameY + d * 0.32, Math.cos(0.35) * d);
-    this.cam.lookAt(0, this.frameY, 0);
+    const d = this.whole ? Math.max(this.frameDist * fit * 0.9, this.shipH * 2.3 + 2) : this.frameDist * fit, y = this.whole ? this.shipH * 0.45 : this.frameY;
+    this.cam.position.set(Math.sin(0.35) * d, y + d * (this.whole ? 0.24 : 0.32), Math.cos(0.35) * d);
+    this.cam.lookAt(0, y, 0);
     this.renderer!.render(this.scene, this.cam);
   };
 }

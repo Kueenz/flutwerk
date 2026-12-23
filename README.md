@@ -132,7 +132,9 @@ node scripts/to-artifact.cjs
 - `scripts/menutest.cjs`: klickt sich durchs Logbuch und prüft, ob Käufe die Werte ändern
 - `scripts/strictpow.cjs`: emuliert GPU-Verhalten (`pow` mit negativer Basis = NaN) und prüft, dass das Bild nicht schwarz wird
 - `scripts/ghost.cjs`, `scripts/boss.cjs`: Nebelfahrer, Elite-Gegner und Zwischenboss im Test
+- `scripts/handytest.cjs hoch | quer | kauf`: Werft am Handy – Schiff antippen, Werte und Knopf ohne Scrollen sichtbar, kaufen, schliessen (sechs Bildschirmgrössen, dazu Laptop)
 - `scripts/menushots.cjs`: Screenshots aller Logbuch-Reiter
+- `scripts/monster.cjs`: Nahaufnahmen aller Gegnerarten (Vorlage für Concept Art, Vorher/Nachher)
 - `scripts/fenster.cjs`: Screenshots von Anzeige, Seekarte, Rätsel, Meldungen und Einstellungen
 - `scripts/kontrast.cjs`: misst Textfarbe gegen Untergrund im ganzen Logbuch
 - `scripts/mptest.cjs`: drei Spieler gegen den lokalen Server – sehen, Chat, PvP-Treffer, Neulingsschutz, Kopfgeld (vorher `npm run server`)

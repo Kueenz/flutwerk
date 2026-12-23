@@ -992,7 +992,7 @@ async function start(saved: Saved = {}) {
     const k = e.key.toLowerCase();
     if (k === 'b' || k === 'i') { menu.toggle(); return; }
     if (k === 'enter' && !menu.isOpen) { if (mp.openChat()) { e.preventDefault(); return; } }
-    if (menu.isOpen) { if (k === 'escape') menu.close(); return; }
+    if (menu.isOpen) { if (k === 'escape') menu.back(); return; }
     if (chart.isOpen && k === 'escape') { chart.close(); return; }
     if (riddleDlg.isOpen) { if (k === 'escape') riddleDlg.close(); return; }
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { keys.add(k); e.preventDefault(); return; }

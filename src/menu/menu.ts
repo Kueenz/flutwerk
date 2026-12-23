@@ -185,6 +185,11 @@ export class Menu {
   private resetArmed = false;
   private shown = { gold: -1, glimmer: -1 };
   private fx: HTMLElement;
+  /** Handy und schmale Fenster: Das Schaufenster der Werft kommt als Tafel von unten, sobald man ein Schiff antippt */
+  private small = matchMedia('(max-width: 900px), (max-height: 500px)');
+  private sheet: HTMLElement;
+  private sheetOn = false;
+  private sheetTimer = 0;
   isOpen = false;
 
   constructor(private d: MenuDeps) {
@@ -207,11 +212,14 @@ export class Menu {
           <div class="m-me" id="mMe"></div></nav>
         <main class="m-body" id="mBody"></main>
         <i class="m-orn tl"></i><i class="m-orn tr"></i><i class="m-orn bl"></i><i class="m-orn br"></i>
+        <div class="m-sheet-w" id="mSheet" hidden></div>
         <div class="m-fx" id="mFx"></div>
       </div>`;
     document.getElementById('app')!.appendChild(this.root);
     this.body = this.root.querySelector('#mBody') as HTMLElement;
     this.fx = this.root.querySelector('#mFx') as HTMLElement;
+    this.sheet = this.root.querySelector('#mSheet') as HTMLElement;
+    this.small.addEventListener('change', () => { if (this.isOpen) this.render(); });
     this.root.addEventListener('click', (e) => this.onClick(e));
     this.root.addEventListener('input', (e) => this.onInput(e));
   }
@@ -230,11 +238,36 @@ export class Menu {
   close() {
     if (this.isOpen) this.d.sound('close');
     this.isOpen = false;
+    this.showSheet(false);
     this.preview.hide();
     this.root.classList.remove('in');
     setTimeout(() => { if (!this.isOpen) this.root.hidden = true; }, 220);
     saveProgress(this.d.prog);
     this.d.onOpenChange(false);
+  }
+
+  /** Esc: zuerst die Schiffstafel, dann das Logbuch */
+  back() { if (this.sheetOn) this.showSheet(false); else this.close(); }
+
+  private showSheet(on: boolean) {
+    on = on && this.isOpen && this.tab === 'werft' && this.small.matches;
+    const was = this.sheetOn;
+    this.sheetOn = on;
+    if (on) {
+      clearTimeout(this.sheetTimer);
+      this.sheet.innerHTML = `<div class="m-sheet-bg" data-act="sheetclose"></div>
+        <section class="m-sheet" role="dialog" aria-label="${SHIPS[this.pickedShip()].name}">
+          <button class="m-close" data-act="sheetclose" aria-label="Zurück zur Flotte"><svg viewBox="0 0 24 24"><path d="M6 6 L18 18 M18 6 L6 18"/></svg></button>
+          <div class="m-sheet-in">${this.showcase()}</div>
+        </section>`;
+      this.sheet.hidden = false;
+      void this.sheet.offsetWidth;
+      this.sheet.classList.add('in');
+      this.mountPreview();
+    } else if (was) {
+      this.sheet.classList.remove('in');
+      this.sheetTimer = window.setTimeout(() => { this.sheet.hidden = true; this.sheet.innerHTML = ''; this.mountPreview(); }, 240);
+    }
   }
 
   // ------------------------------------------------------------------ Hilfen
@@ -351,7 +384,13 @@ export class Menu {
         if (!this.resetArmed) { this.resetArmed = true; this.renderSettings(); this.d.sound('deny'); return; }
         this.settings?.reset(); return;
       case 'tab': if (k !== this.tab) { this.d.sound('tab'); this.tab = k as Tab; this.sel = null; this.render(); this.body.scrollTop = 0; } return;
-      case 'pick': this.d.sound('tab'); this.sel = k; this.render(); return;
+      case 'pick':
+        this.d.sound('tab'); this.sel = k;
+        if (!this.small.matches) { this.render(); return; }
+        this.body.querySelectorAll<HTMLElement>('.ship').forEach((c) => c.classList.toggle('picked', c.dataset.k === k));
+        this.showSheet(true);
+        return;
+      case 'sheetclose': this.d.sound('tab'); this.showSheet(false); return;
       case 'harbor': this.close(); this.d.goHarbor(); return;
       case 'item': this.d.sound('tab'); this.sel = k; this.render(); return;
       case 'up': {
@@ -408,7 +447,7 @@ export class Menu {
         this.done(`${c.name} heuert an: «${c.quote}»`, 'coin', c.rarity === 'legendär' || c.rarity === 'episch' ? 'spark' : 'coin');
         return;
       }
-      case 'goship': this.d.sound('tab'); this.tab = 'werft'; this.sel = k; this.render(); this.body.querySelector('.showcase')?.scrollIntoView({ block: 'start' }); return;
+      case 'goship': this.d.sound('tab'); this.tab = 'werft'; this.sel = k; this.sheetOn = this.small.matches; this.render(); this.body.querySelector(this.sheetOn ? `.ship[data-k="${k}"]` : '.showcase')?.scrollIntoView({ block: this.sheetOn ? 'center' : 'start' }); return;
       case 'gotab': this.d.sound('tab'); this.tab = k as Tab; this.sel = null; this.render(); this.body.scrollTop = 0; return;
       case 'gokraken': this.close(); this.d.goKraken?.(); return;
       case 'bresearch': {
@@ -541,6 +580,7 @@ export class Menu {
       ? `<div class="banner sea"><span>Du bist auf See. Ausbauen, Forschen, Herstellen und Anheuern geht nur ${zone().harbor ? 'im Hafen von Ankerstadt' : `am ${zone().port}`}.</span><button class="btn-brass" data-act="harbor">${zone().harbor ? 'Kurs auf Ankerstadt' : 'Kurs auf den Ankerplatz'}</button></div>` : '';
     this.body.innerHTML = `<div class="m-view">${harborBanner}${view()}</div>`;
     if (this.tab === 'ruhm') this.fillTop();
+    this.showSheet(this.sheetOn);
     this.mountPreview();
     this.fillThumbs();
   }
@@ -583,10 +623,10 @@ export class Menu {
 
   /** 3D-Vorschau in den Platzhalter setzen (falls die Seite einen hat) */
   private mountPreview() {
-    const slot = this.body.querySelector('.prev-slot') as HTMLElement | null;
+    const slot = this.root.querySelector('.prev-slot') as HTMLElement | null;
     if (!slot) { this.preview.hide(); return; }
     const key = slot.dataset.ship as ShipKey;
-    const ok = this.preview.show(slot, key, SAILS[this.p.sail], GHOSTS.has(key) ? 1 : 0);
+    const ok = this.preview.show(slot, key, SAILS[this.p.sail], GHOSTS.has(key) ? 1 : 0, !!slot.closest('.m-sheet'));
     if (!ok) slot.classList.remove('live');
   }
 
@@ -781,8 +821,8 @@ export class Menu {
     const p = this.p;
     return `${this.banner('werft', 'Werft', 'Planken, Bleche und Tuch – und neue Schiffe, wenn die Stufe stimmt.')}
       <div class="stack">${(['hull', 'armor', 'shield', 'sails', 'pumps', 'salvage', 'magnet'] as UpKey[]).map((k) => this.upCard(k)).join('')}</div>
-      ${this.head('Flotte', 'Wähle ein Schiff, um es anzusehen. Jedes hat eigene Werte, Kanonen und Kojen.')}
-      ${this.showcase()}
+      ${this.head('Flotte', this.small.matches ? 'Tippe auf ein Schiff: Werte, Preis und Kaufen erscheinen sofort.' : 'Wähle ein Schiff, um es anzusehen. Jedes hat eigene Werte, Kanonen und Kojen.')}
+      ${this.small.matches ? '' : this.showcase()}
       <div class="grid fleet">${SHIP_ORDER.map((k) => {
         const s = SHIPS[k], own = p.ships.includes(k), active = p.ship === k, picked = this.pickedShip() === k;
         const tag = s.retired ? '<span class="badge">Erinnerung</span>' : active ? '<span class="badge on">Aktiv</span>' : own ? '<span class="badge">Im Hafen</span>'
@@ -832,6 +872,11 @@ export class Menu {
     else action = `${this.costChips(s.cost)}${this.trophyChips(s.trophies)}<button class="btn-brass" data-act="buyship" data-k="${k}" ${this.canShip(s) && this.d.inHarbor() ? '' : 'disabled'}>${GHOSTS.has(k) ? 'Rufen' : 'Kaufen'}</button>`;
     if (s.trophies?.bosskrone && !own && p.level >= s.level) action += `<span class="tagline">Herrscherkronen erbeutest du von den Bossen der Seegebiete – vom Leuchtalgen-Meer bis zum Mahlstrom.</span>`;
     if (s.trophies?.kalmartinte && !own) action += `<span class="tagline">Kalmartinte bekommst du nur vom Tiefenkalmar – er taucht täglich um ${this.localHour(18)} und ${this.localHour(20)} Uhr auf.</span>`;
+    // Am Handy gibt es keinen Mauszeiger-Hinweis: Grund für einen gesperrten Knopf ausschreiben
+    if (this.small.matches && !active && action.includes('btn-brass')) {
+      if (!this.d.inHarbor()) action += `<span class="tagline">Kaufen und Wechseln geht nur im sicheren Hafen (${zone().port}).</span>`;
+      else if (!own && action.includes('cchip short')) action += '<span class="tagline">Rot umrandet: Davon hast du noch zu wenig.</span>';
+    }
     const row = (label: string, v: number, c: number, max: number, show: string, inv = false) => {
       const diff = inv ? c - v : v - c;
       return `<li><span>${label}</span><div class="cbar"><i style="width:${Math.min(100, (v / max) * 100)}%"></i><em style="left:${Math.min(100, (c / max) * 100)}%"></em></div><b>${show}</b>${!active && diff ? `<small class="${diff > 0 ? 'up' : 'dn'}">${diff > 0 ? '▲' : '▼'}</small>` : '<small></small>'}</li>`;
