@@ -127,19 +127,23 @@ export class Hud {
     const bb = $('bossBar');
     if (!!boss !== !bb.hidden) bb.hidden = !boss;
     if (boss) {
+      const nm = `${boss.level}|${boss.name}`;
+      if (nm !== this.bossNm) { this.bossNm = nm; $('bossName').textContent = boss.name; $('bossLv').textContent = `Stufe ${boss.level}`; }
       $('bossHp').style.width = `${Math.max(0, boss.hp / boss.maxHp) * 100}%`;
       $('bossHpT').textContent = `${big(Math.max(0, Math.ceil(boss.hp)))} / ${big(boss.maxHp)}`;
     }
 
     // Namensschilder über Gegnern (Schilder verschwundener Gegner entfernen)
-    for (const en of c.enemies) this.plate(en, c, camera);
+    for (const en of c.enemies) this.plate(en, c, camera, en === boss && en.kind === 'kraken');
     if (this.plates.size > c.enemies.length) {
       const ids = new Set(c.enemies.map((x) => x.id));
       for (const [id, pl] of this.plates) if (!ids.has(id)) { pl.el.remove(); this.plates.delete(id); }
     }
   }
 
-  private plate(en: Enemy, c: Combat, camera: THREE.Camera) {
+  private bossNm = '';
+  /** named = steht schon im Boss-Balken, kein Schild mitten im Gesicht */
+  private plate(en: Enemy, c: Combat, camera: THREE.Camera, named = false) {
     let pl = this.plates.get(en.id);
     if (!pl) {
       const el = document.createElement('div');
@@ -159,9 +163,9 @@ export class Hud {
     }
     const p = c.player;
     const d = Math.hypot(en.x - p.x, en.z - p.z);
-    const show = en.alive && (en === c.target || en.aggro || en.hp < en.maxHp || d < 50);
+    const show = en.alive && !named && (en === c.target || en.aggro || en.hp < en.maxHp || d < 50);
     if (!show) { pl.el.hidden = true; return; }
-    this.v.set(en.x, en.kind === 'raider' ? 12.5 : en.kind === 'jelly' ? 4 : 3.6, en.z).project(camera);
+    this.v.set(en.x, en.kind === 'raider' ? 12.5 : en.kind === 'jelly' ? 4 : en.kind === 'kraken' ? 22 : 3.6, en.z).project(camera);
     if (this.v.z > 1 || Math.abs(this.v.x) > 1.1 || Math.abs(this.v.y) > 1.1) { pl.el.hidden = true; return; }
     pl.el.hidden = false;
     pl.el.style.transform = `translate(${(this.v.x * 0.5 + 0.5) * innerWidth}px, ${(-this.v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;

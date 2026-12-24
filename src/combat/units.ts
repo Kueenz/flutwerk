@@ -15,6 +15,7 @@ import { besidePoint } from '../shared/rules';
 import { Mark, BARRAGE, barrageMarks, bossFx } from '../shared/attacks';
 import { Rank, RANK_MOD, rankName, LEGENDS, SHINY_TINT, skinOf } from '../shared/collect';
 import { zone } from '../world/zones';
+import { buildKraken, ARM_ANGLE, ARM_REST, TEN_REST } from './krakenmodel';
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -831,17 +832,16 @@ export class Raider extends Enemy {
 export class Kraken extends Enemy {
   name = 'Tiefenkalmar';
   readonly kind = 'kraken' as const;
-  private arms: THREE.Object3D[][] = [];
-  private head: THREE.Object3D;
-  private eyeMat: THREE.MeshStandardMaterial;
-  private skin: THREE.MeshStandardMaterial;
+  private m = buildKraken();
   private inkCd = 2;
   private slamCd = 4;
   private windup = 0;
-  private slamArm = 0;
   private ph = Math.random() * 10;
   private size = 1;
-  /** Schaden vom Server: wann zuletzt Wellen geschlagen */
+  /** Ausholen (0–1) und Zeit seit dem Schlag */
+  private lift = 0;
+  private slamT = 9;
+  private lead = 0;
   constructor(x: number, z: number) {
     super(x, z);
     this.boss = true; this.noRespawn = true; this.calledHelp = true;
@@ -853,64 +853,26 @@ export class Kraken extends Enemy {
     this.gold = [1400, 2000];
     this.dmgMul = 1.4;
     this.remember();
-    this.skin = flatMat();
-    this.tintMat = this.skin;
-    // Kopf: Mantel, der schräg aus dem Wasser ragt, mit Flossen und Flecken
-    const parts: THREE.BufferGeometry[] = [
-      place(paint(new THREE.SphereGeometry(3.2, 14, 10), '#7a3a8a', 0.08), { y: 1.4, s: [1, 0.95, 1.25] }),
-      place(paint(new THREE.ConeGeometry(2.6, 6.5, 12), '#8a4a9a', 0.08), { y: 4.6, z: -2.2, rx: -0.7 }),
-      place(paint(new THREE.ConeGeometry(1.6, 2.6, 4), '#5a2a6a', 0.05), { y: 6.4, z: -4.6, rx: -0.7, s: [2.2, 1, 0.25] }),
-    ];
-    for (let k = 0; k < 16; k++) {
-      const a = (k / 16) * Math.PI * 2, y = 1.6 + (k % 3) * 1.1;
-      parts.push(place(paint(new THREE.SphereGeometry(0.35 + (k % 3) * 0.1, 5, 4), k % 2 ? '#c88ad8' : '#4a1e5a', 0.1), { x: Math.cos(a) * 2.9, y, z: Math.sin(a) * 3.0 - 0.6, s: [1, 0.4, 1] }));
-    }
-    this.head = new THREE.Mesh(merge(parts), this.skin);
-    this.head.castShadow = true;
-    this.object3d.add(this.head);
-    this.eyeMat = new THREE.MeshStandardMaterial({ color: '#fff2a0', emissive: '#ffcc33', emissiveIntensity: 1.6 });
-    for (const sgn of [-1, 1]) {
-      const e = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 8), this.eyeMat);
-      e.position.set(sgn * 2.0, 2.0, 2.3);
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), new THREE.MeshBasicMaterial({ color: '#120818' }));
-      pupil.position.set(0, 0, 0.5); pupil.scale.set(0.5, 1.2, 0.5);
-      e.add(pupil);
-      this.head.add(e);
-    }
-    // acht Arme aus Ketten von Gliedern
-    const seg = merge([place(paint(new THREE.SphereGeometry(1, 8, 6), '#8a4a9a', 0.08), { s: [1, 0.7, 1.3] }),
-      place(paint(new THREE.SphereGeometry(0.35, 5, 4), '#f0c8f4', 0.05), { y: -0.5, z: 0.2 })]);
-    for (let a = 0; a < 8; a++) {
-      const chain: THREE.Object3D[] = [];
-      let parent: THREE.Object3D = this.object3d;
-      for (let i = 0; i < 8; i++) {
-        const m = new THREE.Mesh(seg, this.skin);
-        const r = 0.95 - i * 0.1;
-        m.scale.setScalar(r);
-        if (i === 0) { const ang = (a / 8) * Math.PI * 2 + 0.2; m.position.set(Math.sin(ang) * 3.2, 0.2, Math.cos(ang) * 3.2 + 0.8); m.rotation.y = ang; }
-        else m.position.set(0, 0, 1.55);
-        m.castShadow = i < 3;
-        parent.add(m);
-        parent = m;
-        chain.push(m);
-      }
-      this.arms.push(chain);
-    }
+    this.tintMat = this.m.skin;
+    this.object3d.add(this.m.root);
+    this.pose(0);
   }
   protected applySize(k: number) { this.size = k; this.radius = 6.5 * k; }
   hitTest(x: number, z: number, pad: number) { return Math.hypot(x - this.x, z - this.z) <= this.radius + pad; }
 
   update(dt: number, ctx: EnemyCtx) {
-    const t = ctx.t;
+    const t = ctx.t, m = this.m;
     this.flashT = Math.max(0, this.flashT - dt);
-    this.skin.emissive.setRGB(1, 0.85, 1); this.skin.emissiveIntensity = (this.flashT / 0.16) ** 2 * 0.7 + this.warn * (0.25 + Math.sin(t * 30) * 0.1);
-    this.eyeMat.emissiveIntensity = 1.2 + ctx.lamps * 2 + this.warn * 4;
-    this.eyeMat.emissive.set(this.warn > 0 ? '#ff3a1a' : '#ffcc33');
+    m.skin.emissive.setRGB(1, 0.85, 1); m.skin.emissiveIntensity = (this.flashT / 0.16) ** 2 * 0.6;
     if (!this.alive) {
-      this.deathT += dt;
-      this.object3d.position.y -= dt * 1.4;
-      this.object3d.rotation.z = Math.min(0.6, this.deathT * 0.3);
-      if (this.deathT > 5) this.object3d.visible = false;
+      // Arme erschlaffen, Licht geht aus, der Mantel kippt und versinkt
+      this.deathT += dt; this.warn = 0; this.lift = Math.max(0, this.lift - dt);
+      const k = Math.min(1, this.deathT / 1.6);
+      m.glow.color.setScalar(Math.max(0, 1 - k) * (0.6 + 0.4 * Math.sin(t * 40))); m.eye.emissiveIntensity = 1.2 * (1 - k);
+      this.object3d.position.y -= dt * (1 + this.deathT * 1.4);
+      this.object3d.rotation.x = Math.min(0.5, this.deathT * 0.16); this.object3d.rotation.z = Math.min(0.5, this.deathT * 0.2);
+      this.pose(t, k);
+      if (this.deathT > 5.5) this.object3d.visible = false;
       return;
     }
     this.object3d.scale.setScalar(this.size);
@@ -927,12 +889,8 @@ export class Kraken extends Enemy {
           if (this.windup <= 0) {
             this.warn = 0;
             if (Math.hypot(p.x - this.x, p.z - this.z) < 20 * this.size) ctx.bite(this, Math.round(95 * this.dmgMul));
-            for (let k = 0; k < 30; k++) {
-              const a = Math.random() * Math.PI * 2, r = 4 + Math.random() * 14;
-              ctx.spray.emit({ x: this.x + Math.cos(a) * r, y: 0.3, z: this.z + Math.sin(a) * r, vy: 4 + Math.random() * 5, grav: 9, max: 0.9, s0: 0.8, s1: 1.6, r: 1, g: 1, b: 1, a: 0.8, fadeIn: 0.02 });
-            }
           }
-        } else if (this.slamCd <= 0 && d < 22) { this.windup = 1.0; this.warn = 1; this.slamCd = 5 + Math.random() * 2; this.slamArm = Math.floor(Math.random() * 8); }
+        } else if (this.slamCd <= 0 && d < 22) { this.windup = 1.0; this.warn = 1; this.slamCd = 5 + Math.random() * 2; }
         if (this.inkCd <= 0 && d < 48) {
           this.inkCd = 2.2 + Math.random() * 0.8;
           for (let k = 0; k < 3; k++) ctx.spit(this, p.x, p.z);
@@ -944,16 +902,64 @@ export class Kraken extends Enemy {
         if (this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + dt * 60);
       }
     }
-    // Arme wellen; beim Ausholen hebt sich ein Arm
-    this.arms.forEach((chain, a) => {
-      const lift = this.warn > 0 && (a === this.slamArm || a === (this.slamArm + 4) % 8) ? 1 : 0;
-      chain.forEach((m, i) => {
-        m.rotation.x = (i === 0 ? -0.1 : 0) + Math.sin(t * 1.6 + a * 0.8 - i * 0.6) * 0.18 - lift * 0.32;
-        if (i > 0) m.rotation.y = Math.sin(t * 1.1 + a + i * 0.5) * 0.22;
+    // Schlag: alle Arme gehen hoch, dann klatschen sie auf das Wasser (auch wenn der Server steuert)
+    const warn = this.warn > 0;
+    if (warn && !this.warned) this.lead = Math.atan2(p.x - this.x, p.z - this.z) - this.heading;
+    if (!warn && this.warned && this.lift > 0.5) { this.slamT = 0; this.splash(ctx); }
+    this.warned = warn;
+    this.lift = clamp(this.lift + dt * (warn ? 1.5 : this.slamT < 9 ? -9 : -1.5), 0, 1);
+    this.slamT += dt;
+    const beat = 0.5 + 0.5 * Math.sin(t * 1.7 + this.ph), hot = this.lift;
+    m.glow.color.setRGB(1 + beat * 0.45 + hot * 2, (0.8 + beat * 0.35) * (1 - hot * 0.75), (0.85 + beat * 0.4) * (1 - hot * 0.75)).multiplyScalar(0.8 + ctx.night * 0.35);
+    m.eye.emissiveIntensity = 0.35 + ctx.lamps * 1.2 + hot * 3;
+    m.eye.emissive.set(warn ? '#ff3a1a' : '#ffb400');
+    this.pose(t);
+    this.object3d.position.set(this.x, waveHeight(this.x, this.z, t) - 0.6 + Math.sin(t * 0.9 + this.ph) * 0.18, this.z);
+    this.object3d.rotation.y = this.heading;
+  }
+  private warned = false;
+  /** Gischt, wo die Arme aufschlagen */
+  private splash(ctx: EnemyCtx) {
+    const w = this.size;
+    for (const ang of ARM_ANGLE) for (let k = 0; k < 7; k++) {
+      const h = this.heading + ang + (Math.random() - 0.5) * 0.3, r = (5 + Math.random() * 12) * w;
+      ctx.spray.emit({ x: this.x + Math.sin(h) * r, y: 0.3, z: this.z + Math.cos(h) * r, vx: Math.sin(h) * 3, vz: Math.cos(h) * 3, vy: 4 + Math.random() * 6, grav: 9, max: 0.8 + Math.random() * 0.3, s0: 0.8, s1: 1.9, r: 1, g: 1, b: 1, a: 0.8, fadeIn: 0.02 });
+    }
+  }
+  /** Haltung: Wellen durch die Arme, Atmen des Mantels, Ausholen und Schlag; limp = erschlafft (0–1) */
+  private pose(t: number, limp = 0) {
+    const m = this.m, live = 1 - limp, up = this.lift * this.lift * (3 - 2 * this.lift);
+    // nach dem Schlag liegen die Arme kurz gestreckt auf dem Wasser und rollen sich wieder ein
+    const flat = this.slamT < 9 ? Math.min(1, this.slamT / 0.13) * (1 - clamp((this.slamT - 0.55) / 1.3, 0, 1)) : 0;
+    m.arms.forEach((chain, a) => {
+      const near = 0.8 + 0.2 * Math.cos(ARM_ANGLE[a] - this.lead), u = Math.min(1, up * (0.9 + near * 0.3));
+      chain.forEach((b, i) => {
+        const wave = Math.sin(t * 1.5 + a * 0.9 - i * 0.55) * (0.05 + i * 0.012) * live;
+        // ausgeholt: steil nach oben, Spitze nach hinten gebogen
+        const high = i === 0 ? -0.62 : i < 4 ? -0.13 : 0.05 + i * 0.03;
+        let x = ARM_REST[i] * (1 - limp * 0.85) + wave;
+        x += (high - x) * u;
+        x += ((i === 0 ? 0.03 : 0.001) - x) * flat;
+        b.rotation.x = x;
+        b.rotation.y = (i === 0 ? ARM_ANGLE[a] : 0) + Math.sin(t * 0.9 + a * 1.7 + i * 0.5) * (i ? 0.05 : 0.07) * live * (1 - flat);
       });
     });
-    this.head.rotation.x = Math.sin(t * 0.8 + this.ph) * 0.05;
-    this.object3d.position.set(this.x, waveHeight(this.x, this.z, t) - 0.6, this.z);
-    this.object3d.rotation.y = this.heading;
+    m.tents.forEach((chain, a) => {
+      const sd = a ? -1 : 1;
+      chain.forEach((b, i) => {
+        const wave = Math.sin(t * 1.2 + a * 2.2 - i * 0.6);
+        b.rotation.x = TEN_REST[i] * live + wave * 0.035 * live - up * (i < 2 ? 0.34 : 0.1) + flat * (i === 0 ? 0.03 : 0);
+        b.rotation.y = (i === 0 ? sd * 0.36 : sd * (i < 4 ? 0.05 : -0.06)) + Math.sin(t * 0.8 + a * 1.4 - i * 0.5) * 0.06 * live;
+      });
+    });
+    // Mantel: atmet durch den Trichter, schwankt träge, holt mit aus
+    const breath = Math.sin(t * 1.7 + this.ph);
+    m.spine.forEach((b, i) => {
+      if (!i) return;
+      b.rotation.x = Math.sin(t * 0.7 + this.ph - i * 0.5) * 0.03 * live - up * 0.07 + flat * 0.11 - limp * 0.12;
+      b.rotation.z = Math.sin(t * 0.55 + this.ph * 1.3 - i * 0.6) * 0.035 * live - 0.02;
+    });
+    m.spine[1].scale.set(1 + breath * 0.022 * live, 1, 1 + breath * 0.022 * live);
+    m.fins.forEach((b, i) => { const s = i ? -1 : 1; b.rotation.z = s * (Math.sin(t * 1.9 + this.ph) * 0.12 * live - limp * 0.5); b.rotation.x = Math.sin(t * 1.9 + this.ph - 0.8) * 0.1 * live; });
   }
 }

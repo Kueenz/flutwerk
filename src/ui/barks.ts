@@ -28,6 +28,10 @@ const ANY: Record<BarkEvent, string[]> = {
   harpoon: ['Getroffen!', 'Hängt am Haken!'],
   sunk: ['Wir sinken!', 'Alle Mann von Bord!'],
 };
+/** Bosse ausser Rostzahn: der Name kommt aus dem Seegebiet */
+const BOSS = (n: string) => [`${n}! Bereit machen!`, `${n} voraus – alle an die Kanonen!`];
+const KALMAR = ['Der Tiefenkalmar! Hebt er die Arme, dann nichts wie weg!', 'Seht ihr die Harpunen in seiner Haut? Wir sind nicht die Ersten …'];
+const KALMAR_OWN: Record<string, string[]> = { ada: ['Acht Arme. Ich habe zwei. Und eine Harpune.'], lina: ['Blaues Blut! Kupfer statt Eisen, das nennt man Hämocyanin.'], jola: ['Der ist ja grösser als unser Mast!'] };
 const CD: Partial<Record<BarkEvent, number>> = { crit: 14, kill: 10, harpoon: 16, lowhp: 30, harbor: 60 };
 
 export class Barks {
@@ -45,7 +49,7 @@ export class Barks {
   }
 
   /** Sagt eventuell etwas (Zufall + Abklingzeit, nur mit Crew an Bord) */
-  say(ev: BarkEvent, chance = 1) {
+  say(ev: BarkEvent, chance = 1, boss = 'Kapitän Rostzahn') {
     const crew = this.prog.crew;
     if (!crew.length) return;
     const now = performance.now() / 1000;
@@ -53,11 +57,13 @@ export class Barks {
     if (now - (this.last.get(ev) ?? -999) < (CD[ev] ?? 6)) return;
     if (Math.random() > chance) return;
     // wer etwas Eigenes zu sagen hat, spricht bevorzugt
-    const own = crew.filter((id) => OWN[id]?.[ev]?.length);
+    const squid = ev === 'boss' && boss === 'Tiefenkalmar', other = ev === 'boss' && !squid && boss !== 'Kapitän Rostzahn';
+    const mine = (id: string) => (squid ? KALMAR_OWN[id] : other ? undefined : OWN[id]?.[ev]);
+    const own = crew.filter((id) => mine(id)?.length);
     const id = own.length && Math.random() < 0.8 ? own[Math.floor(Math.random() * own.length)] : crew[Math.floor(Math.random() * crew.length)];
     const c = CREW.find((x) => x.id === id);
     if (!c) return;
-    const lines = OWN[id]?.[ev] ?? ANY[ev];
+    const lines = mine(c.id) ?? (squid ? KALMAR : other ? BOSS(boss) : ANY[ev]);
     const line = lines[Math.floor(Math.random() * lines.length)];
     this.last.set(ev, now);
     this.busyUntil = now + 3.2;

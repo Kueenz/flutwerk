@@ -2,7 +2,7 @@
 // Aufruf: node scripts/monster.cjs jelly serpent …  (ohne Angabe alle; Vite muss auf :5173 laufen) → shots/monster_<art>.png
 const { chromium } = require('playwright');
 const fs = require('fs');
-const ALLE = { jelly: ['bucht', 13, 34], serpent: ['bucht', 21, 40], raider: ['bucht', 27, 26], crab: ['rost', 17, 40], worm: ['schwefel', 21, 40], ray: ['mahlstrom', 21, 44], drake: ['schwefel', 27, 34], kraken: ['bucht', 37, 34] };
+const ALLE = { jelly: ['bucht', 13, 34], serpent: ['bucht', 21, 40], raider: ['bucht', 27, 26], crab: ['rost', 17, 40], worm: ['schwefel', 21, 40], ray: ['mahlstrom', 21, 44], drake: ['schwefel', 27, 34], kraken: ['bucht', 62, 34] };
 (async () => {
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const p = await b.newPage({ viewport: { width: 960, height: 720 }, deviceScaleFactor: 1 });

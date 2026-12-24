@@ -1076,7 +1076,7 @@ async function start(saved: Saved = {}) {
       if (ship.alive && ship.hp < ship.maxHp * 0.3) barks.say('lowhp');
       for (const en of combat.enemies) {
         if (!en.alive || announced.has(en.id) || !(en.elite || en.ghost || en.boss)) continue;
-        if (Math.hypot(en.x - ship.x, en.z - ship.z) < (en.ghost ? 110 : 70)) { announced.add(en.id); barks.say(en.boss ? 'boss' : en.ghost ? 'ghost' : 'elite'); }
+        if (Math.hypot(en.x - ship.x, en.z - ship.z) < (en.ghost ? 110 : 70)) { announced.add(en.id); barks.say(en.boss ? 'boss' : en.ghost ? 'ghost' : 'elite', 1, en.name); }
       }
     }
     if (ship.alive && !menu.isOpen) { sailAcc += ship.speed * dt; if (sailAcc >= 20) { onQuest?.('sail', Math.floor(sailAcc)); sailAcc -= Math.floor(sailAcc); } }

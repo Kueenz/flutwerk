@@ -135,6 +135,7 @@ node scripts/to-artifact.cjs
 - `scripts/handytest.cjs hoch | quer | kauf`: Werft am Handy – Schiff antippen, Werte und Knopf ohne Scrollen sichtbar, kaufen, schliessen (sechs Bildschirmgrössen, dazu Laptop)
 - `scripts/menushots.cjs`: Screenshots aller Logbuch-Reiter
 - `scripts/monster.cjs`: Nahaufnahmen aller Gegnerarten (Vorlage für Concept Art, Vorher/Nachher)
+- `scripts/bosstest.cjs [zone …]`: Boss-Balken und Crew-Sprüche nennen den richtigen Namen, der Tiefenkalmar holt aus, schlägt und versinkt
 - `scripts/fenster.cjs`: Screenshots von Anzeige, Seekarte, Rätsel, Meldungen und Einstellungen
 - `scripts/kontrast.cjs`: misst Textfarbe gegen Untergrund im ganzen Logbuch
 - `scripts/mptest.cjs`: drei Spieler gegen den lokalen Server – sehen, Chat, PvP-Treffer, Neulingsschutz, Kopfgeld (vorher `npm run server`)
