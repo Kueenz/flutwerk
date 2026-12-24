@@ -133,6 +133,7 @@ node scripts/to-artifact.cjs
 - `scripts/strictpow.cjs`: emuliert GPU-Verhalten (`pow` mit negativer Basis = NaN) und prüft, dass das Bild nicht schwarz wird
 - `scripts/ghost.cjs`, `scripts/boss.cjs`: Nebelfahrer, Elite-Gegner und Zwischenboss im Test
 - `scripts/handytest.cjs hoch | quer | kauf`: Werft am Handy – Schiff antippen, Werte und Knopf ohne Scrollen sichtbar, kaufen, schliessen (sechs Bildschirmgrössen, dazu Laptop)
+- `scripts/handytafel.cjs laderaum | album | bedienung`: dieselbe Tafel für Gegenstände und Sammelstücke – alle Stücke ohne Scrollen sichtbar (sieben Bildschirmgrössen), abholen, schliessen, Laptop
 - `scripts/menushots.cjs`: Screenshots aller Logbuch-Reiter
 - `scripts/monster.cjs`: Nahaufnahmen aller Gegnerarten (Vorlage für Concept Art, Vorher/Nachher)
 - `scripts/bosstest.cjs [zone …]`: Boss-Balken und Crew-Sprüche nennen den richtigen Namen, der Tiefenkalmar holt aus, schlägt und versinkt

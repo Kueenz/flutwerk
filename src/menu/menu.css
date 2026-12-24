@@ -166,6 +166,8 @@ h4.sub { margin: 18px 0 8px; font: 700 18px/1 'Barlow Condensed', sans-serif; co
 .islot.dim { opacity: 0.4; filter: grayscale(0.7); }
 .islot .in { position: absolute; right: 7px; top: 6px; font: 800 15px/1 'Barlow Condensed', sans-serif; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px #000; }
 .islot .nm { position: absolute; left: 4px; right: 4px; bottom: 6px; font: 600 12px/1.1 'Barlow Condensed', sans-serif; color: var(--paper-d); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Gruppen der Detailkarte: am Laptop ohne Wirkung, in der Handy-Tafel angeordnet (holz.css) */
+.hd-a, .hd-t, .hd-b { display: contents; }
 .hold-detail { position: sticky; top: 0; text-align: center; }
 .hd-icon { width: 130px; height: 130px; margin: 4px auto 6px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle, rgba(214, 178, 106, 0.18), transparent 70%); }
 .hd-icon svg { width: 100px; height: 100px; animation: bob 3s ease-in-out infinite; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.5)); }
@@ -605,7 +607,6 @@ button.ship { appearance: none; font: inherit; color: inherit; text-align: left;
   .vban-t h3 { font-size: 32px; }
   .m-me { display: none; }
   .m-tab::before { display: none; }
-  .hold-detail { position: static; }
   .lab-art { max-width: 260px; }
   .ghome-crest, .gc-prev { margin: 0 auto; }
 }
@@ -800,7 +801,6 @@ button.alb-med.can { cursor: pointer; animation: medpulse 1.2s ease-in-out infin
 @media (max-width: 900px) {
   .m-grp { display: none; }
   .album.has-detail, .ev-cols { grid-template-columns: minmax(0, 1fr); }
-  .alb-detail { position: static; order: -1; }
   .evnow { grid-template-columns: 90px minmax(0, 1fr); }
   .ev-big { width: 90px; height: 90px; } .ev-big svg { width: 70px; height: 70px; }
   .evnow h3 { font-size: 30px; }

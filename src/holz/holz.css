@@ -369,7 +369,7 @@ h4.sub, .hold-grid h4 { font: 700 20px/1 var(--schild); color: #ffd98e; text-sha
 .loader-title { font: 700 56px/1 var(--schild); color: #ffe6ac; text-shadow: 0 3px 0 var(--russ); }
 .load-bar { height: 10px; border-radius: 5px; background: rgba(0, 0, 0, 0.6); box-shadow: 0 0 0 2px var(--messing); }
 
-/* ================= Schiffstafel: am Handy von unten, sobald man in der Werft ein Schiff antippt ================= */
+/* ================= Tafel: am Handy von unten, sobald man ein Schiff, einen Gegenstand oder ein Sammelstück antippt ================= */
 .m-sheet-w { position: absolute; inset: 0; z-index: 20; overflow: hidden; }
 .m-fx { z-index: 21; }
 .m-sheet-bg { position: absolute; inset: 0; background: rgba(10, 4, 0, 0.66); opacity: 0; transition: opacity 0.2s; }
@@ -385,9 +385,34 @@ h4.sub, .hold-grid h4 { font: 700 20px/1 var(--schild); color: #ffd98e; text-sha
 .m-sheet .sc-info h3 { font-size: 29px; }
 .m-sheet .desc { margin: 0; font-size: 14px; line-height: 1.35; }
 .m-sheet .cmp-list { gap: 6px; margin: 5px 0 7px; }
+/* Gegenstand und Sammelstück */
+.m-sheet :is(.hold-detail, .alb-detail) { position: relative; top: auto; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px 18px; text-align: left; }
+.m-sheet .hd-t { container-type: inline-size; }
+.m-sheet .hd-a { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; align-items: center; padding-right: 48px; }
+.m-sheet :is(.hd-t, .hd-b) { display: block; }
+.m-sheet .hd-icon { width: 76px; height: 76px; margin: 0; } .m-sheet .hd-icon svg { width: 66px; height: 66px; }
+.m-sheet :is(.hold-detail, .alb-detail) h3 { --max: 27px; font-size: 21px; font-size: min(var(--max), calc(100cqi / (var(--n) * 0.61))); hyphens: auto; overflow-wrap: break-word; }
+.m-sheet .hd-n { margin: 3px 0 0; font-size: 15px; line-height: 1.25; }
+.m-sheet .rar-tag { position: static; display: inline-block; margin-top: 6px; }
+.m-sheet .hd-b p { margin: 0; line-height: 1.4; } .m-sheet .hd-b dl { margin: 8px 0 0; }
+.m-sheet .chem { margin: 0; } .m-sheet .alb-tiers { margin: 0; }
+.m-sheet .alb-tiers .btn-brass { min-height: 44px; min-width: 104px; }
+@media (max-width: 600px) and (max-height: 620px), (max-height: 500px) {
+  .m-sheet :is(.hold-detail, .alb-detail) { gap: 7px 14px; }
+  .m-sheet .hd-a { grid-template-columns: 60px minmax(0, 1fr); gap: 10px; }
+  .m-sheet .hd-icon { width: 60px; height: 60px; } .m-sheet .hd-icon svg { width: 54px; height: 54px; }
+  .m-sheet :is(.hold-detail, .alb-detail) h3 { --max: 24px; }
+  .m-sheet .hd-n { margin-top: 1px; font-size: 14px; } .m-sheet .rar-tag { margin-top: 3px; padding: 3px 7px; }
+  .m-sheet .hd-b p { font-size: 14.5px; line-height: 1.32; } .m-sheet .hd-b dl { margin-top: 5px; gap: 2px 10px; font-size: 13.5px; } .m-sheet .hd-b :is(dt, dd) { line-height: 1.24; }
+  .m-sheet .chem { padding: 7px 10px; } .m-sheet .chem b { font-size: 17px; margin-top: 2px; } .m-sheet .chem p { margin-top: 2px; font-size: 13px; line-height: 1.32; }
+  .m-sheet .alb-tiers { gap: 4px; } .m-sheet .alb-tiers li { padding: 2px 8px; min-height: 44px; } .m-sheet .alb-tiers .btn-brass { min-height: 40px; min-width: 92px; padding-block: 4px; }
+}
 @media (min-width: 601px) {
   .m-sheet .showcase { display: grid; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
   .m-sheet .sc-stage { min-height: min(270px, 60vh); }
+  .m-sheet .hold-detail:has(.chem), .m-sheet .alb-detail { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; padding-right: 64px; }
+  .m-sheet .hd-a { padding-right: 0; }
+  .m-sheet :is(.hold-detail .chem, .alb-tiers) { grid-column: 2; grid-row: 1 / span 3; align-self: start; }
 }
 @media (max-height: 500px) {
   .m-sheet-in { padding: 13px 10px 9px; }
@@ -395,6 +420,8 @@ h4.sub, .hold-grid h4 { font: 700 20px/1 var(--schild); color: #ffd98e; text-sha
   .m-sheet .sc-info h3 { font-size: 26px; }
   .m-sheet .cmp-list { gap: 3px; margin: 3px 0 5px; }
   .m-sheet .tagline { font-size: 12px; line-height: 1.3; }
+  .m-sheet :is(.hold-detail, .alb-detail) { padding-right: 52px; }
+  .m-sheet .hold-detail:has(.chem), .m-sheet .alb-detail { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); padding-right: 52px; }
 }
 
 /* ================= Breit ================= */
@@ -418,7 +445,6 @@ h4.sub, .hold-grid h4 { font: 700 20px/1 var(--schild); color: #ffd98e; text-sha
   .m-badge, .m-tab.on .m-badge { margin: -3px -8px -3px 2px; }
   .m-body { padding: 14px 14px 32px; }
   .card.tafel { border-width: 0 16px; border-image-width: 6px 24px; }
-  .hold-detail { position: relative; }
   .lives { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
   .m-title::before { left: -10px; } .m-title::after { right: -10px; }
   .vban { grid-template-columns: minmax(0, 1fr); min-height: 112px; border-width: 0 20px; border-image-width: 6px 26px; }

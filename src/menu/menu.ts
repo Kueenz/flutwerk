@@ -173,6 +173,10 @@ const RI = {
   sunk: '<svg viewBox="0 0 24 24"><path d="M4 9 H20 L17 15 H7 Z" fill="#8a6a3e"/><path d="M12 9 V2 M12 3 Q17 5 12 8" stroke="#d6b26a" stroke-width="1.6" fill="none"/><path d="M2 17 Q6 15 10 17 T18 17 T24 17 M2 21 Q6 19 10 21 T18 21 T24 21" stroke="#6fb8ff" stroke-width="1.6" fill="none"/></svg>',
 };
 
+/** Länge des längsten Worts: die Handy-Tafel wählt danach die Schriftgrösse, damit kein Name mitten im Wort umbricht */
+const longest = (t: string) => `style="--n:${Math.max(...t.split(/[\s-]+/).map((w) => w.length))}"`;
+interface HoldItem { k: string; name: string; n: string; icon: string; desc: string; from: string; use: string; dim?: boolean; rar: string }
+
 export class Menu {
   private root: HTMLElement;
   private body: HTMLElement;
@@ -185,7 +189,7 @@ export class Menu {
   private resetArmed = false;
   private shown = { gold: -1, glimmer: -1 };
   private fx: HTMLElement;
-  /** Handy und schmale Fenster: Das Schaufenster der Werft kommt als Tafel von unten, sobald man ein Schiff antippt */
+  /** Handy und schmale Fenster: Schiff, Gegenstand oder Sammelstück kommt als Tafel von unten, sobald man es antippt */
   private small = matchMedia('(max-width: 900px), (max-height: 500px)');
   private sheet: HTMLElement;
   private sheetOn = false;
@@ -246,19 +250,28 @@ export class Menu {
     this.d.onOpenChange(false);
   }
 
-  /** Esc: zuerst die Schiffstafel, dann das Logbuch */
+  /** Esc: zuerst die Tafel, dann das Logbuch */
   back() { if (this.sheetOn) this.showSheet(false); else this.close(); }
 
+  /** Inhalt der Tafel je Reiter: Schiff, Gegenstand im Laderaum oder Stück im Album */
+  private sheetView(): { name: string; back: string; html: string } | null {
+    if (this.tab === 'werft') return { name: SHIPS[this.pickedShip()].name, back: 'Zurück zur Flotte', html: this.showcase() };
+    if (this.tab === 'laderaum') { const it = this.sel && this.holdGroups().flatMap(([, l]) => l).find((x) => x.k === this.sel); return it ? { name: it.name, back: 'Zurück zum Laderaum', html: this.holdDetail(it) } : null; }
+    if (this.tab === 'sammlung') { const it = this.sel ? ITEMS[this.sel] : undefined; return it ? { name: this.itemName(it), back: 'Zurück zum Album', html: this.albDetail(it) } : null; }
+    return null;
+  }
+
   private showSheet(on: boolean) {
-    on = on && this.isOpen && this.tab === 'werft' && this.small.matches;
+    const v = on && this.isOpen && this.small.matches ? this.sheetView() : null;
+    on = !!v;
     const was = this.sheetOn;
     this.sheetOn = on;
-    if (on) {
+    if (v) {
       clearTimeout(this.sheetTimer);
       this.sheet.innerHTML = `<div class="m-sheet-bg" data-act="sheetclose"></div>
-        <section class="m-sheet" role="dialog" aria-label="${SHIPS[this.pickedShip()].name}">
-          <button class="m-close" data-act="sheetclose" aria-label="Zurück zur Flotte"><svg viewBox="0 0 24 24"><path d="M6 6 L18 18 M18 6 L6 18"/></svg></button>
-          <div class="m-sheet-in">${this.showcase()}</div>
+        <section class="m-sheet" role="dialog" aria-label="${v.name}">
+          <button class="m-close" data-act="sheetclose" aria-label="${v.back}"><svg viewBox="0 0 24 24"><path d="M6 6 L18 18 M18 6 L6 18"/></svg></button>
+          <div class="m-sheet-in">${v.html}</div>
         </section>`;
       this.sheet.hidden = false;
       void this.sheet.offsetWidth;
@@ -392,7 +405,12 @@ export class Menu {
         return;
       case 'sheetclose': this.d.sound('tab'); this.showSheet(false); return;
       case 'harbor': this.close(); this.d.goHarbor(); return;
-      case 'item': this.d.sound('tab'); this.sel = k; this.render(); return;
+      case 'item':
+        this.d.sound('tab'); this.sel = k;
+        if (!this.small.matches) { this.render(); return; }
+        this.body.querySelectorAll<HTMLElement>('.islot, .alb-item').forEach((c) => c.classList.toggle('sel', (c.dataset.k ?? c.querySelector<HTMLElement>('.alb-ic')?.dataset.k) === k));
+        this.showSheet(true);
+        return;
       case 'up': {
         const key = k as UpKey, lvl = p.up[key], c = upgradeCost(key, lvl);
         if (lvl >= UPGRADES[key].max || p.level < UP_REQ[lvl + 1] || !this.can(c)) return;
@@ -759,16 +777,17 @@ export class Menu {
   }
 
   // --- Laderaum --------------------------------------------------------------
-  private vLaderaum() {
+  private holdGroups(): [string, HoldItem[]][] {
     const p = this.p;
-    type It = { k: string; name: string; n: string; icon: string; desc: string; from: string; use: string; dim?: boolean; rar: string };
     const uses = (r: ResKey) => {
       const u: string[] = [];
       for (const [k, d] of Object.entries(UPGRADES)) if ((d.res as Cost)[r]) u.push(d.name);
       for (const k of AMMO_ORDER) if ((AMMO_DEFS[k].recipe as Cost)[r]) u.push(AMMO_DEFS[k].name);
+      for (const k of BOMB_ORDER) if ((BOMB_DEFS[k].recipe as Cost)[r]) u.push(BOMB_DEFS[k].name);
+      if (SHIP_ORDER.some((k) => (SHIPS[k].cost as Cost)[r])) u.push('Schiffsbau');
       return u.join(', ');
     };
-    const groups: [string, It[]][] = [
+    return [
       ['Währung', [
         { k: 'gold', name: 'Gold', n: fmt(p.gold), icon: iconGold(), desc: 'Das Zahlungsmittel von Ankerstadt.', from: 'Beute aus Kämpfen', use: 'Werft, Labor, Crew, Gilde', rar: 'gold' },
         { k: 'glimmer', name: 'Glimmer', n: fmt(this.gl()), icon: iconGlimmer(), desc: 'Leuchtende Kristalle aus den versunkenen Laboren. Blauglimmer zählen dreifach.', from: 'Treibt auf dem Wasser, Beute', use: 'Forschung, Segel, Lafetten', rar: 'gold' },
@@ -781,21 +800,26 @@ export class Menu {
         dim: !(count(p, it.id) > 0), rar: it.group === 'legenden' || it.group === 'kronen' ? 'legend' : it.group === 'schiller' ? 'epic' : 'rare' }))],
       ['Relikte', Object.values(ITEMS).filter((it) => it.group === 'relikte').map((it) => ({ k: it.id, name: it.name, n: fmt(count(p, it.id)), icon: iconTrophy(it.id), desc: it.desc, from: it.from, use: 'Album «Relikte der Alten Welt»', dim: !(count(p, it.id) > 0), rar: 'epic' }))],
     ];
+  }
+  private holdDetail(sel: HoldItem) {
+    return `<aside class="hold-detail card r-${sel.rar}">
+          <div class="hd-a"><div class="hd-icon">${sel.icon}</div>
+          <div class="hd-t"><h3 ${longest(sel.name)}>${sel.name}</h3><p class="hd-n">${sel.n} an Bord</p><span class="rar-tag">${RARITY[sel.rar][1]}</span></div></div>
+          <div class="hd-b"><p>${sel.desc}</p>
+          <dl><dt>Fundort</dt><dd>${sel.from}</dd><dt>Verwendung</dt><dd>${sel.use || '–'}</dd></dl></div>
+          ${CHEM[sel.k] ? `<div class="chem"><span>Chemie</span><b>${CHEM[sel.k][0]}</b><p>${CHEM[sel.k][1]}</p></div>` : sel.k.startsWith('bomb-') ? `<div class="chem"><span>Chemie</span><b>${BOMB_DEFS[sel.k.slice(5) as BombKey].formula}</b><p>${BOMB_DEFS[sel.k.slice(5) as BombKey].why}</p></div>` : ITEMS[sel.k]?.science ? `<div class="chem"><span>Wissenschaft</span><p>${ITEMS[sel.k].science}</p></div>` : ''}
+        </aside>`;
+  }
+  private vLaderaum() {
+    const p = this.p, groups = this.holdGroups(), small = this.small.matches;
     const all = groups.flatMap(([, l]) => l);
-    const sel = all.find((x) => x.k === this.sel) ?? all[0];
+    const sel = all.find((x) => x.k === this.sel) ?? (small ? undefined : all[0]);
     const worth = RES_ORDER.reduce((a, r) => a + p.res[r], 0);
     return `${this.banner('laderaum', 'Laderaum', 'Alles, was du erbeutet hast. Tippe auf einen Gegenstand für Details.', `<div class="vban-chips"><span class="badge">${worth} Rohstoffe</span><span class="badge">${Object.values(p.trophies).reduce((a, n) => a + n, 0)} Trophäen</span><span class="badge">${BOMB_ORDER.reduce((a, b) => a + p.bombs[b], 0)} Bomben</span></div>`)}
       <div class="hold">
         <div class="hold-grid">${groups.map(([title, list]) => `<h4>${title}</h4><div class="slots">${list.map((it) =>
-          `<button class="islot r-${it.rar} ${it.k === sel.k ? 'sel' : ''} ${it.dim ? 'dim' : ''}" data-act="item" data-k="${it.k}" title="${it.name} · ${RARITY[it.rar][1]}">${it.icon}<span class="in">${it.n}</span><span class="nm">${it.name}</span></button>`).join('')}</div>`).join('')}</div>
-        <aside class="hold-detail card r-${sel.rar}">
-          <span class="rar-tag">${RARITY[sel.rar][1]}</span>
-          <div class="hd-icon">${sel.icon}</div>
-          <h3>${sel.name}</h3><p class="hd-n">${sel.n} an Bord</p>
-          <p>${sel.desc}</p>
-          <dl><dt>Fundort</dt><dd>${sel.from}</dd><dt>Verwendung</dt><dd>${sel.use || '–'}</dd></dl>
-          ${CHEM[sel.k] ? `<div class="chem"><span>Chemie</span><b>${CHEM[sel.k][0]}</b><p>${CHEM[sel.k][1]}</p></div>` : sel.k.startsWith('bomb-') ? `<div class="chem"><span>Chemie</span><b>${BOMB_DEFS[sel.k.slice(5) as BombKey].formula}</b><p>${BOMB_DEFS[sel.k.slice(5) as BombKey].why}</p></div>` : ITEMS[sel.k]?.science ? `<div class="chem"><span>Wissenschaft</span><p>${ITEMS[sel.k].science}</p></div>` : ''}
-        </aside>
+          `<button class="islot r-${it.rar} ${it.k === sel?.k ? 'sel' : ''} ${it.dim ? 'dim' : ''}" data-act="item" data-k="${it.k}" title="${it.name} · ${RARITY[it.rar][1]}">${it.icon}<span class="in">${it.n}</span><span class="nm">${it.name}</span></button>`).join('')}</div>`).join('')}</div>
+        ${sel && !small ? this.holdDetail(sel) : ''}
       </div>`;
   }
 
@@ -1139,6 +1163,18 @@ export class Menu {
   }
 
   // --- Sammelalbum -----------------------------------------------------------------
+  /** Legenden bleiben namenlos, bis man das erste Stück hat */
+  private itemName(it: (typeof ITEMS)[string]) { return count(this.p, it.id) || it.group !== 'legenden' ? it.name : '???'; }
+  private albDetail(sel: (typeof ITEMS)[string]) {
+    const p = this.p, n = count(p, sel.id);
+    return `<aside class="alb-detail card g-${sel.group}">
+      <div class="hd-a"><div class="hd-icon">${n ? iconTrophy(sel.id) : `<div class="unk">${iconTrophy(sel.id)}</div>`}</div>
+      <div class="hd-t"><h3 ${longest(sel.name)}>${this.itemName(sel)}</h3><p class="hd-n">${fmt(n)}× gesammelt · ${fmt(p.trophies[sel.id] ?? 0)} im Laderaum</p></div></div>
+      <div class="hd-b"><p>${sel.desc}</p><dl><dt>Fundort</dt><dd>${sel.from}</dd></dl></div>
+      <ul class="alb-tiers">${sel.tiers.map((t, k) => { const r = tierReward(sel, k); return `<li class="${n >= t ? 'got' : ''}">${medal(MEDAL[k], n >= t, ['●', '✦', '★'][k])}<span><b>${fmt(t)}×</b><small>+${fmt(r.gold)} Gold · +${r.glimmer} Glimmer</small></span>${tierClaimed(p, sel.id, k) ? '<i>✓</i>' : n >= t ? `<button class="btn-brass sm" data-act="aclaim" data-k="${sel.id}:${k}">Abholen</button>` : `<em>${fmt(Math.min(n, t))}/${fmt(t)}</em>`}</li>`; }).join('')}</ul>
+      ${sel.science ? `<div class="chem"><span>Wissenschaft</span><p>${n ? sel.science : 'Sammle das Stück einmal, um mehr zu erfahren.'}</p></div>` : ''}
+    </aside>`;
+  }
   private vSammlung() {
     const p = this.p, ap = albumProgress(p), now = count(p, 'nebelmarke');
     const sel = ITEMS[this.sel ?? ''] ?? null;
@@ -1155,16 +1191,7 @@ export class Menu {
           : `<span class="alb-med ${got ? 'got' : ''} t-${MEDAL[k]}" title="${['Bronze', 'Silber', 'Gold'][k]}: ${fmt(t)}×">${medal(MEDAL[k], got, ['●', '✦', '★'][k])}</span>`;
       }).join('');
     };
-    const detail = sel ? (() => {
-      const n = count(p, sel.id);
-      return `<aside class="alb-detail card g-${sel.group}">
-        <div class="hd-icon">${n ? iconTrophy(sel.id) : `<div class="unk">${iconTrophy(sel.id)}</div>`}</div>
-        <h3>${n || sel.group !== 'legenden' ? sel.name : '???'}</h3><p class="hd-n">${fmt(n)}× gesammelt · ${fmt(p.trophies[sel.id] ?? 0)} im Laderaum</p>
-        <p>${sel.desc}</p><dl><dt>Fundort</dt><dd>${sel.from}</dd></dl>
-        <ul class="alb-tiers">${sel.tiers.map((t, k) => { const r = tierReward(sel, k); return `<li class="${n >= t ? 'got' : ''}">${medal(MEDAL[k], n >= t, ['●', '✦', '★'][k])}<span><b>${fmt(t)}×</b><small>+${fmt(r.gold)} Gold · +${r.glimmer} Glimmer</small></span>${tierClaimed(p, sel.id, k) ? '<i>✓</i>' : n >= t ? `<button class="btn-brass sm" data-act="aclaim" data-k="${sel.id}:${k}">Abholen</button>` : `<em>${fmt(Math.min(n, t))}/${fmt(t)}</em>`}</li>`; }).join('')}</ul>
-        ${sel.science ? `<div class="chem"><span>Wissenschaft</span><p>${n ? sel.science : 'Sammle das Stück einmal, um mehr zu erfahren.'}</p></div>` : ''}
-      </aside>`;
-    })() : '';
+    const detail = sel && !this.small.matches ? this.albDetail(sel) : '';
     return `${this.banner('sammlung', 'Sammelalbum', 'Alles, was du je erbeutet hast, landet hier – auch Stücke, die du schon verbaut hast. Jedes Stück hat drei Medaillen, jedes volle Set eine grosse Belohnung.',
       `<div class="vban-chips"><span class="badge">${ap.found} / ${ap.total} Stücke</span><span class="badge">${ap.medals} / ${ap.medalsTotal} Medaillen</span><span class="badge">${SETS.filter((x) => setClaimed(p, x.id)).length} / ${SETS.length} Sets</span></div>`)}
       ${this.head('Nebelflotte', 'Der Nebelfahrer lässt Nebelmarken fallen. Wer genug sammelt, ruft immer grössere Geisterschiffe.')}
@@ -1176,7 +1203,7 @@ export class Menu {
           <span class="need-bar"><span><i style="width:${Math.min(100, (n / need) * 100)}%"></i></span><b>${own ? 'Am Steg' : `${fmt(Math.min(n, need))} / ${fmt(need)}`}</b></span>
         </button>`;
       }).join('')}</div>
-      <div class="album ${sel ? 'has-detail' : ''}"><div class="alb-sets">${SETS.map((set) => {
+      <div class="album ${detail ? 'has-detail' : ''}"><div class="alb-sets">${SETS.map((set) => {
         const items = itemsOf(set.id), have = items.filter((it) => count(p, it.id) > 0).length, done = setDone(p, set.id), cl = setClaimed(p, set.id);
         return `<section class="alb-set card g-${set.id} ${cl ? 'claimed' : done ? 'done' : ''}">
           <header><div><h4>${set.name}</h4><p>${set.desc}</p></div><span class="alb-cnt">${have}/${items.length}</span></header>
